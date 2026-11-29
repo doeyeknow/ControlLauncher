@@ -7,28 +7,20 @@
       "description": "Adds Android widget support to the home screen. Update: widgets arent showing on homestretch. i get an error \"widget not added\". the widget list is showing each widget twice.",
       "usage": "",
       "status": "completed",
+      "type": "data",
       "sha256": "5a1ac6974637ee5336ab39e064efb9c2234b153350422d43aa137773b36d4fa5",
       "url": "https://raw.githubusercontent.com/doeyeknow/ControlLauncher/main/modules/add-android-widgets-compatibility-to-home-screen/module.json"
     },
     {
-      "id": "i-want-all-apps-to-open-in-popup-view-and-have-a",
-      "name": "I want all apps to open in popup view and have a dock like o",
+      "id": "all-apps-open-in-popup-view-when-opened-from-app",
+      "name": "all apps open in popup view when opened from app drawer and ",
       "version": "1.0.0",
-      "description": "I want all apps to open in popup view and have a dock like osx to use as the app switcher",
-      "usage": "",
+      "description": "all apps open in popup view when opened from app drawer and ring menu.",
+      "usage": "Apps opened from the dock appear in a popup window.",
       "status": "completed",
-      "sha256": "2eab5eb955587e9f7fc2ab66471ded26a755b771293b028b6f7e5ad2c85715e7",
-      "url": "https://raw.githubusercontent.com/doeyeknow/ControlLauncher/main/modules/i-want-all-apps-to-open-in-popup-view-and-have-a/module.json"
-    },
-    {
-      "id": "walkie-labels",
-      "name": "Walkie channel labels",
-      "version": "1.3",
-      "description": "Labels channel 1 as Main, channel 2 as Worksite, and channel 3 as besties. Update: channel 3 should be labeled besties",
-      "usage": "",
-      "status": "completed",
-      "sha256": "1c910684f4d40166d2505ed6f636a340b9bab84733cb2eb0c921bb53294f15f5",
-      "url": "https://raw.githubusercontent.com/doeyeknow/ControlLauncher/main/modules/walkie-labels/module.json"
+      "type": "data",
+      "sha256": "00a19bc31b1feda807df93c9494405d7cb044d1121812b6d16e9953886053601",
+      "url": "https://raw.githubusercontent.com/doeyeknow/ControlLauncher/main/modules/all-apps-open-in-popup-view-when-opened-from-app/module.json"
     },
     {
       "id": "home-greeting",
@@ -40,6 +32,28 @@
       "type": "code",
       "sha256": "1d5c93b606fc092154b408166d8c995dc768a19fdc8107c1cdce2b0dc406c928",
       "url": "https://raw.githubusercontent.com/doeyeknow/ControlLauncher/main/modules/home-greeting/module.json"
+    },
+    {
+      "id": "i-want-all-apps-to-open-in-popup-view-and-have-a",
+      "name": "I want all apps to open in popup view and have a dock like o",
+      "version": "1.0.0",
+      "description": "I want all apps to open in popup view and have a dock like osx to use as the app switcher",
+      "usage": "",
+      "status": "completed",
+      "type": "data",
+      "sha256": "2eab5eb955587e9f7fc2ab66471ded26a755b771293b028b6f7e5ad2c85715e7",
+      "url": "https://raw.githubusercontent.com/doeyeknow/ControlLauncher/main/modules/i-want-all-apps-to-open-in-popup-view-and-have-a/module.json"
+    },
+    {
+      "id": "walkie-labels",
+      "name": "Walkie channel labels",
+      "version": "1.3",
+      "description": "Labels channel 1 as Main, channel 2 as Worksite, and channel 3 as besties. Update: channel 3 should be labeled besties",
+      "usage": "",
+      "status": "completed",
+      "type": "data",
+      "sha256": "1c910684f4d40166d2505ed6f636a340b9bab84733cb2eb0c921bb53294f15f5",
+      "url": "https://raw.githubusercontent.com/doeyeknow/ControlLauncher/main/modules/walkie-labels/module.json"
     }
   ]
 }

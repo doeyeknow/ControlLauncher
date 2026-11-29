@@ -1,0 +1,10 @@
+{
+  "id": "all-apps-open-in-popup-view-when-opened-from-app",
+  "name": "all apps open in popup view when opened from app drawer and ",
+  "version": "1.0.0",
+  "description": "all apps open in popup view when opened from app drawer and ring menu.",
+  "effects": {
+    "popupApps": true
+  },
+  "usage": "Apps opened from the dock appear in a popup window."
+}
