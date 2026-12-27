@@ -1,59 +1,47 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import java.security.SecureRandom;
 import java.util.Base64;
-
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
-/**
- * Channel encryption, Control Relay protocol §6 — the same scheme as
- * the launcher's profile export: AES-256-GCM with the 32-byte channel
- * key, a fresh random 12-byte nonce per message, and the posted blob
- * is nonce ‖ ciphertext ‖ 16-byte GCM tag, base64 (standard alphabet,
- * with padding). Pure Java (javax.crypto only) so the JVM harness
- * exercises the exact shipping code.
- */
 public final class RelayCrypto {
+    private RelayCrypto() {
+    }
 
-    private RelayCrypto() {}
-
-    /** Seal plaintext under a 32-byte channel key → base64 blob. */
-    public static String seal(byte[] key, byte[] plaintext) {
+    public static String seal(byte[] bArr, byte[] bArr2) {
         try {
-            byte[] nonce = new byte[12];
-            new SecureRandom().nextBytes(nonce);
+            byte[] bArr3 = new byte[12];
+            new SecureRandom().nextBytes(bArr3);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "AES"),
-                    new GCMParameterSpec(128, nonce));
-            byte[] ct = cipher.doFinal(plaintext);
-            byte[] blob = new byte[nonce.length + ct.length];
-            System.arraycopy(nonce, 0, blob, 0, nonce.length);
-            System.arraycopy(ct, 0, blob, nonce.length, ct.length);
-            return Base64.getEncoder().encodeToString(blob);
+            cipher.init(1, new SecretKeySpec(bArr, "AES"), new GCMParameterSpec(128, bArr3));
+            byte[] bArrDoFinal = cipher.doFinal(bArr2);
+            byte[] bArr4 = new byte[bArrDoFinal.length + 12];
+            System.arraycopy(bArr3, 0, bArr4, 0, 12);
+            System.arraycopy(bArrDoFinal, 0, bArr4, 12, bArrDoFinal.length);
+            return Base64.getEncoder().encodeToString(bArr4);
         } catch (Exception e) {
             throw new IllegalStateException("seal failed", e);
         }
     }
 
-    /** Open a base64 blob under a 32-byte channel key. Throws
-     *  (IllegalStateException) when the key is wrong or the blob was
-     *  tampered with — GCM authentication failure is never silent. */
-    public static byte[] open(byte[] key, String blobB64) {
+    public static byte[] open(byte[] bArr, String str) {
         try {
-            byte[] blob = Base64.getDecoder().decode(blobB64);
-            if (blob.length < 12 + 16) throw new IllegalArgumentException("blob too short");
-            byte[] nonce = new byte[12];
-            System.arraycopy(blob, 0, nonce, 0, 12);
+            byte[] bArrDecode = Base64.getDecoder().decode(str);
+            if (bArrDecode.length < 28) {
+                throw new IllegalArgumentException("blob too short");
+            }
+            byte[] bArr2 = new byte[12];
+            System.arraycopy(bArrDecode, 0, bArr2, 0, 12);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"),
-                    new GCMParameterSpec(128, nonce));
-            return cipher.doFinal(blob, 12, blob.length - 12);
+            cipher.init(2, new SecretKeySpec(bArr, "AES"), new GCMParameterSpec(128, bArr2));
+            return cipher.doFinal(bArrDecode, 12, bArrDecode.length - 12);
         } catch (IllegalArgumentException e) {
             throw e;
-        } catch (Exception e) {
-            throw new IllegalStateException("open failed (wrong key or tampered blob)", e);
+        } catch (Exception e2) {
+            throw new IllegalStateException("open failed (wrong key or tampered blob)", e2);
         }
     }
 }

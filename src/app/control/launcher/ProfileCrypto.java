@@ -1,9 +1,7 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import android.util.Base64;
-
-import org.json.JSONObject;
-
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -11,188 +9,178 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
-
 import javax.crypto.Cipher;
 import javax.crypto.SecretKey;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.PBEKeySpec;
 import javax.crypto.spec.SecretKeySpec;
+import org.json.JSONObject;
 
-/**
- * Encrypted profile envelopes. There is no plaintext export: a profile
- * leaves the phone only as one of these JSON envelopes.
- *
- * Two flavours:
- *  - "passphrase": key = PBKDF2-HMAC-SHA256(passphrase, random salt,
- *    200k iterations). Import asks for the passphrase.
- *  - "key": key = 32 random bytes generated at export. The QR code (or
- *    NFC tag) carries {"k": key, "h": sha256(ciphertext)}; the envelope
- *    file travels by any channel, and import verifies the hash before
- *    decrypting — a swapped file simply fails.
- *
- * Plaintext is gzip-compressed before encryption (profiles shrink a lot,
- * which is what makes small profiles fit in a single QR).
- */
 public final class ProfileCrypto {
     public static final String FORMAT = "control-profile";
-    private static final int PBKDF_ITERATIONS = 200_000;
+    private static final int PBKDF_ITERATIONS = 200000;
 
-    private ProfileCrypto() {}
+    private ProfileCrypto() {
+    }
 
     public static class CryptoException extends Exception {
-        CryptoException(String msg) { super(msg); }
-    }
-
-    public static JSONObject encryptWithPassphrase(String profileJson, char[] passphrase)
-            throws Exception {
-        byte[] salt = random(16);
-        SecretKey key = pbkdf(passphrase, salt);
-        return encrypt(profileJson, key, "passphrase", salt);
-    }
-
-    /** Returns {envelope, key} — the caller shows the key in a QR. */
-    public static Object[] encryptWithRandomKey(String profileJson) throws Exception {
-        byte[] keyBytes = random(32);
-        SecretKey key = new SecretKeySpec(keyBytes, "AES");
-        JSONObject env = encrypt(profileJson, key, "key", null);
-        return new Object[]{env, keyBytes};
-    }
-
-    private static JSONObject encrypt(String profileJson, SecretKey key, String mode,
-                                      byte[] salt) throws Exception {
-        byte[] iv = random(12);
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(128, iv));
-        byte[] ct = cipher.doFinal(gzip(profileJson.getBytes(StandardCharsets.UTF_8)));
-        JSONObject env = new JSONObject();
-        env.put("format", FORMAT);
-        env.put("version", Profile.CURRENT_VERSION);
-        env.put("mode", mode);
-        if (salt != null) {
-            env.put("kdf", "PBKDF2WithHmacSHA256");
-            env.put("iterations", PBKDF_ITERATIONS);
-            env.put("salt", Base64.encodeToString(salt, Base64.NO_WRAP));
+        CryptoException(String str) {
+            super(str);
         }
-        env.put("iv", Base64.encodeToString(iv, Base64.NO_WRAP));
-        env.put("ciphertext", Base64.encodeToString(ct, Base64.NO_WRAP));
-        return env;
     }
 
-    public static String decryptWithPassphrase(JSONObject env, char[] passphrase)
-            throws Exception {
-        byte[] salt = Base64.decode(env.getString("salt"), Base64.DEFAULT);
-        int iters = env.optInt("iterations", PBKDF_ITERATIONS);
-        SecretKey key = pbkdf(passphrase, salt, iters);
-        return decrypt(env, key);
+    public static JSONObject encryptWithPassphrase(String str, char[] cArr) throws Exception {
+        byte[] bArrRandom = random(16);
+        return encrypt(str, pbkdf(cArr, bArrRandom), "passphrase", bArrRandom);
     }
 
-    public static String decryptWithKey(JSONObject env, byte[] keyBytes) throws Exception {
-        return decrypt(env, new SecretKeySpec(keyBytes, "AES"));
+    public static Object[] encryptWithRandomKey(String str) throws Exception {
+        byte[] bArrRandom = random(32);
+        return new Object[]{encrypt(str, new SecretKeySpec(bArrRandom, "AES"), "key", null), bArrRandom};
     }
 
-    private static String decrypt(JSONObject env, SecretKey key) throws Exception {
-        byte[] iv = Base64.decode(env.getString("iv"), Base64.DEFAULT);
-        byte[] ct = Base64.decode(env.getString("ciphertext"), Base64.DEFAULT);
+    private static JSONObject encrypt(String str, SecretKey secretKey, String str2, byte[] bArr) throws Exception {
+        byte[] bArrRandom = random(12);
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, iv));
-        byte[] plain = cipher.doFinal(ct); // throws on wrong key/tampering (GCM tag)
-        return new String(gunzip(plain), StandardCharsets.UTF_8);
+        cipher.init(1, secretKey, new GCMParameterSpec(128, bArrRandom));
+        byte[] bArrDoFinal = cipher.doFinal(gzip(str.getBytes(StandardCharsets.UTF_8)));
+        JSONObject jSONObject = new JSONObject();
+        jSONObject.put("format", FORMAT);
+        jSONObject.put("version", 1);
+        jSONObject.put("mode", str2);
+        if (bArr != null) {
+            jSONObject.put("kdf", "PBKDF2WithHmacSHA256");
+            jSONObject.put("iterations", PBKDF_ITERATIONS);
+            jSONObject.put("salt", Base64.encodeToString(bArr, 2));
+        }
+        jSONObject.put("iv", Base64.encodeToString(bArrRandom, 2));
+        jSONObject.put("ciphertext", Base64.encodeToString(bArrDoFinal, 2));
+        return jSONObject;
     }
 
-    public static boolean isEnvelope(JSONObject o) {
-        return o != null && FORMAT.equals(o.optString("format"));
+    public static String decryptWithPassphrase(JSONObject jSONObject, char[] cArr) throws Exception {
+        return decrypt(jSONObject, pbkdf(cArr, Base64.decode(jSONObject.getString("salt"), 0), jSONObject.optInt("iterations", PBKDF_ITERATIONS)));
     }
 
-    public static String ciphertextHash(JSONObject env) throws Exception {
-        byte[] ct = Base64.decode(env.getString("ciphertext"), Base64.DEFAULT);
-        MessageDigest md = MessageDigest.getInstance("SHA-256");
-        byte[] digest = md.digest(ct);
+    public static String decryptWithKey(JSONObject jSONObject, byte[] bArr) throws Exception {
+        return decrypt(jSONObject, new SecretKeySpec(bArr, "AES"));
+    }
+
+    private static String decrypt(JSONObject jSONObject, SecretKey secretKey) throws Exception {
+        byte[] bArrDecode = Base64.decode(jSONObject.getString("iv"), 0);
+        byte[] bArrDecode2 = Base64.decode(jSONObject.getString("ciphertext"), 0);
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(2, secretKey, new GCMParameterSpec(128, bArrDecode));
+        return new String(gunzip(cipher.doFinal(bArrDecode2)), StandardCharsets.UTF_8);
+    }
+
+    public static boolean isEnvelope(JSONObject jSONObject) {
+        return jSONObject != null && FORMAT.equals(jSONObject.optString("format"));
+    }
+
+    public static String ciphertextHash(JSONObject jSONObject) throws Exception {
+        byte[] bArrDigest = MessageDigest.getInstance("SHA-256").digest(Base64.decode(jSONObject.getString("ciphertext"), 0));
         StringBuilder sb = new StringBuilder();
-        for (byte b : digest) sb.append(String.format("%02x", b));
+        for (byte b : bArrDigest) {
+            sb.append(String.format("%02x", Byte.valueOf(b)));
+        }
         return sb.toString();
     }
 
-    /** The QR/NFC payload for key-mode transfers. */
-    public static String keyPayload(byte[] keyBytes, String ctHash) throws Exception {
-        JSONObject o = new JSONObject();
-        o.put("app", "control");
-        o.put("k", Base64.encodeToString(keyBytes, Base64.NO_WRAP));
-        o.put("h", ctHash);
-        return o.toString();
+    public static String keyPayload(byte[] bArr, String str) throws Exception {
+        JSONObject jSONObject = new JSONObject();
+        jSONObject.put("app", "control");
+        jSONObject.put("k", Base64.encodeToString(bArr, 2));
+        jSONObject.put("h", str);
+        return jSONObject.toString();
     }
 
-    /**
-     * For small profiles: a single QR carrying key + IV + ciphertext, so
-     * the scan alone completes the transfer. Returns null when it doesn't
-     * fit (then the file + key-QR pattern is used instead).
-     */
-    public static String qrFullPayload(JSONObject env, byte[] keyBytes) {
+    public static String qrFullPayload(JSONObject jSONObject, byte[] bArr) {
         try {
-            JSONObject o = new JSONObject();
-            o.put("f", "control-qr");
-            o.put("k", Base64.encodeToString(keyBytes, Base64.NO_WRAP));
-            o.put("iv", env.getString("iv"));
-            o.put("ct", env.getString("ciphertext"));
-            String s = o.toString();
-            // QR byte-mode at medium ECC holds ~2,300 chars safely.
-            return s.length() <= 2200 ? s : null;
+            JSONObject jSONObject2 = new JSONObject();
+            jSONObject2.put("f", "control-qr");
+            jSONObject2.put("k", Base64.encodeToString(bArr, 2));
+            jSONObject2.put("iv", jSONObject.getString("iv"));
+            jSONObject2.put("ct", jSONObject.getString("ciphertext"));
+            String string = jSONObject2.toString();
+            if (string.length() <= 2200) {
+                return string;
+            }
+            return null;
         } catch (Exception e) {
             return null;
         }
     }
 
-    public static boolean isQrFullPayload(JSONObject o) {
-        return o != null && "control-qr".equals(o.optString("f"));
+    public static boolean isQrFullPayload(JSONObject jSONObject) {
+        return jSONObject != null && "control-qr".equals(jSONObject.optString("f"));
     }
 
-    public static String decryptQrPayload(JSONObject p) throws Exception {
-        byte[] keyBytes = Base64.decode(p.getString("k"), Base64.DEFAULT);
-        byte[] iv = Base64.decode(p.getString("iv"), Base64.DEFAULT);
-        byte[] ct = Base64.decode(p.getString("ct"), Base64.DEFAULT);
+    public static String decryptQrPayload(JSONObject jSONObject) throws Exception {
+        byte[] bArrDecode = Base64.decode(jSONObject.getString("k"), 0);
+        byte[] bArrDecode2 = Base64.decode(jSONObject.getString("iv"), 0);
+        byte[] bArrDecode3 = Base64.decode(jSONObject.getString("ct"), 0);
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(keyBytes, "AES"),
-                new GCMParameterSpec(128, iv));
-        return new String(gunzip(cipher.doFinal(ct)), StandardCharsets.UTF_8);
+        cipher.init(2, new SecretKeySpec(bArrDecode, "AES"), new GCMParameterSpec(128, bArrDecode2));
+        return new String(gunzip(cipher.doFinal(bArrDecode3)), StandardCharsets.UTF_8);
     }
 
-    public static boolean isKeyPayload(JSONObject o) {
-        return o != null && "control".equals(o.optString("app")) && o.has("k") && o.has("h");
+    public static boolean isKeyPayload(JSONObject jSONObject) {
+        return jSONObject != null && "control".equals(jSONObject.optString("app")) && jSONObject.has("k") && jSONObject.has("h");
     }
 
-    private static SecretKey pbkdf(char[] passphrase, byte[] salt) throws Exception {
-        return pbkdf(passphrase, salt, PBKDF_ITERATIONS);
+    private static SecretKey pbkdf(char[] cArr, byte[] bArr) throws Exception {
+        return pbkdf(cArr, bArr, PBKDF_ITERATIONS);
     }
 
-    private static SecretKey pbkdf(char[] passphrase, byte[] salt, int iterations)
-            throws Exception {
-        SecretKeyFactory f = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
-        return new SecretKeySpec(
-                f.generateSecret(new PBEKeySpec(passphrase, salt, iterations, 256))
-                        .getEncoded(), "AES");
+    private static SecretKey pbkdf(char[] cArr, byte[] bArr, int i) throws Exception {
+        return new SecretKeySpec(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(new PBEKeySpec(cArr, bArr, i, 256)).getEncoded(), "AES");
     }
 
-    private static byte[] random(int n) {
-        byte[] b = new byte[n];
-        new SecureRandom().nextBytes(b);
-        return b;
+    private static byte[] random(int i) {
+        byte[] bArr = new byte[i];
+        new SecureRandom().nextBytes(bArr);
+        return bArr;
     }
 
-    private static byte[] gzip(byte[] data) throws Exception {
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        try (GZIPOutputStream g = new GZIPOutputStream(bos)) {
-            g.write(data);
+    private static byte[] gzip(byte[] bArr) throws Exception {
+        ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
+        GZIPOutputStream gZIPOutputStream = new GZIPOutputStream(byteArrayOutputStream);
+        try {
+            gZIPOutputStream.write(bArr);
+            gZIPOutputStream.close();
+            return byteArrayOutputStream.toByteArray();
+        } catch (Throwable th) {
+            try {
+                gZIPOutputStream.close();
+            } catch (Throwable th2) {
+                th.addSuppressed(th2);
+            }
+            throw th;
         }
-        return bos.toByteArray();
     }
 
-    private static byte[] gunzip(byte[] data) throws Exception {
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        try (GZIPInputStream g = new GZIPInputStream(new ByteArrayInputStream(data))) {
-            byte[] buf = new byte[4096];
-            int n;
-            while ((n = g.read(buf)) > 0) bos.write(buf, 0, n);
+    private static byte[] gunzip(byte[] bArr) throws Exception {
+        ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
+        GZIPInputStream gZIPInputStream = new GZIPInputStream(new ByteArrayInputStream(bArr));
+        try {
+            byte[] bArr2 = new byte[4096];
+            while (true) {
+                int i = gZIPInputStream.read(bArr2);
+                if (i <= 0) {
+                    gZIPInputStream.close();
+                    return byteArrayOutputStream.toByteArray();
+                }
+                byteArrayOutputStream.write(bArr2, 0, i);
+            }
+        } catch (Throwable th) {
+            try {
+                gZIPInputStream.close();
+            } catch (Throwable th2) {
+                th.addSuppressed(th2);
+            }
+            throw th;
         }
-        return bos.toByteArray();
     }
 }

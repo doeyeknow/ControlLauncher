@@ -1,392 +1,454 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.widget.Scroller;
+import java.util.function.BooleanSupplier;
 
-/**
- * A minimal side-by-side page host for the launcher home.
- *
- * Pages are laid out in a row, each exactly one viewport wide, and the
- * host drags between them. Gesture arbitration (the rule Adam asked
- * for): a horizontal swipe is the pager's ONLY when it does not start
- * on a surface that owns horizontal gestures — the current page says
- * which regions those are via {@link PagerPage#ownsHorizontalGesture}
- * (the browser's WebView, the walkie tuner's sweep, …) — and swipes
- * that start within the screen-edge strip always belong to the pager,
- * so there is always a way to leave a page. Everything else (chrome,
- * headers, backgrounds) paginates.
- *
- * v1.3: the strip is three pages — Browser, Home, Walkie — and the
- * bottom edge strip (~24dp) raises the Apps sheet on an upward swipe
- * (see BottomStripListener).
- *
- * v1.5: the strip is four pages — Browser, Home, Walkie, Chat. The
- * pager is generic over child count; nothing here changed but this
- * note.
- */
 public class PagerLayout extends ViewGroup {
+    private BooleanSupplier bottomStripGate;
+    private BottomStripListener bottomStripListener;
+    private ChromeLongPressListener chromeLongPressListener;
+    private int current;
+    private float downOffset;
+    private float downX;
+    private float downY;
+    private boolean dragging;
+    private final int edgePx;
+    private Listener listener;
+    private long lpDownTime;
+    private boolean lpEligible;
+    private final Runnable lpFire;
+    private final Handler lpHandler;
+    private float lpX;
+    private float lpY;
+    private boolean menuOpen;
+    private MenuTouchHandler menuTouchHandler;
+    private float offset;
+    private int pendingPage;
+    private SceneTapListener sceneTapListener;
+    private final Scroller scroller;
+    private boolean stripDown;
+    private float stripDownX;
+    private float stripDownY;
+    private boolean stripFired;
+    private final int stripPx;
+    private long tapDownTime;
+    private final int touchSlop;
+    private WallpaperTapListener wallpaperTapListener;
+    private boolean yieldGesture;
 
-    public interface PagerPage {
-        void onPageShown();
-        void onPageHidden();
-        void onPageDestroy();
-        /** Coords are in this page's own coordinate space (the page fills
-         *  the pager viewport when it is the current page). */
-        boolean ownsHorizontalGesture(float x, float y);
-    }
-
-    public interface Listener {
-        void onPageSelected(int index);
-    }
-
-    /** Long-press on pager-owned chrome (v1.2 circle menu). Fires
-     *  only on surfaces the pager arbitrates — never on surfaces a
-     *  page owns (WebView, tuner, PTT, text fields), whose gestures
-     *  keep their own meanings. */
-    public interface ChromeLongPressListener {
-        void onChromeLongPress(float x, float y);
-    }
-
-    /** Receives the touch stream while the circle menu is open. */
-    public interface MenuTouchHandler {
-        boolean onMenuTouch(MotionEvent ev);
-    }
-
-    /** Swipe-up that starts in the bottom edge strip (v1.3): the
-     *  strip belongs to the Apps sheet on every page, the way the
-     *  side edge strips belong to the pager. */
     public interface BottomStripListener {
         void onBottomSwipeUp();
     }
 
-    private final Scroller scroller;
-    private final int touchSlop;
-    private final int edgePx;
-    private final int stripPx;
-    private float offset;            // px scrolled; page i sits at i*width
-    private int current;             // settled page
-    private Listener listener;
-
-    private float downX, downY, downOffset;
-    private boolean yieldGesture;    // the start surface owns this gesture
-    private boolean dragging;
-
-    // circle-menu long-press state
-    private final android.os.Handler lpHandler =
-            new android.os.Handler(android.os.Looper.getMainLooper());
-    private final Runnable lpFire = this::fireLongPress;
-    private ChromeLongPressListener chromeLongPressListener;
-    private MenuTouchHandler menuTouchHandler;
-    private boolean menuOpen;
-    private float lpX, lpY;
-    private long lpDownTime;
-    private boolean lpEligible;
-
-    // bottom-strip (Apps sheet) state
-    private BottomStripListener bottomStripListener;
-    private boolean stripDown;
-    private boolean stripFired;
-    private float stripDownX, stripDownY;
-
-    public PagerLayout(Context c) {
-        super(c);
-        scroller = new Scroller(c);
-        touchSlop = ViewConfiguration.get(c).getScaledTouchSlop();
-        edgePx = Ui.dp(c, 28);
-        stripPx = Ui.dp(c, 24);
+    public interface ChromeLongPressListener {
+        void onChromeLongPress(float f, float f2);
     }
 
-    public void setBottomStripListener(BottomStripListener l) {
-        bottomStripListener = l;
+    public interface Listener {
+        void onPageSelected(int i);
     }
 
-    public void setListener(Listener l) {
-        listener = l;
+    public interface MenuTouchHandler {
+        boolean onMenuTouch(MotionEvent motionEvent);
     }
 
-    public void setChromeLongPressListener(ChromeLongPressListener l) {
-        chromeLongPressListener = l;
+    public interface SceneTapListener {
+        boolean onSceneTap(float f, float f2);
     }
 
-    public void setMenuTouchHandler(MenuTouchHandler h) {
-        menuTouchHandler = h;
+    public interface WallpaperTapListener {
+        void onWallpaperTap();
     }
 
-    public void setMenuOpen(boolean open) {
-        menuOpen = open;
-        if (!open) lpHandler.removeCallbacks(lpFire);
+    public interface PagerPage {
+        void onPageDestroy();
+
+        void onPageHidden();
+
+        void onPageShown();
+
+        boolean ownsHorizontalGesture(float f, float f2);
+
+        default boolean ownsChromeLongPress(float f, float f2) {
+            return ownsHorizontalGesture(f, f2);
+        }
+
+        default boolean ownsBottomSliderBand(float f, float f2) {
+            return false;
+        }
+    }
+
+    public PagerLayout(Context context) {
+        super(context);
+        this.lpHandler = new Handler(Looper.getMainLooper());
+        this.lpFire = new Runnable() { // from class: app.control.launcher.PagerLayout$$ExternalSyntheticLambda0
+            @Override // java.lang.Runnable
+            public final void run() {
+                PagerLayout.this.fireLongPress();
+            }
+        };
+        this.pendingPage = -1;
+        this.scroller = new Scroller(context);
+        this.touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        this.edgePx = Ui.dp(context, 28.0f);
+        this.stripPx = Ui.dp(context, 32.0f);
+    }
+
+    public void setBottomStripListener(BottomStripListener bottomStripListener) {
+        this.bottomStripListener = bottomStripListener;
+    }
+
+    public void setBottomStripGate(BooleanSupplier booleanSupplier) {
+        this.bottomStripGate = booleanSupplier;
+    }
+
+    public void setListener(Listener listener) {
+        this.listener = listener;
+    }
+
+    public void setChromeLongPressListener(ChromeLongPressListener chromeLongPressListener) {
+        this.chromeLongPressListener = chromeLongPressListener;
+    }
+
+    public void setWallpaperTapListener(WallpaperTapListener wallpaperTapListener) {
+        this.wallpaperTapListener = wallpaperTapListener;
+    }
+
+    public void setSceneTapListener(SceneTapListener sceneTapListener) {
+        this.sceneTapListener = sceneTapListener;
+    }
+
+    public void setMenuTouchHandler(MenuTouchHandler menuTouchHandler) {
+        this.menuTouchHandler = menuTouchHandler;
+    }
+
+    public void setMenuOpen(boolean z) {
+        this.menuOpen = z;
+        if (!z) {
+            this.lpHandler.removeCallbacks(this.lpFire);
+        }
     }
 
     public boolean isMenuOpen() {
-        return menuOpen;
+        return this.menuOpen;
     }
 
-    /**
-     * Long-press detection lives at dispatch level so it sees every
-     * gesture before children do: a stationary press (within slop —
-     * a long-press is stationary by definition) on pager-owned chrome
-     * for 450ms (just under the framework's 500ms long-press
-     * timeout) cancels the child's pending click/long-press and
-     * hands the rest of the gesture to the circle menu. Movement
-     * beyond slop cancels the press and the pager swipe proceeds as
-     * before. Yield surfaces (the ones {@link #computeYield} names)
-     * are never eligible, so app cells, the PTT button and text
-     * fields keep their own long-press meanings.
-     */
-    @Override
-    public boolean dispatchTouchEvent(MotionEvent ev) {
-        if (menuOpen) {
-            return menuTouchHandler != null && menuTouchHandler.onMenuTouch(ev);
+    @Override // android.view.ViewGroup, android.view.View
+    public boolean dispatchTouchEvent(MotionEvent motionEvent) {
+        if (this.menuOpen) {
+            if (CircleMenuView.isAnyMenuOpen()) {
+                return this.menuTouchHandler != null && this.menuTouchHandler.onMenuTouch(motionEvent);
+            }
+            this.menuOpen = false;
         }
-        // Bottom edge strip → Apps sheet. The strip claims a gesture
-        // only once it is clearly an upward drag; stationary presses
-        // and sideways/other moves fall through untouched (so the
-        // Walkie join-sound block's taps and the chrome long-press
-        // keep working exactly as before).
-        switch (ev.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                stripDown = getHeight() > 0
-                        && ev.getY() > getHeight() - stripPx;
-                stripFired = false;
-                stripDownX = ev.getX();
-                stripDownY = ev.getY();
+        switch (motionEvent.getActionMasked()) {
+            case 0:
+                this.stripDown = getHeight() > 0 && motionEvent.getY() > ((float) (getHeight() - this.stripPx)) && (this.bottomStripGate == null || this.bottomStripGate.getAsBoolean()) && !currentPageOwnsBottomSliderBand(motionEvent.getX(), motionEvent.getY());
+                this.stripFired = false;
+                this.stripDownX = motionEvent.getX();
+                this.stripDownY = motionEvent.getY();
                 break;
-            case MotionEvent.ACTION_MOVE:
-                if (stripFired) return true;
-                if (stripDown && bottomStripListener != null) {
-                    float dy = stripDownY - ev.getY();
-                    float dx = Math.abs(ev.getX() - stripDownX);
-                    if (dy > touchSlop * 2 && dy > dx) {
-                        stripFired = true;
-                        lpHandler.removeCallbacks(lpFire);
-                        MotionEvent cancel = MotionEvent.obtain(ev.getDownTime(),
-                                android.os.SystemClock.uptimeMillis(),
-                                MotionEvent.ACTION_CANCEL, stripDownX, stripDownY, 0);
-                        super.dispatchTouchEvent(cancel);
-                        cancel.recycle();
-                        bottomStripListener.onBottomSwipeUp();
+            case 1:
+            case 3:
+                if (this.stripFired) {
+                    this.stripFired = false;
+                    this.stripDown = false;
+                    this.lpHandler.removeCallbacks(this.lpFire);
+                    return true;
+                }
+                this.stripDown = false;
+                break; // M2: jadx duplicated break removed
+            case 2:
+                if (this.stripFired) {
+                    return true;
+                }
+                if (this.stripDown && this.bottomStripListener != null) {
+                    float y = this.stripDownY - motionEvent.getY();
+                    float fAbs = Math.abs(motionEvent.getX() - this.stripDownX);
+                    if (y > this.touchSlop * 2 && y > fAbs) {
+                        this.stripFired = true;
+                        this.lpHandler.removeCallbacks(this.lpFire);
+                        MotionEvent motionEventObtain = MotionEvent.obtain(motionEvent.getDownTime(), SystemClock.uptimeMillis(), 3, this.stripDownX, this.stripDownY, 0);
+                        super.dispatchTouchEvent(motionEventObtain);
+                        motionEventObtain.recycle();
+                        this.bottomStripListener.onBottomSwipeUp();
                         return true;
                     }
                 }
                 break;
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
-                if (stripFired) {
-                    stripFired = false;
-                    stripDown = false;
-                    lpHandler.removeCallbacks(lpFire);
-                    return true;
-                }
-                stripDown = false;
-                break;
-            default:
-                break;
         }
-        switch (ev.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                lpX = ev.getX();
-                lpY = ev.getY();
-                lpDownTime = ev.getDownTime();
-                lpEligible = !computeYield(lpX, lpY);
-                lpHandler.removeCallbacks(lpFire);
-                if (lpEligible) lpHandler.postDelayed(lpFire, 450);
-                break;
-            case MotionEvent.ACTION_MOVE:
-                if (Math.abs(ev.getX() - lpX) > touchSlop
-                        || Math.abs(ev.getY() - lpY) > touchSlop) {
-                    lpHandler.removeCallbacks(lpFire);
+        switch (motionEvent.getActionMasked()) {
+            case 0:
+                this.lpX = motionEvent.getX();
+                this.lpY = motionEvent.getY();
+                this.lpDownTime = motionEvent.getDownTime();
+                this.lpEligible = !computeYieldLongPress(this.lpX, this.lpY);
+                this.lpHandler.removeCallbacks(this.lpFire);
+                if (this.lpEligible) {
+                    this.lpHandler.postDelayed(this.lpFire, 450L);
                 }
                 break;
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
-                lpHandler.removeCallbacks(lpFire);
+            case 1:
+            case 3:
+                this.lpHandler.removeCallbacks(this.lpFire);
                 break;
-            default:
+            case 2:
+                if (Math.abs(motionEvent.getX() - this.lpX) > this.touchSlop || Math.abs(motionEvent.getY() - this.lpY) > this.touchSlop) {
+                    this.lpHandler.removeCallbacks(this.lpFire);
+                }
                 break;
         }
-        return super.dispatchTouchEvent(ev);
+        return super.dispatchTouchEvent(motionEvent);
     }
 
-    private void fireLongPress() {
-        if (!lpEligible || menuOpen) return;
-        menuOpen = true;
-        MotionEvent cancel = MotionEvent.obtain(lpDownTime,
-                android.os.SystemClock.uptimeMillis(),
-                MotionEvent.ACTION_CANCEL, lpX, lpY, 0);
-        super.dispatchTouchEvent(cancel);
-        cancel.recycle();
-        if (chromeLongPressListener != null) {
-            chromeLongPressListener.onChromeLongPress(lpX, lpY);
+    /* JADX INFO: Access modifiers changed from: private */
+    public void fireLongPress() {
+        if (!this.lpEligible || this.menuOpen) {
+            return;
+        }
+        this.menuOpen = true;
+        MotionEvent motionEventObtain = MotionEvent.obtain(this.lpDownTime, SystemClock.uptimeMillis(), 3, this.lpX, this.lpY, 0);
+        super.dispatchTouchEvent(motionEventObtain);
+        motionEventObtain.recycle();
+        if (this.chromeLongPressListener != null) {
+            this.chromeLongPressListener.onChromeLongPress(this.lpX, this.lpY);
         }
     }
 
     public int getCurrentPage() {
-        return current;
+        return this.current;
     }
 
-    public void goToPage(int index, boolean animate) {
-        int count = getChildCount();
-        if (count == 0) return;
-        index = Math.max(0, Math.min(count - 1, index));
-        int w = getWidth();
-        if (w == 0) { // not laid out yet; remember via offset on layout
-            pendingPage = index;
+    public void goToPage(int i, boolean z) {
+        int childCount = getChildCount();
+        if (childCount == 0) {
             return;
         }
-        int target = index * w;
-        if (!animate) {
-            scroller.forceFinished(true);
-            setOffset(target);
-            settle(index);
-        } else if (target != (int) offset) {
-            scroller.forceFinished(true);
-            scroller.startScroll((int) offset, 0, target - (int) offset, 0, 260);
-            pendingPage = index;
-            postInvalidateOnAnimation();
+        int iMax = Math.max(0, Math.min(childCount - 1, i));
+        int width = getWidth();
+        if (width == 0) {
+            this.pendingPage = iMax;
+            return;
+        }
+        int i2 = width * iMax;
+        if (!z) {
+            this.scroller.forceFinished(true);
+            setOffset(i2);
+            settle(iMax);
         } else {
-            settle(index);
+            if (i2 != ((int) this.offset)) {
+                this.scroller.forceFinished(true);
+                this.scroller.startScroll((int) this.offset, 0, i2 - ((int) this.offset), 0, 260);
+                this.pendingPage = iMax;
+                postInvalidateOnAnimation();
+                return;
+            }
+            settle(iMax);
         }
     }
 
-    private int pendingPage = -1;
-
-    private void settle(int index) {
-        if (index == current) {
-            pendingPage = -1;
+    private void settle(int i) {
+        if (i == this.current) {
+            this.pendingPage = -1;
             return;
         }
-        current = index;
-        pendingPage = -1;
-        if (listener != null) listener.onPageSelected(index);
+        this.current = i;
+        this.pendingPage = -1;
+        if (this.listener != null) {
+            this.listener.onPageSelected(i);
+        }
     }
 
-    private void setOffset(float o) {
-        float max = Math.max(0, (getChildCount() - 1) * (float) getWidth());
-        offset = Math.max(0, Math.min(max, o));
+    private void setOffset(float f) {
+        this.offset = Math.max(SkyCycle.ICE_SOLID_C, Math.min(Math.max(SkyCycle.ICE_SOLID_C, (getChildCount() - 1) * getWidth()), f));
         requestLayout();
     }
 
-    @Override
-    protected void onMeasure(int widthSpec, int heightSpec) {
-        int w = MeasureSpec.getSize(widthSpec);
-        int h = MeasureSpec.getSize(heightSpec);
-        int cw = MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY);
-        int ch = MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY);
-        for (int i = 0; i < getChildCount(); i++) {
-            getChildAt(i).measure(cw, ch);
+    @Override // android.view.View
+    protected void onMeasure(int i, int i2) {
+        int size = View.MeasureSpec.getSize(i);
+        int size2 = View.MeasureSpec.getSize(i2);
+        int iMakeMeasureSpec = View.MeasureSpec.makeMeasureSpec(size, 1073741824);
+        int iMakeMeasureSpec2 = View.MeasureSpec.makeMeasureSpec(size2, 1073741824);
+        for (int i3 = 0; i3 < getChildCount(); i3++) {
+            getChildAt(i3).measure(iMakeMeasureSpec, iMakeMeasureSpec2);
         }
-        setMeasuredDimension(w, h);
+        setMeasuredDimension(size, size2);
     }
 
-    @Override
-    protected void onLayout(boolean changed, int l, int t, int r, int b) {
-        int w = r - l;
-        int h = b - t;
-        if (pendingPage >= 0 && !scroller.isFinished()) {
-            // mid-animation; keep offset
-        } else if (pendingPage >= 0) {
-            offset = pendingPage * w;
-            settle(pendingPage);
+    @Override // android.view.ViewGroup, android.view.View
+    protected void onLayout(boolean z, int i, int i2, int i3, int i4) {
+        int i5 = i3 - i;
+        int i6 = i4 - i2;
+        if ((this.pendingPage < 0 || this.scroller.isFinished()) && this.pendingPage >= 0) {
+            this.offset = this.pendingPage * i5;
+            settle(this.pendingPage);
         }
-        for (int i = 0; i < getChildCount(); i++) {
-            int left = (int) (i * w - offset);
-            getChildAt(i).layout(left, 0, left + w, h);
+        for (int i7 = 0; i7 < getChildCount(); i7++) {
+            int i8 = (int) ((i7 * i5) - this.offset);
+            getChildAt(i7).layout(i8, 0, i8 + i5, i6);
         }
     }
 
-    @Override
+    @Override // android.view.View
     public void computeScroll() {
-        if (scroller.computeScrollOffset()) {
-            setOffset(scroller.getCurrX());
+        if (this.scroller.computeScrollOffset()) {
+            setOffset(this.scroller.getCurrX());
             postInvalidateOnAnimation();
-        } else if (pendingPage >= 0) {
-            settle(pendingPage);
+        } else if (this.pendingPage >= 0) {
+            settle(this.pendingPage);
         }
     }
 
-    // ---- touch ----
-
-    @Override
-    public boolean onInterceptTouchEvent(MotionEvent ev) {
-        switch (ev.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                if (!scroller.isFinished()) scroller.forceFinished(true);
-                downX = ev.getX();
-                downY = ev.getY();
-                downOffset = offset;
-                dragging = false;
-                yieldGesture = computeYield(ev.getX(), ev.getY());
-                return false;
-            case MotionEvent.ACTION_MOVE:
-                if (yieldGesture) return false;
-                float dx = ev.getX() - downX;
-                float dy = ev.getY() - downY;
-                if (Math.abs(dx) > touchSlop && Math.abs(dx) > Math.abs(dy) * 1.4f) {
-                    dragging = true;
-                    return true;
+    @Override // android.view.ViewGroup
+    public boolean onInterceptTouchEvent(MotionEvent motionEvent) {
+        switch (motionEvent.getActionMasked()) {
+            case 0:
+                if (!this.scroller.isFinished()) {
+                    this.scroller.forceFinished(true);
                 }
+                this.downX = motionEvent.getX();
+                this.downY = motionEvent.getY();
+                this.downOffset = this.offset;
+                this.dragging = false;
+                this.yieldGesture = computeYield(motionEvent.getX(), motionEvent.getY());
                 return false;
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
+            case 1:
+            case 3:
                 return false;
+            case 2:
+                if (this.yieldGesture) {
+                    return false;
+                }
+                float x = motionEvent.getX() - this.downX;
+                float y = motionEvent.getY() - this.downY;
+                if (Math.abs(x) <= this.touchSlop || Math.abs(x) <= Math.abs(y) * 1.4f) {
+                    return false;
+                }
+                this.dragging = true;
+                return true;
             default:
                 return false;
         }
     }
 
-    @Override
-    public boolean onTouchEvent(MotionEvent ev) {
-        switch (ev.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                if (!scroller.isFinished()) scroller.forceFinished(true);
-                downX = ev.getX();
-                downY = ev.getY();
-                downOffset = offset;
-                dragging = false;
-                yieldGesture = computeYield(ev.getX(), ev.getY());
-                return true;
-            case MotionEvent.ACTION_MOVE:
-                if (yieldGesture) return true;
-                float dx = ev.getX() - downX;
-                if (dragging || Math.abs(dx) > touchSlop) {
-                    dragging = true;
-                    setOffset(downOffset - dx);
+    @Override // android.view.View
+    public boolean onTouchEvent(MotionEvent motionEvent) {
+        switch (motionEvent.getActionMasked()) {
+            case 0:
+                if (!this.scroller.isFinished()) {
+                    this.scroller.forceFinished(true);
                 }
-                return true;
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
-                if (dragging) {
-                    int w = getWidth();
-                    if (w > 0) {
-                        int target = Math.round(offset / w);
-                        target = Math.max(0, Math.min(getChildCount() - 1, target));
-                        pendingPage = target;
-                        scroller.startScroll((int) offset, 0,
-                                target * w - (int) offset, 0, 240);
-                        postInvalidateOnAnimation();
+                this.downX = motionEvent.getX();
+                this.downY = motionEvent.getY();
+                this.tapDownTime = motionEvent.getDownTime();
+                this.downOffset = this.offset;
+                this.dragging = false;
+                this.yieldGesture = computeYield(motionEvent.getX(), motionEvent.getY());
+                break;
+            case 1:
+                if (this.dragging) {
+                    snapToPage(motionEvent.getX() - this.downX);
+                } else if (!this.menuOpen && motionEvent.getEventTime() - this.tapDownTime < 450 && Math.abs(motionEvent.getX() - this.downX) <= this.touchSlop && Math.abs(motionEvent.getY() - this.downY) <= this.touchSlop) {
+                    if (!(this.sceneTapListener != null && this.sceneTapListener.onSceneTap(this.downX, this.downY)) && !this.yieldGesture && this.wallpaperTapListener != null) {
+                        this.wallpaperTapListener.onWallpaperTap();
                     }
                 }
-                dragging = false;
-                return true;
-            default:
-                return true;
+                this.dragging = false;
+                break;
+            case 2:
+                if (!this.yieldGesture) {
+                    float x = motionEvent.getX() - this.downX;
+                    if (this.dragging || Math.abs(x) > this.touchSlop) {
+                        this.dragging = true;
+                        setOffset(this.downOffset - x);
+                    }
+                    break;
+                }
+                break;
+            case 3:
+                if (this.dragging) {
+                    snapToPage(SkyCycle.ICE_SOLID_C);
+                }
+                this.dragging = false;
+                break;
         }
+        return true;
     }
 
-    private boolean computeYield(float x, float y) {
-        int w = getWidth();
-        if (w == 0) return false;
-        // Edge strips always belong to the pager.
-        if (x < edgePx || x > w - edgePx) return false;
-        View child = getChildAt(current);
-        if (child instanceof PagerPage) {
-            // Page coordinates == pager coordinates for the settled page.
-            return ((PagerPage) child).ownsHorizontalGesture(x, y);
+    private void snapToPage(float f) {
+        int width = getWidth();
+        if (width <= 0 || getChildCount() == 0) {
+            return;
         }
-        return false;
+        float f2 = width;
+        int iRound = Math.round(this.offset / f2);
+        int iRound2 = Math.round(this.downOffset / f2);
+        if (f < (-width) * 0.22f) {
+            iRound = Math.max(iRound, iRound2 + 1);
+        }
+        if (f > f2 * 0.22f) {
+            iRound = Math.min(iRound, iRound2 - 1);
+        }
+        int iMax = Math.max(0, Math.min(getChildCount() - 1, iRound));
+        int i = width * iMax;
+        if (i == ((int) this.offset)) {
+            settle(iMax);
+            return;
+        }
+        this.pendingPage = iMax;
+        this.scroller.startScroll((int) this.offset, 0, i - ((int) this.offset), 0, 240);
+        postInvalidateOnAnimation();
+    }
+
+    private boolean currentPageOwnsBottomSliderBand(float f, float f2) {
+        KeyEvent.Callback childAt = getChildAt(this.current);
+        return (childAt instanceof PagerPage) && ((PagerPage) childAt).ownsBottomSliderBand(f, f2);
+    }
+
+    private boolean computeYieldLongPress(float f, float f2) {
+        int width = getWidth();
+        if (width == 0) {
+            return false;
+        }
+        if (currentPageOwnsBottomSliderBand(f, f2)) {
+            return true;
+        }
+        if (f < this.edgePx || f > width - this.edgePx) {
+            return false;
+        }
+        KeyEvent.Callback childAt = getChildAt(this.current);
+        if (!(childAt instanceof PagerPage)) {
+            return false;
+        }
+        return ((PagerPage) childAt).ownsChromeLongPress(f, f2);
+    }
+
+    private boolean computeYield(float f, float f2) {
+        int width = getWidth();
+        if (width == 0) {
+            return false;
+        }
+        if (currentPageOwnsBottomSliderBand(f, f2)) {
+            return true;
+        }
+        if (f < this.edgePx || f > width - this.edgePx) {
+            return false;
+        }
+        KeyEvent.Callback childAt = getChildAt(this.current);
+        if (!(childAt instanceof PagerPage)) {
+            return false;
+        }
+        return ((PagerPage) childAt).ownsHorizontalGesture(f, f2);
     }
 }

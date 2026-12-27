@@ -1,365 +1,364 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
-import java.nio.charset.StandardCharsets;
+import org.bouncycastle.asn1.cmc.BodyPartID;
 
-/**
- * IPv4 / TCP / UDP / DNS packet parsing and building for the mesh
- * NAT (v1.10). Pure Java, no Android — the JVM harness exercises
- * this exact code.
- *
- * Scope, honestly: IPv4 only, no IP options on output, no fragment
- * reassembly (fragments are reported and dropped by the engine),
- * TCP options limited to MSS on SYN/SYN-ACK (no window scaling, no
- * SACK — the stack on the other end of the TUN is local and
- * generous, and v1 keeps the wire simple on purpose).
- */
 public final class NatPackets {
-
     public static final int PROTO_ICMP = 1;
     public static final int PROTO_TCP = 6;
     public static final int PROTO_UDP = 17;
+    public static final int TCP_ACK = 16;
+    public static final int TCP_FIN = 1;
+    public static final int TCP_PSH = 8;
+    public static final int TCP_RST = 4;
+    public static final int TCP_SYN = 2;
+    public static final int TCP_URG = 32;
 
-    public static final int TCP_FIN = 0x01;
-    public static final int TCP_SYN = 0x02;
-    public static final int TCP_RST = 0x04;
-    public static final int TCP_PSH = 0x08;
-    public static final int TCP_ACK = 0x10;
-    public static final int TCP_URG = 0x20;
-
-    private NatPackets() {}
-
-    // ---- int / byte helpers (network order) ----
-
-    public static int u8(byte[] d, int off) {
-        return d[off] & 0xFF;
+    public static final class Tcp {
+        public long ack;
+        public int dataOff;
+        public int dstPort;
+        public int flags;
+        public int mss;
+        public int payloadLen;
+        public int payloadOff;
+        public long seq;
+        public int srcPort;
+        public int window;
     }
 
-    public static int u16(byte[] d, int off) {
-        return ((d[off] & 0xFF) << 8) | (d[off + 1] & 0xFF);
+    public static final class Udp {
+        public int dstPort;
+        public int len;
+        public int payloadLen;
+        public int payloadOff;
+        public int srcPort;
     }
 
-    public static long u32(byte[] d, int off) {
-        return ((long) (d[off] & 0xFF) << 24)
-                | ((long) (d[off + 1] & 0xFF) << 16)
-                | ((long) (d[off + 2] & 0xFF) << 8)
-                | (d[off + 3] & 0xFF);
+    private NatPackets() {
     }
 
-    public static void put16(byte[] d, int off, int v) {
-        d[off] = (byte) (v >> 8);
-        d[off + 1] = (byte) v;
+    public static int u8(byte[] bArr, int i) {
+        return bArr[i] & 255;
     }
 
-    public static void put32(byte[] d, int off, long v) {
-        d[off] = (byte) (v >> 24);
-        d[off + 1] = (byte) (v >> 16);
-        d[off + 2] = (byte) (v >> 8);
-        d[off + 3] = (byte) v;
+    public static int u16(byte[] bArr, int i) {
+        return (bArr[i + 1] & 255) | ((bArr[i] & 255) << 8);
     }
 
-    public static int ip(int a, int b, int c, int d) {
-        return (a << 24) | (b << 16) | (c << 8) | d;
+    public static long u32(byte[] bArr, int i) {
+        return ((long) (bArr[i + 3] & 255)) | (((long) (bArr[i] & 255)) << 24) | (((long) (bArr[i + 1] & 255)) << 16) | (((long) (bArr[i + 2] & 255)) << 8);
     }
 
-    public static String ipString(int addr) {
-        return ((addr >> 24) & 0xFF) + "." + ((addr >> 16) & 0xFF)
-                + "." + ((addr >> 8) & 0xFF) + "." + (addr & 0xFF);
+    public static void put16(byte[] bArr, int i, int i2) {
+        bArr[i] = (byte) (i2 >> 8);
+        bArr[i + 1] = (byte) i2;
     }
 
-    /** One's-complement checksum over [off, off+len). */
-    public static int checksum(byte[] d, int off, int len) {
-        long sum = 0;
-        int i = off;
-        int end = off + len;
-        while (i + 1 < end) {
-            sum += ((d[i] & 0xFF) << 8) | (d[i + 1] & 0xFF);
+    public static void put32(byte[] bArr, int i, long j) {
+        bArr[i] = (byte) (j >> 24);
+        bArr[i + 1] = (byte) (j >> 16);
+        bArr[i + 2] = (byte) (j >> 8);
+        bArr[i + 3] = (byte) j;
+    }
+
+    public static int ip(int i, int i2, int i3, int i4) {
+        return (i << 24) | (i2 << 16) | (i3 << 8) | i4;
+    }
+
+    public static String ipString(int i) {
+        return ((i >> 24) & 255) + "." + ((i >> 16) & 255) + "." + ((i >> 8) & 255) + "." + (i & 255);
+    }
+
+    public static int checksum(byte[] bArr, int i, int i2) {
+        int i3 = i2 + i;
+        long j = 0;
+        while (true) {
+            int i4 = i + 1;
+            if (i4 >= i3) {
+                break;
+            }
+            j += (long) ((bArr[i4] & 255) | ((bArr[i] & 255) << 8));
             i += 2;
         }
-        if (i < end) sum += (d[i] & 0xFF) << 8;
-        while ((sum >> 16) != 0) sum = (sum & 0xFFFF) + (sum >> 16);
-        return (int) (~sum & 0xFFFF);
-    }
-
-    // ---- IPv4 ----
-
-    public static final class Ip {
-        public int ihl;          // header length in bytes
-        public int totalLen;
-        public int id;
-        public boolean moreFragments;
-        public int fragOffset;   // in 8-byte units
-        public int ttl;
-        public int protocol;
-        public int src;
-        public int dst;
-        public int payloadOff;
-        public int payloadLen;
-
-        public boolean isFragment() {
-            return moreFragments || fragOffset != 0;
+        if (i < i3) {
+            j += (long) ((bArr[i] & 255) << 8);
+        }
+        while (true) {
+            long j2 = j >> 16;
+            if (j2 == 0) {
+                return (int) ((~j) & 65535);
+            }
+            j = (j & 65535) + j2;
         }
     }
 
-    /** Parses and validates an IPv4 header. Null when malformed:
-     *  short, not IPv4, IHL < 5, total length beyond the buffer,
-     *  or a bad header checksum. */
-    public static Ip parseIp(byte[] d, int len) {
-        if (d == null || len < 20) return null;
-        if ((d[0] >> 4) != 4) return null;
-        int ihl = (d[0] & 0x0F) * 4;
-        if (ihl < 20 || len < ihl) return null;
-        int total = u16(d, 2);
-        if (total < ihl || total > len) return null;
-        if (checksum(d, 0, ihl) != 0) return null;
+    public static final class Ip {
+        public int dst;
+        public int fragOffset;
+        public int id;
+        public int ihl;
+        public boolean moreFragments;
+        public int payloadLen;
+        public int payloadOff;
+        public int protocol;
+        public int src;
+        public int totalLen;
+        public int ttl;
+
+        public boolean isFragment() {
+            return this.moreFragments || this.fragOffset != 0;
+        }
+    }
+
+    public static Ip parseIp(byte[] bArr, int i) {
+        int i2;
+        int iU16;
+        if (bArr == null || i < 20) {
+            return null;
+        }
+        if ((bArr[0] >> 4) != 4 || (i2 = (bArr[0] & 15) * 4) < 20 || i < i2 || (iU16 = u16(bArr, 2)) < i2 || iU16 > i || checksum(bArr, 0, i2) != 0) {
+            return null;
+        }
         Ip ip = new Ip();
-        ip.ihl = ihl;
-        ip.totalLen = total;
-        ip.id = u16(d, 4);
-        int frag = u16(d, 6);
-        ip.moreFragments = (frag & 0x2000) != 0;
-        ip.fragOffset = frag & 0x1FFF;
-        ip.ttl = u8(d, 8);
-        ip.protocol = u8(d, 9);
-        ip.src = (int) u32(d, 12);
-        ip.dst = (int) u32(d, 16);
-        ip.payloadOff = ihl;
-        ip.payloadLen = total - ihl;
+        ip.ihl = i2;
+        ip.totalLen = iU16;
+        ip.id = u16(bArr, 4);
+        int iU17 = u16(bArr, 6);
+        ip.moreFragments = (iU17 & 8192) != 0;
+        ip.fragOffset = iU17 & 8191;
+        ip.ttl = u8(bArr, 8);
+        ip.protocol = u8(bArr, 9);
+        ip.src = (int) u32(bArr, 12);
+        ip.dst = (int) u32(bArr, 16);
+        ip.payloadOff = i2;
+        ip.payloadLen = iU16 - i2;
         return ip;
     }
 
-    /** Builds an IPv4 packet (no options, DF clear, TTL 64). */
-    public static byte[] buildIp(int src, int dst, int protocol,
-                                 byte[] payload, int id) {
-        int total = 20 + payload.length;
-        byte[] p = new byte[total];
-        p[0] = 0x45;
-        p[1] = 0;
-        put16(p, 2, total);
-        put16(p, 4, id & 0xFFFF);
-        put16(p, 6, 0);
-        p[8] = 64;
-        p[9] = (byte) protocol;
-        put32(p, 12, src & 0xFFFFFFFFL);
-        put32(p, 16, dst & 0xFFFFFFFFL);
-        put16(p, 10, checksum(p, 0, 20));
-        System.arraycopy(payload, 0, p, 20, payload.length);
-        return p;
+    public static byte[] buildIp(int i, int i2, int i3, byte[] bArr, int i4) {
+        int length = bArr.length + 20;
+        byte[] bArr2 = new byte[length];
+        bArr2[0] = 69;
+        bArr2[1] = 0;
+        put16(bArr2, 2, length);
+        put16(bArr2, 4, i4 & 65535);
+        put16(bArr2, 6, 0);
+        bArr2[8] = 64;
+        bArr2[9] = (byte) i3;
+        put32(bArr2, 12, ((long) i) & BodyPartID.bodyIdMax);
+        put32(bArr2, 16, ((long) i2) & BodyPartID.bodyIdMax);
+        put16(bArr2, 10, checksum(bArr2, 0, 20));
+        System.arraycopy(bArr, 0, bArr2, 20, bArr.length);
+        return bArr2;
     }
 
-    // ---- TCP ----
-
-    public static final class Tcp {
-        public int srcPort;
-        public int dstPort;
-        public long seq;
-        public long ack;
-        public int flags;
-        public int window;
-        public int dataOff;      // header length in bytes
-        public int mss;          // 0 when no MSS option was present
-        public int payloadOff;   // offset within the segment buffer
-        public int payloadLen;
-    }
-
-    /** Parses a TCP segment starting at off, len bytes available.
-     *  Null when short or when the data offset is impossible. The
-     *  TCP checksum is NOT verified here — the engine trusts the
-     *  local stack's checksums (they arrive over the TUN, not a
-     *  wire) and verifying would cost a pass over every payload.
-     *  Options are scanned for MSS only; anything else is skipped
-     *  by the data offset. */
-    public static Tcp parseTcp(byte[] d, int off, int len) {
-        if (d == null || len < 20 || off + 20 > d.length) return null;
-        int dataOff = (d[off + 12] >> 4) * 4;
-        if (dataOff < 20 || dataOff > len) return null;
-        Tcp t = new Tcp();
-        t.srcPort = u16(d, off);
-        t.dstPort = u16(d, off + 2);
-        t.seq = u32(d, off + 4);
-        t.ack = u32(d, off + 8);
-        t.flags = d[off + 13] & 0x3F;
-        t.window = u16(d, off + 14);
-        t.dataOff = dataOff;
-        t.payloadOff = off + dataOff;
-        t.payloadLen = len - dataOff;
-        // Scan options for MSS (kind 2, len 4). NOP/EOL aware.
-        int i = off + 20;
-        int end = off + dataOff;
-        while (i < end) {
-            int kind = u8(d, i);
-            if (kind == 0) break; // EOL
-            if (kind == 1) { i++; continue; } // NOP
-            if (i + 1 >= end) break;
-            int optLen = u8(d, i + 1);
-            if (optLen < 2 || i + optLen > end) break;
-            if (kind == 2 && optLen == 4) t.mss = u16(d, i + 2);
-            i += optLen;
-        }
-        return t;
-    }
-
-    /** Builds a TCP segment (no payload checksum shortcut: the
-     *  checksum covers the pseudo-header + header + payload).
-     *  mss > 0 adds the MSS option (SYN / SYN-ACK only). */
-    public static byte[] buildTcp(int srcIp, int dstIp, int srcPort, int dstPort,
-                                  long seq, long ack, int flags, int window,
-                                  int mss, byte[] payload, int payloadOff, int payloadLen) {
-        int optLen = mss > 0 ? 4 : 0;
-        int headerLen = 20 + optLen;
-        byte[] seg = new byte[headerLen + payloadLen];
-        put16(seg, 0, srcPort);
-        put16(seg, 2, dstPort);
-        put32(seg, 4, seq);
-        put32(seg, 8, ack);
-        seg[12] = (byte) ((headerLen / 4) << 4);
-        seg[13] = (byte) (flags & 0x3F);
-        put16(seg, 14, window & 0xFFFF);
-        put16(seg, 16, 0); // checksum, filled below
-        put16(seg, 18, 0); // urgent pointer
-        if (mss > 0) {
-            seg[20] = 2;
-            seg[21] = 4;
-            put16(seg, 22, mss);
-        }
-        if (payloadLen > 0) {
-            System.arraycopy(payload, payloadOff, seg, headerLen, payloadLen);
-        }
-        put16(seg, 16, tcpChecksum(srcIp, dstIp, seg, seg.length));
-        return seg;
-    }
-
-    public static int tcpChecksum(int srcIp, int dstIp, byte[] seg, int len) {
-        long sum = 0;
-        sum += (srcIp >> 16) & 0xFFFF;
-        sum += srcIp & 0xFFFF;
-        sum += (dstIp >> 16) & 0xFFFF;
-        sum += dstIp & 0xFFFF;
-        sum += PROTO_TCP;
-        sum += len;
-        int i = 0;
-        while (i + 1 < len) {
-            sum += ((seg[i] & 0xFF) << 8) | (seg[i + 1] & 0xFF);
-            i += 2;
-        }
-        if (i < len) sum += (seg[i] & 0xFF) << 8;
-        while ((sum >> 16) != 0) sum = (sum & 0xFFFF) + (sum >> 16);
-        return (int) (~sum & 0xFFFF);
-    }
-
-    // ---- UDP ----
-
-    public static final class Udp {
-        public int srcPort;
-        public int dstPort;
-        public int len;
-        public int payloadOff;
-        public int payloadLen;
-    }
-
-    public static Udp parseUdp(byte[] d, int off, int len) {
-        if (d == null || len < 8 || off + 8 > d.length) return null;
-        int total = u16(d, off + 4);
-        if (total < 8 || total > len) return null;
-        Udp u = new Udp();
-        u.srcPort = u16(d, off);
-        u.dstPort = u16(d, off + 2);
-        u.len = total;
-        u.payloadOff = off + 8;
-        u.payloadLen = total - 8;
-        return u;
-    }
-
-    /** Builds a UDP datagram with a correct checksum (0 becomes
-     *  0xFFFF, per RFC 768 — a transmitted zero means "no
-     *  checksum", which we never mean). */
-    public static byte[] buildUdp(int srcIp, int dstIp, int srcPort, int dstPort,
-                                  byte[] payload, int payloadOff, int payloadLen) {
-        int total = 8 + payloadLen;
-        byte[] seg = new byte[total];
-        put16(seg, 0, srcPort);
-        put16(seg, 2, dstPort);
-        put16(seg, 4, total);
-        put16(seg, 6, 0);
-        if (payloadLen > 0) {
-            System.arraycopy(payload, payloadOff, seg, 8, payloadLen);
-        }
-        int c = udpChecksum(srcIp, dstIp, seg, total);
-        put16(seg, 6, c == 0 ? 0xFFFF : c);
-        return seg;
-    }
-
-    public static int udpChecksum(int srcIp, int dstIp, byte[] seg, int len) {
-        long sum = 0;
-        sum += (srcIp >> 16) & 0xFFFF;
-        sum += srcIp & 0xFFFF;
-        sum += (dstIp >> 16) & 0xFFFF;
-        sum += dstIp & 0xFFFF;
-        sum += PROTO_UDP;
-        sum += len;
-        int i = 0;
-        while (i + 1 < len) {
-            sum += ((seg[i] & 0xFF) << 8) | (seg[i + 1] & 0xFF);
-            i += 2;
-        }
-        if (i < len) sum += (seg[i] & 0xFF) << 8;
-        while ((sum >> 16) != 0) sum = (sum & 0xFFFF) + (sum >> 16);
-        return (int) (~sum & 0xFFFF);
-    }
-
-    // ---- DNS (same semantics as DnsVpnService's helpers, factored
-    // pure so the NAT engine and the harness share them) ----
-
-    /** The DNS transaction ID, or -1 when the message is too short. */
-    public static int dnsId(byte[] dns) {
-        if (dns == null || dns.length < 2) return -1;
-        return u16(dns, 0);
-    }
-
-    /** True when the message looks like a standard query (QR=0). */
-    public static boolean isDnsQuery(byte[] dns) {
-        if (dns == null || dns.length < 12) return false;
-        return (dns[2] & 0x80) == 0;
-    }
-
-    /** Extracts the query name from a DNS message, or null if
-     *  unparseable. */
-    public static String parseQName(byte[] dns) {
-        try {
-            if (dns == null || dns.length < 13) return null;
-            StringBuilder sb = new StringBuilder();
-            int i = 12;
-            while (i < dns.length) {
-                int len = dns[i] & 0xFF;
-                if (len == 0) break;
-                if (len > 63) return null; // compression in a query: not expected
-                i++;
-                for (int j = 0; j < len && i < dns.length; j++, i++) {
-                    sb.append((char) (dns[i] & 0xFF));
-                }
-                sb.append('.');
-            }
-            if (sb.length() == 0) return null;
-            return sb.substring(0, sb.length() - 1);
-        } catch (Exception e) {
+    public static Tcp parseTcp(byte[] bArr, int i, int i2) {
+        int i3;
+        int i4;
+        int iU8;
+        int i5;
+        if (bArr == null || i2 < 20 || (i3 = i + 20) > bArr.length || (i4 = (bArr[i + 12] >> 4) * 4) < 20 || i4 > i2) {
             return null;
         }
+        Tcp tcp = new Tcp();
+        tcp.srcPort = u16(bArr, i);
+        tcp.dstPort = u16(bArr, i + 2);
+        tcp.seq = u32(bArr, i + 4);
+        tcp.ack = u32(bArr, i + 8);
+        tcp.flags = bArr[i + 13] & 63;
+        tcp.window = u16(bArr, i + 14);
+        tcp.dataOff = i4;
+        int i6 = i + i4;
+        tcp.payloadOff = i6;
+        tcp.payloadLen = i2 - i4;
+        while (i3 < i6) {
+            int iU9 = u8(bArr, i3);
+            if (iU9 == 0) {
+                break;
+            }
+            if (iU9 != 1) {
+                int i7 = i3 + 1;
+                if (i7 >= i6 || (iU8 = u8(bArr, i7)) < 2 || (i5 = i3 + iU8) > i6) {
+                    break;
+                }
+                if (iU9 == 2 && iU8 == 4) {
+                    tcp.mss = u16(bArr, i3 + 2);
+                }
+                i3 = i5;
+            } else {
+                i3++;
+            }
+        }
+        return tcp;
     }
 
-    /** Turns a query into an NXDOMAIN response (keeps header +
-     *  question). */
-    public static byte[] nxDomain(byte[] query) {
-        int i = 12;
-        while (i < query.length && query[i] != 0) {
-            i += (query[i] & 0xFF) + 1;
+    public static byte[] buildTcp(int i, int i2, int i3, int i4, long j, long j2, int i5, int i6, int i7, byte[] bArr, int i8, int i9) {
+        int i10 = (i7 > 0 ? 4 : 0) + 20;
+        int i11 = i10 + i9;
+        byte[] bArr2 = new byte[i11];
+        put16(bArr2, 0, i3);
+        put16(bArr2, 2, i4);
+        put32(bArr2, 4, j);
+        put32(bArr2, 8, j2);
+        bArr2[12] = (byte) ((i10 / 4) << 4);
+        bArr2[13] = (byte) (i5 & 63);
+        put16(bArr2, 14, i6 & 65535);
+        put16(bArr2, 16, 0);
+        put16(bArr2, 18, 0);
+        if (i7 > 0) {
+            bArr2[20] = 2;
+            bArr2[21] = 4;
+            put16(bArr2, 22, i7);
         }
-        int qEnd = Math.min(query.length, i + 5);
-        byte[] resp = new byte[qEnd];
-        System.arraycopy(query, 0, resp, 0, qEnd);
-        resp[2] = (byte) (0x80 | (query[2] & 0x01)); // QR=1, keep RD
-        resp[3] = (byte) 0x83;                        // RA=1, RCODE=3 (NXDOMAIN)
-        resp[6] = 0; resp[7] = 0;                     // ANCOUNT
-        resp[8] = 0; resp[9] = 0;                     // NSCOUNT
-        resp[10] = 0; resp[11] = 0;                   // ARCOUNT
-        return resp;
+        if (i9 > 0) {
+            System.arraycopy(bArr, i8, bArr2, i10, i9);
+        }
+        put16(bArr2, 16, tcpChecksum(i, i2, bArr2, i11));
+        return bArr2;
+    }
+
+    public static int tcpChecksum(int i, int i2, byte[] bArr, int i3) {
+        long j = ((long) ((i >> 16) & 65535)) + 0 + ((long) (i & 65535)) + ((long) ((i2 >> 16) & 65535)) + ((long) (i2 & 65535)) + 6 + ((long) i3);
+        int i4 = 0;
+        while (true) {
+            int i5 = i4 + 1;
+            if (i5 >= i3) {
+                break;
+            }
+            j += (long) ((bArr[i5] & 255) | ((bArr[i4] & 255) << 8));
+            i4 += 2;
+        }
+        if (i4 < i3) {
+            j += (long) ((bArr[i4] & 255) << 8);
+        }
+        while (true) {
+            long j2 = j >> 16;
+            if (j2 == 0) {
+                return (int) ((~j) & 65535);
+            }
+            j = (j & 65535) + j2;
+        }
+    }
+
+    public static Udp parseUdp(byte[] bArr, int i, int i2) {
+        int i3;
+        int iU16;
+        if (bArr == null || i2 < 8 || (i3 = i + 8) > bArr.length || (iU16 = u16(bArr, i + 4)) < 8 || iU16 > i2) {
+            return null;
+        }
+        Udp udp = new Udp();
+        udp.srcPort = u16(bArr, i);
+        udp.dstPort = u16(bArr, i + 2);
+        udp.len = iU16;
+        udp.payloadOff = i3;
+        udp.payloadLen = iU16 - 8;
+        return udp;
+    }
+
+    public static byte[] buildUdp(int i, int i2, int i3, int i4, byte[] bArr, int i5, int i6) {
+        int i7 = i6 + 8;
+        byte[] bArr2 = new byte[i7];
+        put16(bArr2, 0, i3);
+        put16(bArr2, 2, i4);
+        put16(bArr2, 4, i7);
+        put16(bArr2, 6, 0);
+        if (i6 > 0) {
+            System.arraycopy(bArr, i5, bArr2, 8, i6);
+        }
+        int iUdpChecksum = udpChecksum(i, i2, bArr2, i7);
+        if (iUdpChecksum == 0) {
+            iUdpChecksum = 65535;
+        }
+        put16(bArr2, 6, iUdpChecksum);
+        return bArr2;
+    }
+
+    public static int udpChecksum(int i, int i2, byte[] bArr, int i3) {
+        long j = ((long) ((i >> 16) & 65535)) + 0 + ((long) (i & 65535)) + ((long) ((i2 >> 16) & 65535)) + ((long) (i2 & 65535)) + 17 + ((long) i3);
+        int i4 = 0;
+        while (true) {
+            int i5 = i4 + 1;
+            if (i5 >= i3) {
+                break;
+            }
+            j += (long) ((bArr[i5] & 255) | ((bArr[i4] & 255) << 8));
+            i4 += 2;
+        }
+        if (i4 < i3) {
+            j += (long) ((bArr[i4] & 255) << 8);
+        }
+        while (true) {
+            long j2 = j >> 16;
+            if (j2 == 0) {
+                return (int) ((~j) & 65535);
+            }
+            j = (j & 65535) + j2;
+        }
+    }
+
+    public static int dnsId(byte[] bArr) {
+        if (bArr == null || bArr.length < 2) {
+            return -1;
+        }
+        return u16(bArr, 0);
+    }
+
+    public static boolean isDnsQuery(byte[] bArr) {
+        return bArr != null && bArr.length >= 12 && (bArr[2] & 128) == 0;
+    }
+
+    public static String parseQName(byte[] bArr) {
+        int i;
+        if (bArr != null) {
+            try {
+                if (bArr.length >= 13) {
+                    StringBuilder sb = new StringBuilder();
+                    int i2 = 12;
+                    while (true) {
+                        int i3 = 0;
+                        if (i2 >= bArr.length || (i = bArr[i2] & 255) == 0) {
+                            break; // M2: jadx duplicated break removed
+                        }
+                        if (i > 63) {
+                            return null;
+                        }
+                        i2++;
+                        while (i3 < i && i2 < bArr.length) {
+                            sb.append((char) (bArr[i2] & 255));
+                            i3++;
+                            i2++;
+                        }
+                        sb.append('.');
+                    }
+                    if (sb.length() == 0) {
+                        return null;
+                    }
+                    return sb.substring(0, sb.length() - 1);
+                }
+            } catch (Exception e) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    public static byte[] nxDomain(byte[] bArr) {
+        int i = 12;
+        while (i < bArr.length && bArr[i] != 0) {
+            i += (bArr[i] & 255) + 1;
+        }
+        int iMin = Math.min(bArr.length, i + 5);
+        byte[] bArr2 = new byte[iMin];
+        System.arraycopy(bArr, 0, bArr2, 0, iMin);
+        bArr2[2] = (byte) ((bArr[2] & 1) | 128);
+        bArr2[3] = -125;
+        bArr2[6] = 0;
+        bArr2[7] = 0;
+        bArr2[8] = 0;
+        bArr2[9] = 0;
+        bArr2[10] = 0;
+        bArr2[11] = 0;
+        return bArr2;
     }
 }
