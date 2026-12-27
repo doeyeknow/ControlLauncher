@@ -36,6 +36,7 @@ import org.bouncycastle.tls.TlsFatalAlertReceived;
 import org.bouncycastle.tls.TlsNoCloseNotifyException;
 
 public final class AdbClient {
+    public static final String MARKER340 = "adb-verifyerror-fix-3.340";
     private static final int A_AUTH = 1213486401;
     private static final int A_CLSE = 1163086915;
     private static final int A_CNXN = 1314410051;
@@ -195,14 +196,23 @@ public final class AdbClient {
     /* JADX WARN: Code duplicated, block: B:85:0x0189 A[DONT_INVERT] */
     /* JADX WARN: Code duplicated, block: B:86:0x018b A[Catch: Exception -> 0x0310, all -> 0x031e, TRY_ENTER, TryCatch #14 {Exception -> 0x0310, blocks: (B:76:0x0166, B:77:0x0177, B:86:0x018b, B:87:0x019d, B:89:0x01a4, B:91:0x01ac, B:107:0x01f3, B:109:0x01f9, B:110:0x01fe, B:112:0x0209, B:94:0x01b9, B:104:0x01de, B:103:0x01d0, B:122:0x0236, B:125:0x0261, B:135:0x0286, B:136:0x02b5, B:152:0x02ea, B:154:0x02f6, B:156:0x02fe), top: B:227:0x0166 }] */
     private static Result runShellOnce(KeyPair keyPair, byte[] bArr, InetAddress inetAddress, int i, String str, int i2, int i3, String str2, boolean z, boolean z2) {
-        Exception e = null; // M1: jadx dropped catch-variable declaration
+        // 3.340 VerifyError repair (Tim crash
+        // 3.339/3.338 at AdbStarter.tryShell):
+        // register v9 held Throwable where the
+        // verifier expected Exception. The
+        // jadx-restored Exception local merged
+        // with Throwable catch roads at shared
+        // tails; widening to Throwable removes
+        // every narrowing merge. Marker:
+        // adb-verifyerror-fix-3.340
+        Throwable e = null;
         AdbTls.Connection connection = null; // M2 init: catch roads
         SSLSocket sSLSocket = null;
         String str3 = "CNXN exchange"; // M2 init: matches str17 initial stage
         AdbTls.Connection connectionConnect;
         OutputStream outputStream;
         InputStream inputStream;
-        Throwable th;
+        Throwable th = null;
         String message;
         String str4;
         Message message2;
@@ -981,7 +991,7 @@ public final class AdbClient {
         return sSLSocket;
     }
 
-    private static String handshakeError(Exception exc) {
+    private static String handshakeError(Throwable exc) {
         String strSubstring = exc.getClass().getName() + ": " + (exc.getMessage() == null ? "(no message)" : exc.getMessage());
         if (strSubstring.length() > 320) {
             strSubstring = strSubstring.substring(0, MLDSAEngine.DilithiumPolyT1PackedBytes);
@@ -1019,7 +1029,7 @@ public final class AdbClient {
         }
     }
 
-    private static boolean isCertAlert(Exception exc) {
+    private static boolean isCertAlert(Throwable exc) {
         short alertDescription;
         if (exc instanceof ConnectException) {
             return false;

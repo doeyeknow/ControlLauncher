@@ -386,6 +386,14 @@ final class IconPacks {
         // An explicit Themes choice always wins.
         String string = Prefs.get(context).getString(Prefs.KEY_MENU_ICON_PACK,
                 PersonalIcons325.present(context) ? PersonalIcons325.PACK_ID : "classic");
+        // 3.339 public: a saved Mac choice from a
+        // personal build migrates to Classic when
+        // the personal pack is not in this APK
+        // (public-recreated-icons-3.339).
+        if (PersonalIcons325.PACK_ID.equals(string)
+                && !PersonalIcons325.present(context)) {
+            string = "classic";
+        }
         menuPackId = string;
         return string;
     }

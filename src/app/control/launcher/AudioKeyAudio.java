@@ -31,7 +31,7 @@ public final class AudioKeyAudio {
         }
 
         public void play(short[] sArr, final Cb cb) {
-        Exception e = null; // M1: jadx dropped catch-variable declaration
+        Throwable e = null; // 3.340 widened: VerifyError audit
             AudioTrack audioTrackBuild; // M2 try/catch assign
             stop();
             if (sArr == null || sArr.length == 0) {

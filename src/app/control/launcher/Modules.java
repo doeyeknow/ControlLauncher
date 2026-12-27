@@ -95,6 +95,10 @@ public final class Modules {
     public static final String
             FINDER_PLUGIN =
             "finder_plugin";
+    public static final String FM_RADIO =
+            "fm_radio";
+    public static final String BETA_DECOMPILER =
+            "beta_decompiler";
 
     /** id, name, description, introduced,
      *  prefKey, dependencies(csv or ""). */
@@ -307,6 +311,18 @@ public final class Modules {
                             + "Finder theme/layout",
                     "3.324",
                     "module_finder_plugin", "",
+                    "1"},
+            {BETA_DECOMPILER, "Beta decompiler",
+                    "Clean same-package debugger "
+                            + "workflow: backup, "
+                            + "debuggable repackage, "
+                            + "disable original, install, "
+                            + "launch-verify, decompiler, "
+                            + "restore prompt, 10 steps; "
+                            + "off: prior decompiler "
+                            + "exactly",
+                    "3.341",
+                    "module_beta_decompiler", "",
                     "1"}};
     }
 

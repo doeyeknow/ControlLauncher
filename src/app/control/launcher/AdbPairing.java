@@ -90,7 +90,7 @@ public final class AdbPairing {
     }
 
     private static Result pairOnce(KeyPair keyPair, byte[] bArr, InetAddress inetAddress, int i, String str, int i2, Listener listener) {
-        Exception e = null; // M1: jadx dropped catch-variable declaration
+        Throwable e = null; // 3.340 widened: VerifyError audit
         String str2;
         String str3 = STAGE_IDENTITY;
         Result result = new Result();
@@ -174,7 +174,7 @@ public final class AdbPairing {
         return result;
     }
 
-    private static String plainError(String str, Exception exc) {
+    private static String plainError(String str, Throwable exc) {
         String simpleName = exc.getClass().getSimpleName();
         String message = exc.getMessage();
         if (STAGE_IDENTITY.equals(str) && (simpleName.contains("AEADBadTag") || simpleName.contains("BadTag") || simpleName.contains("InvalidCipherText") || simpleName.contains("BadPadding") || simpleName.contains("NoCloseNotify") || (exc instanceof EOFException))) {
