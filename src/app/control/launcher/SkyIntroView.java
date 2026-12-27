@@ -305,6 +305,7 @@ public class SkyIntroView extends View {
                 try {
                     MessageLogs.previewHidden = Prefs.get(context).getBoolean(Prefs.KEY_APP_LOCKED, false);
                     SkyCycle.draw(canvas, width, height, System.currentTimeMillis(), SkyWeather.current(context), jUptimeMillis, false, true, SignalGrass.currentScale(), this.intro, Backgrounds.tempMountainsEnabled(context), SkyLandmark.currentId(context));
+                    HomeScene280.foregroundDraw(this, canvas); // 3.323 parity hook
                 } catch (Throwable th) {
                     finish();
                 }

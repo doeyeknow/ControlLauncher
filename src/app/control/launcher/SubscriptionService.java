@@ -275,12 +275,18 @@ public class SubscriptionService extends Service {
         final String identity;
         final byte[] keyBytes;
         final int number;
+        final boolean privateChannel;
 
         Target(int i, String str, String str2, byte[] bArr) {
+            this(i, str, str2, bArr, false);
+        }
+
+        Target(int i, String str, String str2, byte[] bArr, boolean z) {
             this.number = i;
             this.identity = str;
             this.channelId = str2;
             this.keyBytes = bArr;
+            this.privateChannel = z;
         }
     }
 
@@ -292,7 +298,7 @@ public class SubscriptionService extends Service {
             JSONObject jSONObjectSlot = Profile.slot(this, iIntValue);
             String strWalkieChannelId = RelayIds.walkieChannelId(RelayIds.wireNumber(iIntValue, jSONObjectSlot.optString("wireId", "")), Profile.isPrivate(jSONObjectSlot), jSONObjectSlot.optString("key", ""));
             if (strWalkieChannelId != null) {
-                arrayList.add(new Target(iIntValue, Profile.slotIdentity(jSONObjectSlot), strWalkieChannelId, Profile.isPrivate(jSONObjectSlot) ? RelayIds.decodeKey(jSONObjectSlot.optString("key", "")) : null));
+                arrayList.add(new Target(iIntValue, Profile.slotIdentity(jSONObjectSlot), strWalkieChannelId, Profile.isPrivate(jSONObjectSlot) ? RelayIds.decodeKey(jSONObjectSlot.optString("key", "")) : null, Profile.isPrivate(jSONObjectSlot)));
             }
         }
         return arrayList;
@@ -881,7 +887,7 @@ public class SubscriptionService extends Service {
                             WalkieStore.append(this, target.identity, jSONObjectEntry);
                             broadcastMessage(target);
                             if (!zEquals) {
-                                MessageNotifier.notifyWalkie(this, target.number, channelLabel(target.number), strMyName, decodedDecode.isText ? previewText(decodedDecode.text) : null, msg.clientMsgId.isEmpty() ? strRelayArrivalBid : msg.clientMsgId, false);
+                                MessageNotifier.notifyWalkieVariant330(this, target.number, channelLabel(target.number), strMyName, decodedDecode.isText ? previewText(decodedDecode.text) : null, msg.clientMsgId.isEmpty() ? strRelayArrivalBid : msg.clientMsgId, false, target.privateChannel ? 1 : 0);
                             }
                             if (decodedDecode.isText && !zEquals) {
                                 speakEntry(target, jSONObjectEntry, strMyName, str, decodedDecode.text);
@@ -918,13 +924,13 @@ public class SubscriptionService extends Service {
         PrivateWalkie271.playBackgroundLive(this, resultAdd, decoded, msg.sender);
         String strSenderName = ContactCard.senderName(this, msg.sender);
         if (resultAdd.accepted && !resultAdd.duplicate) {
-            MessageNotifier.talkingChunk(this, target.number, channelLabel(target.number), strSenderName, decoded.live.spurtId);
+            MessageNotifier.talkingChunkVariant330(this, target.number, channelLabel(target.number), strSenderName, decoded.live.spurtId, target.privateChannel ? 1 : 0);
             if (VoiceAutoplay.shouldRaiseVolume(false, false, false)) {
                 VoicePlayer.raiseToMax(this);
             }
         }
         if (resultAdd.complete) {
-            MessageNotifier.talkingEnd(this, target.number, strSenderName, decoded.live.spurtId);
+            MessageNotifier.talkingEndVariant330(this, target.number, strSenderName, decoded.live.spurtId, target.privateChannel ? 1 : 0);
         }
         if (!resultAdd.complete || resultAdd.duplicate || resultAdd.assembled == null) {
             return;
@@ -941,7 +947,7 @@ public class SubscriptionService extends Service {
             BridgeRule.stampBid(jSONObjectEntry, strRelayArrivalBid);
             WalkieStore.append(this, target.identity, jSONObjectEntry);
             broadcastMessage(target);
-            MessageNotifier.notifyWalkie(this, target.number, channelLabel(target.number), strSenderName2, null, strFinalCmid, false);
+            MessageNotifier.notifyWalkieVariant330(this, target.number, channelLabel(target.number), strSenderName2, null, strFinalCmid, false, target.privateChannel ? 1 : 0);
             boolean zShouldAutoplay = VoiceAutoplay.shouldAutoplay(true, false, resultAdd.duplicate, false, true);
             if (PrivateWalkie271.wasLivePlayed(decoded)) {
                 zShouldAutoplay = false;

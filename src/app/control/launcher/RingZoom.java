@@ -4191,6 +4191,11 @@ public final class RingZoom {
      * scanlines toggles and scan alpha. */
     private static void drawScreenScanlines260(
             View view, Canvas canvas, State s) {
+        // 3.324 (Tim): scanlines only on the
+        // selected icon. Full-screen scanlines
+        // removed; this also drops their
+        // per-frame postInvalidate driver.
+        if (true) return;
         try {
             if (!boolField(view, "open")) return;
             InterferenceDebug.ensureLoaded(
@@ -4395,8 +4400,15 @@ public final class RingZoom {
                 float sradius = radius
                         * sectionForwardScale258(
                                 sec);
+                // 3.324: batch each section+axis
+                // into ONE path/drawPath (was one
+                // drawPath per line: hundreds per
+                // selected icon at zoom density).
+                // Section alpha still beats at the
+                // section phase.
                 for (int vert = 0; vert < 2;
                         vert++) {
+                    arc.reset();
                     for (int i = 0;
                             i < secCount; i++) {
                         float u = globeLineU254(
@@ -4411,18 +4423,6 @@ public final class RingZoom {
                         float bow =
                                 globeBow254(
                                         sradius, u);
-                        paint.setColor(
-                                InterferenceDebug
-                                        .cyanColor());
-                        paint.setAlpha(
-                                faceInterferenceAlpha(
-                                        vert == 0
-                                                ? baseAlpha
-                                                : baseAlpha
-                                                        * 3
-                                                        / 4,
-                                        phase, i));
-                        arc.reset();
                         if (vert == 0) {
                             float ly = scy + off;
                             arc.moveTo(scx - half,
@@ -4439,9 +4439,19 @@ public final class RingZoom {
                                     scy, lx,
                                     scy + half);
                         }
-                        canvas.drawPath(arc,
-                                paint);
                     }
+                    paint.setColor(
+                            InterferenceDebug
+                                    .cyanColor());
+                    paint.setAlpha(
+                            faceInterferenceAlpha(
+                                    vert == 0
+                                            ? baseAlpha
+                                            : baseAlpha
+                                                    * 3
+                                                    / 4,
+                                    phase, vert * 5));
+                    canvas.drawPath(arc, paint);
                 }
             } finally {
                 canvas.restoreToCount(save);
@@ -4741,10 +4751,457 @@ public final class RingZoom {
                 * f);
     }
 
+    /** Pure 3.324: scanlines render only on
+     *  the selected ring icon. */
+    public static boolean
+            scanlinesSelectedOnly324() {
+        return true;
+    }
+
+    /** Marker: selected-scanlines-3.324 */
+    public static String
+            selectedScanlines324Marker() {
+        return "selected-scanlines-3.324";
+    }
+
+    /** 3.324 selected globe line count:
+     *  density increases with ring zoom /
+     *  puck size (globeLines317), never
+     *  below the face-scan setting. */
+    static int selectedGlobeLines324(
+            State s, float puck, float density) {
+        int lines = frontScanlineCount252(
+                InterferenceDebug.get("faceScan"));
+        float zoom = Math.max(s.pressureScale,
+                s.displayScale);
+        return Math.max(lines, globeLines317(
+                zoom, density > 0f
+                        ? puck / density : puck));
+    }
+
+    /** Marker: wireframe-clean-3.333 */
+    public static String
+            wireframeClean333Marker() {
+        return "wireframe-clean-3.333";
+    }
+
+    /** Marker: wireframe-stable-3.335 */
+    public static String
+            wireframeStable335Marker() {
+        return "wireframe-stable-3.335";
+    }
+
+    /** Marker: wireframe-interference-0.9hz-3.335 */
+    public static String
+            wireframeInterference335Marker() {
+        return "wireframe-interference-0.9hz-3.335";
+    }
+
+    /** Pure 3.335 (Tim): interference
+     *  phase at refresh rate minus 10%
+     *  (0.9x display Hz). Sampled once
+     *  per displayed frame this aliases
+     *  to a slow 0.1x-refresh beat drift
+     *  -- flashing interference lines
+     *  without a harsh strobe. Phase is
+     *  clock-derived, so no extra frames
+     *  are requested for it (battery cap:
+     *  selected icon only). */
+    public static double
+            interferencePhase335(long nowMs,
+                    float refreshHz) {
+        double hz = Float.isFinite(refreshHz)
+                && refreshHz >= 30f
+                && refreshHz <= 240f
+                ? refreshHz : 60.0;
+        return (nowMs / 1000.0) * hz * 0.9
+                * Math.PI * 2.0;
+    }
+
+    /** Pure 3.335: smooth interference
+     *  strength 0..1 from phase (sine,
+     *  never a square strobe). */
+    public static float
+            interferenceStrength335(
+                    double phase) {
+        return (float) (0.5 + 0.5
+                * Math.sin(phase));
+    }
+
+    /** 3.335 wiggle modes: extra globe
+     *  x-offset (px) by mode. Stereowiggle
+     *  globe +x icons still; depth globe
+     *  extra +1.5x over foreground -x/2
+     *  (net +x vs depth icon -x/2);
+     *  both/off no extra. */
+    private static float
+            wiggleGlobeOffset335(View view, float radius) {
+        try {
+            String mode = IconPacks
+                    .wiggleMode335(
+                            view.getContext());
+            float dp = IconPacks
+                    .wiggleOffsetDp335(
+                            view.getContext(),
+                            SystemClock
+                                    .uptimeMillis());
+            float px = Ui.dp(view.getContext(),
+                    dp);
+            // 3.336: local parallax only,
+            // capped inside the disc so the
+            // globe never leaves its puck.
+            float cap = Math.max(0f, radius * 0.07f);
+            float local = Math.max(-cap,
+                    Math.min(cap, px));
+            if (IconPacks.WIGGLE_WIREFRAME
+                    .equals(mode)
+                    || IconPacks.WIGGLE_BOTH
+                            .equals(mode)) {
+                return local;
+            }
+            if (IconPacks.WIGGLE_DEPTH
+                    .equals(mode)) {
+                return Math.max(-cap,
+                        Math.min(cap, px * 1.5f));
+            }
+        } catch (Throwable ignored) {
+        }
+        return 0f;
+    }
+
+    private static float displayRefreshHz335(
+            View view) {
+        try {
+            android.view.Display d =
+                    view.getDisplay();
+            if (d != null) {
+                float hz = d.getRefreshRate();
+                if (Float.isFinite(hz)
+                        && hz >= 30f
+                        && hz <= 240f) {
+                    return hz;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return 60f;
+    }
+
+    /** 3.335 glitch repair: smoothed
+     *  wireframe tilt. Raw tiltRollDeg
+     *  snaps at the perspective deadzone
+     *  and decays with gyro, which jumped
+     *  the globe. EMA + per-frame step
+     *  cap + deadband settle = stable
+     *  parallax that still moves with
+     *  tilt. Returns {roll, pitch}. */
+    private static float[] wireTilt335(
+            State s) {
+        float targetRoll = Math.max(-35f,
+                Math.min(35f,
+                        Float.isFinite(
+                                s.tiltRollDeg)
+                                ? s.tiltRollDeg
+                                : 0f));
+        float targetPitch = Math.max(-35f,
+                Math.min(35f,
+                        Float.isFinite(
+                                s.tiltPitchDeg)
+                                ? s.tiltPitchDeg
+                                : 0f));
+        if (!s.wireInit335) {
+            s.wireRoll335 = targetRoll;
+            s.wirePitch335 = targetPitch;
+            s.wireInit335 = true;
+        } else {
+            float dRoll = (targetRoll
+                    - s.wireRoll335) * 0.18f;
+            float dPitch = (targetPitch
+                    - s.wirePitch335) * 0.18f;
+            dRoll = Math.max(-1.5f,
+                    Math.min(1.5f, dRoll));
+            dPitch = Math.max(-1.5f,
+                    Math.min(1.5f, dPitch));
+            s.wireRoll335 += dRoll;
+            s.wirePitch335 += dPitch;
+            if (Math.abs(targetRoll
+                    - s.wireRoll335) < 0.02f) {
+                s.wireRoll335 = targetRoll;
+            }
+            if (Math.abs(targetPitch
+                    - s.wirePitch335) < 0.02f) {
+                s.wirePitch335 = targetPitch;
+            }
+        }
+        return new float[] {s.wireRoll335,
+                s.wirePitch335};
+    }
+
+    /** Marker: main-globe-wireframe-3.331 */
+    public static String
+            mainGlobeWireframe331Marker() {
+        return "main-globe-wireframe-3.331";
+    }
+
+    /** Pure 3.331: exact Location globe
+     *  lat/long fractions (Tim: "The
+     *  wireframe on location is perfect. I
+     *  want that on top of all the main menu
+     *  icons in the same color as the icon
+     *  it on"). Same 0.30/0.60/0.86 ovals,
+     *  centre cross and rim as
+     *  drawLocationIconMap300. */
+    public static float[]
+            mainGlobeFracs331() {
+        return new float[] {0.30f, 0.60f,
+                0.86f};
+    }
+
+    /** Pure 3.331: main icon wireframe
+     *  colour = the colour its puck/icon is
+     *  stroked with: spectrum colour by
+     *  position when spectrum is on (Mac /
+     *  Holographic rim+glow, glyph ink),
+     *  else theme accent selected / line
+     *  unselected, matching CircleMenuView
+     *  puck stroke exactly. */
+    public static int mainGlobeColor331(
+            boolean spectrumOn, int index,
+            int count, boolean selected,
+            int accent, int line) {
+        return spectrumOn
+                ? spectrumColor(index, count)
+                : (selected ? accent : line);
+    }
+
+    /** Pure 3.331: wireframe alpha follows
+     *  puck depth alpha (front opaque, back
+     *  95% transparent), selected full,
+     *  unselected near-full like Location. */
+    public static int mainGlobeAlpha331(
+            double angleRad, boolean selected) {
+        if (!Double.isFinite(angleRad)) {
+            return 0;
+        }
+        double depthF = (Math.cos(angleRad)
+                + 1.0) / 2.0;
+        // 3.333 (Tim): wireframe more
+        // transparent, clean single layer;
+        // selected readable, back faded.
+        int a = selected ? 168
+                : (int) Math.round(26.0
+                        + 104.0 * depthF * depthF);
+        return a < 4 ? 0
+                : Math.min(255, a);
+    }
+
+    /** Cached unit-radius Location-form
+     *  globe path, built once per State. */
+    private static android.graphics.Path
+            mainGlobeUnitPath331(State s) {
+        if (s.mainGlobePath331 != null) {
+            return s.mainGlobePath331;
+        }
+        android.graphics.Path path =
+                new android.graphics.Path();
+        android.graphics.RectF oval =
+                new android.graphics.RectF();
+        for (float f : mainGlobeFracs331()) {
+            oval.set(-f, -1f, f, 1f);
+            path.addOval(oval,
+                    android.graphics.Path
+                            .Direction.CW);
+            oval.set(-1f, -f, 1f, f);
+            path.addOval(oval,
+                    android.graphics.Path
+                            .Direction.CW);
+        }
+        path.moveTo(0f, -1f);
+        path.lineTo(0f, 1f);
+        path.moveTo(-1f, 0f);
+        path.lineTo(1f, 0f);
+        path.addCircle(0f, 0f, 0.985f,
+                android.graphics.Path
+                        .Direction.CW);
+        s.mainGlobePath331 = path;
+        android.graphics.Path clip =
+                new android.graphics.Path();
+        clip.addCircle(0f, 0f, 1f,
+                android.graphics.Path
+                        .Direction.CW);
+        s.mainGlobeClip331 = clip;
+        return path;
+    }
+
+    /** 3.331: Location-form wireframe globe
+     *  on top of every main menu icon, in
+     *  that icon's own colour, clipped to
+     *  its disc, in front of glyph/artwork.
+     *  Location itself is skipped here: its
+     *  map+globe road already draws the
+     *  perfect original. One cached unit
+     *  path, one drawPath per icon, no
+     *  per-frame allocation, no square or
+     *  badge. Submenu/dock/slider/pin keep
+     *  the selected-only road below. */
+    private static void
+            drawMainGlobeWireframe331(
+                    View view, Canvas canvas,
+                    State s, int count,
+                    float cx, float cy,
+                    float rx, float ry,
+                    float puck, float offset,
+                    int sel, float density) {
+        Paint paint = s.holoPaint;
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setColorFilter(null);
+        boolean spectrumOn = false;
+        try {
+            spectrumOn = IconPacks
+                    .spectrumEnabled();
+        } catch (Throwable ignored) {
+        }
+        // 3.335: no pulse diameter
+        // modulation (flicker/glitch when
+        // pulse allowed toggled); selected
+        // size is constant. Interference
+        // phase is clock-derived at
+        // 0.9x refresh (see helper).
+        float[] wire335 = wireTilt335(s);
+        float phase335 =
+                interferenceStrength335(
+                        interferencePhase335(
+                                SystemClock
+                                        .uptimeMillis(),
+                                displayRefreshHz335(
+                                        view)));
+        android.graphics.Path unit =
+                mainGlobeUnitPath331(s);
+        int vw = view.getWidth();
+        int vh = view.getHeight();
+        for (int i = 0; i < count; i++) {
+            if (Modules.locationOnCached()
+                    && i == LocationPin287
+                            .DISPLAY_INDEX) {
+                continue;
+            }
+            double a = (i - offset) * 2.0
+                    * Math.PI / count;
+            boolean selected = i == sel;
+            int alpha = mainGlobeAlpha331(
+                    a, selected);
+            if (alpha == 0) continue;
+            double depth = Math.cos(a);
+            float depthF = (float)
+                    ((depth + 1.0) / 2.0);
+            float diameter = (0.48f * depthF
+                    + 0.52f) * puck;
+            if (selected) {
+                diameter *= 1.20f;
+            }
+            float radius = 0.44f * diameter;
+            float x = cx + (float) (depth * rx);
+            float y = cy + (float)
+                    (Math.sin(a) * ry);
+            if (!globeIconVisible255(x, y,
+                    radius, vw, vh)) {
+                continue;
+            }
+            int globeColor332 =
+                    mainGlobeColor331(
+                            spectrumOn, i, count,
+                            selected, Ui.ACCENT,
+                            Ui.LINE);
+            paint.setStrokeWidth(Math.max(
+                    1f, density
+                            * (selected
+                                    ? 1.25f
+                                    : 1.05f))
+                    / radius);
+            // 3.335 (Tim): clean transparent
+            // primary Location-form layer in
+            // the icon colour on every main
+            // icon; selected icon also gets
+            // ONE interference layer flashing
+            // at refresh minus 10% (0.9x Hz
+            // phase, sine strength, faint).
+            // Smoothed tilt parallax, stable.
+            float roll333 = wire335[0];
+            float pitch333 = wire335[1];
+            float parX333 = roll333 / 35f
+                    * radius * 0.025f;
+            float parY333 = pitch333 / 35f
+                    * radius * 0.025f;
+            float fore333 = 1f - 0.04f
+                    * Math.abs(roll333) / 35f;
+            int layers333 = selected ? 2 : 1;
+            for (int layer333 = layers333 - 1;
+                    layer333 >= 0; layer333--) {
+                paint.setColor(layer333 == 0
+                        ? globeColor332
+                        : HolographicIcons328
+                                .hueShift(
+                                        globeColor332,
+                                        18f));
+                // Interference alpha breathes
+                // 0..22% of primary with the
+                // 0.9x-refresh phase; primary
+                // itself never flashes.
+                paint.setAlpha(layer333 == 0
+                        ? alpha
+                        : Math.round(alpha
+                                * 0.22f
+                                * phase335));
+                float intOff335 = layer333 == 0
+                        ? 0f
+                        : (phase335 - 0.5f)
+                                * radius * 0.03f;
+                int save = canvas.save();
+                try {
+                    // 3.337 (Tim): only the
+                    // selected icon wiggles;
+                    // unselected/back stable.
+                    canvas.translate(
+                            x + (selected
+                                    ? wiggleGlobeOffset335(
+                                            view,
+                                            radius)
+                                    : 0f)
+                                    + parX333
+                                    * layer333
+                                    + intOff335,
+                            y + parY333
+                                    * layer333
+                                    - intOff335);
+                    canvas.rotate(roll333
+                            * 0.06f);
+                    canvas.scale(radius
+                            * fore333, radius);
+                    canvas.clipPath(
+                            s.mainGlobeClip331);
+                    canvas.drawPath(unit, paint);
+                } finally {
+                    canvas.restoreToCount(save);
+                }
+            }
+        }
+        paint.setAlpha(255);
+    }
+
     private static void drawGlobeAllIcons(
             View view, Canvas canvas, State s) {
         try {
             if (!boolField(view, "open")) {
+                return;
+            }
+            // 3.331 Themes Wireframe globe
+            // option (default ON, all icon
+            // styles, independent of Custom
+            // icons module). OFF = clean
+            // artwork, no main/submenu globe.
+            if (!IconPacks.wireframeGlobeEnabled(
+                    view.getContext())) {
                 return;
             }
             int parentIdx = intField(view,
@@ -4800,18 +5257,20 @@ public final class RingZoom {
                     : 1;
             float density = view.getResources()
                     .getDisplayMetrics().density;
-            int lines = frontScanlineCount252(
-                    InterferenceDebug
-                            .get("faceScan"));
-            // 3.317 lines increase with
-            // ring/icon zoom level.
-            lines = Math.max(lines,
-                    globeLines317(
-                            s.pressureScale,
-                            density > 0f
-                                    ? puck
-                                            / density
-                                    : puck));
+            // 3.331 (Tim): exact Location
+            // wireframe globe on top of ALL
+            // main menu icons, each in its
+            // own icon colour. Submenus keep
+            // selected-only below.
+            if (mainRing315) {
+                drawMainGlobeWireframe331(
+                        view, canvas, s, count,
+                        cx, cy, rx, ry, puck,
+                        offset, sel, density);
+                return;
+            }
+            int lines = selectedGlobeLines324(
+                    s, puck, density);
             Paint paint = s.holoPaint;
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeCap(Paint.Cap.ROUND);
@@ -4819,10 +5278,14 @@ public final class RingZoom {
                     InterferenceDebug.cyanColor());
             int vw = view.getWidth();
             int vh = view.getHeight();
-            for (int i = 0; i < count;
-                    i += stride) {
-                // 3.317 selected icon also
-                // gets wireframe (all icons).
+            // 3.324 (Tim): wireframe/scanlines
+            // only on the selected icon, never
+            // back/unselected/slider/dock/pin/
+            // label. Location disc pattern is
+            // a separate road, preserved.
+            for (int i = sel; i >= 0
+                    && i < count && i <= sel;
+                    i++) {
                 if (items != null) {
                     try {
                         if (cachedField(items.get(i)
@@ -4837,14 +5300,14 @@ public final class RingZoom {
                 }
                 double a = (i - offset) * 2.0
                         * Math.PI / count;
+                // 3.335: primary alpha stable
+                // (no time flicker); only the
+                // interference layer flashes
+                // at 0.9x refresh.
                 int alpha =
-                        interferenceAlpha315(
-                                SystemClock
-                                        .uptimeMillis(),
-                                globePatternAlpha315(
-                                        outerRingAlpha(
-                                                a),
-                                        i == sel));
+                        globePatternAlpha315(
+                                outerRingAlpha(a),
+                                i == sel);
                 if (alpha == 0) continue;
                 double depth = Math.cos(a);
                 float depthF = (float)
@@ -4859,55 +5322,93 @@ public final class RingZoom {
                         radius, vw, vh)) {
                     continue;
                 }
-                paint.setStrokeWidth(
-                        roundedScanlineWidth262()
-                                * globeLineWidth317()
-                                / radius);
-                // 3.255 sphere bulge: same cached
-                // unit globe, slightly larger and
-                // pushed radially outward from
-                // ring centre by the side factor,
-                // dimmer -- the icon surface
-                // protrudes like a sphere seen
-                // from the side. One extra
-                // drawPath, no new geometry.
-                float bulge = sphereBulge255(
-                        radius, a);
-                if (bulge > 1f) {
-                    float dx = x - cx;
-                    float dy = y - cy;
-                    float len = (float) Math.sqrt(
-                            dx * dx + dy * dy);
-                    if (len > 1f) {
-                        paint.setAlpha(Math.max(
-                                8, alpha * 2 / 3));
-                        int saveB = canvas.save();
-                        canvas.translate(
-                                x + dx / len * bulge,
-                                y + dy / len * bulge);
-                        canvas.rotate((float) Math
-                                .toDegrees(Math.atan2(
-                                        dy, dx)));
-                        float br = radius * 1.08f;
-                        canvas.scale(br, br);
-                        drawSectionUnitPaths(canvas,
-                                paint, s, lines,
-                                Math.max(8,
-                                        alpha * 2 / 3),
-                                s.faceSectionPhase);
-                        canvas.restoreToCount(saveB);
+                // 3.335 (Tim): submenu selected
+                // clean primary Location-form
+                // globe + one interference
+                // layer flashing at refresh
+                // minus 10% (0.9x Hz phase),
+                // smoothed tilt, transparent.
+                boolean spectrum333 = false;
+                try {
+                    spectrum333 = IconPacks
+                            .spectrumEnabled();
+                } catch (Throwable ignored) {
+                }
+                int color333 = mainGlobeColor331(
+                        spectrum333, i, count,
+                        true, Ui.ACCENT,
+                        InterferenceDebug
+                                .cyanColor());
+                int alpha333 = Math.min(150,
+                        Math.round(alpha * 0.9f)
+                                + 30);
+                float[] wire335 =
+                        wireTilt335(s);
+                float roll333 = wire335[0];
+                float pitch333 = wire335[1];
+                float phase335 =
+                        interferenceStrength335(
+                                interferencePhase335(
+                                        SystemClock
+                                                .uptimeMillis(),
+                                        displayRefreshHz335(
+                                                view)));
+                paint.setStrokeWidth(Math.max(
+                        1f, density * 1.25f)
+                        / radius);
+                android.graphics.Path unit333 =
+                        mainGlobeUnitPath331(s);
+                for (int layer333 = 1;
+                        layer333 >= 0;
+                        layer333--) {
+                    paint.setColor(layer333 == 0
+                            ? color333
+                            : HolographicIcons328
+                                    .hueShift(
+                                            color333,
+                                            18f));
+                    paint.setAlpha(layer333 == 0
+                            ? alpha333
+                            : Math.round(alpha333
+                                    * 0.22f
+                                    * phase335));
+                    float intOff335 =
+                            layer333 == 0 ? 0f
+                            : (phase335 - 0.5f)
+                                    * radius
+                                    * 0.03f;
+                    int save = canvas.save();
+                    try {
+                        canvas.translate(x
+                                + wiggleGlobeOffset335(
+                                        view, radius)
+                                + roll333 / 35f
+                                        * radius
+                                        * 0.025f
+                                        * layer333
+                                        + intOff335,
+                                y + pitch333 / 35f
+                                        * radius
+                                        * 0.025f
+                                        * layer333
+                                        - intOff335);
+                        canvas.rotate(roll333
+                                * 0.06f);
+                        canvas.scale(radius
+                                * (1f - 0.04f
+                                        * Math.abs(
+                                                roll333)
+                                        / 35f),
+                                radius);
+                        canvas.clipPath(
+                                s.mainGlobeClip331);
+                        canvas.drawPath(unit333,
+                                paint);
+                    } finally {
+                        canvas.restoreToCount(
+                                save);
                     }
                 }
-                int save = canvas.save();
-                canvas.translate(x, y);
-                canvas.rotate((float) Math
-                        .toDegrees(Math.atan2(
-                                y - cy, x - cx)));
-                canvas.scale(radius, radius);
-                drawSectionUnitPaths(canvas, paint,
-                        s, lines, alpha,
-                        s.faceSectionPhase);
-                canvas.restoreToCount(save);
             }
             paint.setAlpha(255);
         } catch (Throwable ignored) {
@@ -6173,6 +6674,15 @@ public final class RingZoom {
                 new android.graphics.Path();
         final android.graphics.RectF scratchRect =
                 new android.graphics.RectF();
+        // 3.331 cached unit main-globe paths.
+        android.graphics.Path mainGlobePath331;
+        android.graphics.Path mainGlobeClip331;
+        // 3.335 smoothed wireframe tilt
+        // (glitch repair): EMA + step cap
+        // so sensor deadzone snaps and
+        // gyro decay never jump the globe.
+        float wireRoll335, wirePitch335;
+        boolean wireInit335;
         final float[] scratchArc = new float[2];
         // 3.283 perf (Tim: ring more efficient,
         // less laggy): reused scratch + caches so
@@ -6190,6 +6700,22 @@ public final class RingZoom {
         final java.util.WeakHashMap<Object, MiniItem>
                 miniItemCache =
                 new java.util.WeakHashMap<>();
+        // 3.330 Walkie mini state cache
+        // (subscribed/tuned, 1s refresh).
+        final boolean[] walkieSubscribed330 =
+                new boolean[51];
+        int walkieTuned330 = 1;
+        long walkieStateAt330;
+        // 3.330 mini-ring tap geometry
+        // (front parent only).
+        int miniHitParent330 = -1;
+        java.util.List<?> miniHitItems330;
+        float miniHitPx330, miniHitPy330;
+        float miniHitRingR330, miniHitMiniR330;
+        float miniHitPuck330;
+        long miniHitAt330;
+        float miniDownX330, miniDownY330;
+        long miniDownAt330;
         float tiltDeadzoneCached = Float.NaN;
         float lastHoloOffset = Float.NaN;
         float lastHoloTilt = Float.NaN;
@@ -6325,6 +6851,31 @@ public final class RingZoom {
         int glyph = -1;
         String numberText;
         int numberColor;
+        int actionKind = -1;
+        int actionNumber;
+        boolean divider;
+        String initials;
+    }
+
+    /** Marker: walkie-mini-state-3.330 */
+    public static String
+            walkieMiniState330Marker() {
+        return "walkie-mini-state-3.330";
+    }
+
+    /** Pure 3.330 Walkie mini colour:
+     *  activity amber-white > tuned white
+     *  > subscribed green > private
+     *  violet > spectrum. */
+    public static int walkieMiniColor330(
+            int spectrum, boolean subscribed,
+            boolean privateItem,
+            boolean tuned, float glow) {
+        if (glow > 0.03f) return 0xFFFFC400;
+        if (tuned) return 0xFFFFFFFF;
+        if (subscribed) return 0xFF69F06E;
+        if (privateItem) return 0xFFC77DFF;
+        return spectrum;
     }
 
     /** Marker: depth-alpha-3.283. Pure mirror
@@ -6891,6 +7442,43 @@ public final class RingZoom {
      */
     private static double tiltSpeedSmoothed;
 
+    /** Pure 3.333 (Tim): continuous tilt
+     * rotation -- tilt one way moves up,
+     * the other way moves down, no stopping
+     * points. Speed grows smoothly from a
+     * tiny 1.2deg jitter deadzone with the
+     * scaled tilt (tilt range + rotation
+     * sensitivity), capped only for safety.
+     * No bounded target, no settle plateau,
+     * no arm gate. Neutral = stop. */
+    public static double
+            tiltContinuousSpeed333(
+                    double tiltDeltaDeg,
+                    int rangeDeg, int sensPct) {
+        if (!Double.isFinite(tiltDeltaDeg)) {
+            return 0.0;
+        }
+        double sens = sensPct > 0
+                ? Math.max(0.25,
+                        Math.min(4.0,
+                                sensPct / 100.0))
+                : 1.0;
+        double scaled = tiltRangeScaledDelta(
+                tiltDeltaDeg, rangeDeg) * sens;
+        double over = Math.abs(scaled) - 1.2;
+        if (over <= 0.0) return 0.0;
+        double speed = Math.min(16.0,
+                0.35 * over
+                        + 0.02 * over * over);
+        return scaled < 0 ? -speed : speed;
+    }
+
+    /** Marker: tilt-continuous-3.333 */
+    public static String
+            tiltContinuous333Marker() {
+        return "tilt-continuous-3.333";
+    }
+
     public static double tiltAbsoluteSpeed(
             double tiltDeltaDeg, double dtSec,
             Context c) {
@@ -6926,69 +7514,23 @@ public final class RingZoom {
             tiltSpeedSmoothed = 0.0;
             return 0.0;
         }
-        // Calibration completed (this hook only
-        // runs after TiltRing neutral capture):
-        // clear the 3.284 calibration cap latch.
+        // 3.333 (Tim): continuous tilt
+        // rotation both directions, no
+        // stopping points / dead zones /
+        // clamp plateaus. Baseline is the
+        // neutral pitch captured at ring
+        // open (TiltRing); tilt up moves
+        // one way, tilt down the other,
+        // holding the tilt keeps moving,
+        // returning to neutral stops.
         tiltCalibStart284 = -1;
         tiltCalibCap284 = false;
-        if (!tiltBaselineArmed258) {
-            if (!tiltAtBaseline258(
-                    tiltDeltaDeg, range, sens)) {
-                // 3.284 deadlock fix: ring open
-                // resets this arm gate, but
-                // TiltRing neutral is set once
-                // and may be stale (controller
-                // already running / reopened at
-                // a different pose), so the
-                // delta might never return
-                // inside the deadzone and tilt
-                // rotation stayed dead forever.
-                // After 1.2s unarmed, arm AT
-                // the current mapped offset
-                // (integrated = target, speed
-                // 0 this sample): no jump, no
-                // self-rotation at rest, and
-                // further tilt rotates from
-                // here; returning toward the
-                // old neutral rotates back.
-                tiltArmWaitSec284 += dt;
-                if (tiltArmWaitSec284 < 1.2) {
-                    tiltSpeedSmoothed = 0.0;
-                    return 0.0;
-                }
-                tiltBaselineArmed258 = true;
-                tiltIntegratedItems258 =
-                        tiltTargetItems258(
-                                tiltDeltaDeg,
-                                range, sens);
-                tiltSpeedSmoothed = 0.0;
-                return 0.0;
-            }
-            tiltBaselineArmed258 = true;
-            tiltIntegratedItems258 = 0.0;
-            tiltArmWaitSec284 = 0.0;
-        }
-        double target = tiltTargetItems258(
-                tiltDeltaDeg, range, sens);
-        double error = target
-                - tiltIntegratedItems258;
-        if (Math.abs(error) < 0.02) {
-            tiltIntegratedItems258 = target;
-            tiltSpeedSmoothed = 0.0;
-            return 0.0;
-        }
-        double cap = Math.max(2.0,
-                Math.abs(tiltSpeedFor(
-                        tiltDeltaDeg, c)));
-        double speed = Math.max(-cap,
-                Math.min(cap, error / 0.16));
-        double step = speed * dt;
-        if ((error > 0 && step > error)
-                || (error < 0 && step < error)) {
-            step = error;
-            speed = step / dt;
-        }
-        tiltIntegratedItems258 += step;
+        tiltBaselineArmed258 = true;
+        double speed =
+                tiltContinuousSpeed333(
+                        tiltDeltaDeg, range,
+                        sens);
+        tiltIntegratedItems258 += speed * dt;
         tiltSpeedSmoothed = speed;
         return speed;
     }
@@ -8051,17 +8593,39 @@ public final class RingZoom {
     public static float submenuMiniRadius(
             float puckPx, int count) {
         if (!(puckPx > 0f) || count <= 0) return 0f;
-        float ringR = submenuRingRadius(puckPx);
+        float ringR = submenuRingRadius(puckPx,
+                count);
         float byArc = (float) (Math.PI * ringR
                 / Math.max(4, count));
-        return Math.max(6f, Math.min(puckPx * 0.22f,
-                byArc));
+        // 3.330: all items show (Walkie 50+
+        // channels); mini radius follows arc
+        // spacing, floor only for tiny pucks.
+        return Math.max(5f, Math.min(puckPx * 0.22f,
+                byArc * 0.96f));
     }
 
     /** Pure: outer-ring radius around parent. */
     public static float submenuRingRadius(
             float puckPx) {
-        return puckPx > 0f ? puckPx * 0.85f : 0f;
+        return submenuRingRadius(puckPx, 24);
+    }
+
+    /** 3.330: ring expands for large menus so
+     *  every mini item fits without overlap:
+     *  24 -> 0.85 puck, 51 -> ~1.07 puck,
+     *  101 -> ~1.30 puck (capped). */
+    public static float submenuRingRadius(
+            float puckPx, int count) {
+        if (!(puckPx > 0f)) return 0f;
+        float extra = count <= 24 ? 0f
+                : Math.min(0.45f,
+                        (count - 24) * 0.008f);
+        return puckPx * (0.85f + extra);
+    }
+
+    /** Marker: mini-all-items-3.330 */
+    public static String miniAllItems330Marker() {
+        return "mini-all-items-3.330";
     }
 
     /** Pure: outer-ring alpha -- faint preloaded
@@ -8463,6 +9027,13 @@ public final class RingZoom {
                 LocationPin287
                         .persistLiveZoom305(
                                 view.getContext());
+                // 3.330 reverse zoom:
+                // large disc shrinks back
+                // into the Location puck.
+                LocationMenu305.beginBack330(
+                        view,
+                        locationReturnGeometry330(
+                                view));
                 LocationMenu305
                         .resetLevel305();
             }
@@ -10272,6 +10843,13 @@ public final class RingZoom {
                     && now - s.lastImmersiveMs > 2000L) {
                 s.lastImmersiveMs = now;
                 setImmersive(view, true);
+                if (searchHiddenParent321(
+                        intField(view,
+                                "parent", -1))) {
+                    forceHideSearchFieldOnly292(
+                            view,
+                            "submenu-330");
+                }
             }
             // 3.208 watchdog: hosts that open the
             // ring without showInternal never called
@@ -10810,6 +11388,14 @@ public final class RingZoom {
                     Math.min(1.6f, s.displayScale));
             int baseAlpha = hologramAlpha(
                     s.ambientLux);
+            // 3.329: holographic pack cleaner --
+            // backdrop arcs/moire/rays calmer so
+            // spectrum icons read, no trails.
+            boolean holo329 = HolographicIcons328
+                    .selectedByPack();
+            if (holo329) {
+                baseAlpha = baseAlpha * 2 / 5;
+            }
             // 3.226 dimensional pulse: rings and
             // reflection in opposite phase.
             long pulseNow = SystemClock
@@ -10993,7 +11579,8 @@ public final class RingZoom {
                     // 3.227: chromatic arcs flash
                     // at their colour's outline
                     // rate (rotation-speed based).
-                    int chromaBaseAlpha = Math.min(150,
+                    int chromaBaseAlpha = Math.min(
+                            holo329 ? 55 : 150,
                             outlinePulseAlpha(baseAlpha,
                                     c, s.outlinePhase[c],
                                     s.outlineSpeedSmooth));
@@ -11066,15 +11653,9 @@ public final class RingZoom {
                         % (long) step;
                 paint.setStrokeWidth(1f);
                 paint.setColor(InterferenceDebug.cyanColor());
-                int scanA = InterferenceDebug.flag(
-                                "scanlines")
-                        && InterferenceDebug.flag(
-                                "enabled")
-                        ? InterferenceDebug
-                                .scaleAlpha(16,
-                                        "scanAlpha",
-                                        255)
-                        : 0;
+                // 3.324: ellipse scanlines removed
+                // (selected icon only).
+                int scanA = 0;
                 paint.setAlpha(scanA);
                 for (float y = scanA <= 0
                                 ? cy + ry * scale
@@ -11244,8 +11825,9 @@ public final class RingZoom {
                                 .flag("moire")
                                 && InterferenceDebug
                                         .flag("enabled")
-                                ? InterferenceDebug
-                                        .get("moireLayers")
+                                ? (holo329 ? 2
+                                        : InterferenceDebug
+                                        .get("moireLayers"))
                                 : 0);
                         layer++) {
                     float fI = scale * (1.03f
@@ -11291,7 +11873,8 @@ public final class RingZoom {
                     float front = (float)
                             ((Math.cos(a) + 1.0)
                                     / 2.0);
-                    if (front < 0.55f
+                    if (front < (holo329
+                                    ? 2f : 0.55f)
                             || !InterferenceDebug
                                     .flag("rays")
                             || !InterferenceDebug
@@ -11387,13 +11970,11 @@ public final class RingZoom {
                                     s.outlineSpeedSmooth),
                             layer));
                     android.graphics.RectF toval =
-                            new android.graphics.RectF(
-                                    rcx - rx * f,
-                                    tcy - ry * f
-                                            * squash,
-                                    rcx + rx * f,
-                                    tcy + ry * f
-                                            * squash);
+                            s.scratchRect;
+                    toval.set(rcx - rx * f,
+                            tcy - ry * f * squash,
+                            rcx + rx * f,
+                            tcy + ry * f * squash);
                     float puck = callFloat(view,
                             "puckSize", 88f);
                     float gap = Math.min(
@@ -11895,12 +12476,31 @@ public final class RingZoom {
                 // 3.222: depth is cos(a), not
                 // sin(a) -- front a=0, back a=PI.
                 int parentAlpha = outerRingAlpha(a);
+                // 3.329: holographic pack cleaner
+                // -- mini contact/walkie outer
+                // rings only around the selected
+                // front icon, subtle; never
+                // showing through around every
+                // main icon.
+                if (HolographicIcons328
+                        .selectedByPack()
+                        && !isFront) {
+                    continue;
+                }
                 int alpha = isFront
                         ? Math.min(parentAlpha,
                                 Math.max(parentAlpha,
                                         submenuOuterAlpha(
                                                 pScale)))
                         : parentAlpha;
+                if (HolographicIcons328
+                        .selectedByPack()) {
+                    // 3.330: front mini ring readable
+                    // (all Walkie channels), still
+                    // calmer than the parent puck.
+                    alpha = Math.max(190,
+                            Math.min(alpha, 225));
+                }
                 float itemPuck = isFront ? puck
                         : puck * 0.62f;
                 // 3.224 (Tim): surrounding icons
@@ -11908,7 +12508,8 @@ public final class RingZoom {
                 // they surround -- parent spectrum
                 // colour, same index/count the
                 // parent puck is stroked with.
-                drawMiniOuterRing(canvas, items, px,
+                drawMiniOuterRing(view, canvas,
+                        items, px,
                         py, itemPuck, alpha, density,
                         s, i, menuCount,
                         outerIconColor(spectrumColor(
@@ -11925,22 +12526,84 @@ public final class RingZoom {
     }
 
     private static void drawMiniOuterRing(
-            Canvas canvas, java.util.List<?> items,
+            View view, Canvas canvas,
+            java.util.List<?> items,
             float px, float py, float puck,
             int alpha, float density, State s,
             int parentIndex, int parentCount,
             int parentColor, int themeShape) {
-        int count = Math.min(items.size(), 24);
+        // 3.330 (Tim): show ALL submenu items
+        // around the main icon -- no 24 cap.
+        // Walkie private + divider + public
+        // 1-50 all render.
+        int count = items.size();
         if (count <= 0 || alpha < 8) return;
-        float ringR = submenuRingRadius(puck);
+        float ringR = submenuRingRadius(puck,
+                count);
         float miniR = submenuMiniRadius(puck, count);
         Paint paint = s.holoPaint;
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(2f);
         // 3.224: guide circle in parent colour.
         paint.setColor(parentColor);
-        paint.setAlpha(alpha / 2);
+        paint.setAlpha(HolographicIcons328
+                .selectedByPack()
+                ? alpha / 4 : alpha / 2);
         canvas.drawCircle(px, py, ringR, paint);
+        try {
+            Method fm330 = view.getClass()
+                    .getDeclaredMethod(
+                            "frontIndex");
+            fm330.setAccessible(true);
+            Object fr330 = fm330.invoke(view);
+            if (fr330 instanceof Number
+                    && ((Number) fr330)
+                            .intValue()
+                            == parentIndex) {
+                s.miniHitParent330 = parentIndex;
+                s.miniHitItems330 = items;
+                s.miniHitPx330 = px;
+                s.miniHitPy330 = py;
+                s.miniHitRingR330 = ringR;
+                s.miniHitMiniR330 = miniR;
+                s.miniHitPuck330 = puck;
+                s.miniHitAt330 = SystemClock
+                        .uptimeMillis();
+            }
+        } catch (Throwable ignored) {
+        }
+        // 3.330 Walkie mini state: refresh
+        // subscribed/tuned at most 1Hz.
+        boolean walkieMini330 =
+                parentIndex == 2;
+        long now330 = System
+                .currentTimeMillis();
+        if (walkieMini330
+                && now330 - s.walkieStateAt330
+                        > 1000L) {
+            s.walkieStateAt330 = now330;
+            try {
+                java.util.Arrays.fill(
+                        s.walkieSubscribed330,
+                        false);
+                for (Integer ch :
+                        ChannelSubscriptions
+                                .subscribed(view
+                                        .getContext())) {
+                    if (ch != null
+                            && ch >= 1
+                            && ch <= 50) {
+                        s.walkieSubscribed330[ch]
+                                = true;
+                    }
+                }
+                s.walkieTuned330 = Prefs.get(
+                        view.getContext())
+                        .getInt("last_channel_number",
+                                1);
+            } catch (Throwable ignored) {
+            }
+        }
         for (int i = 0; i < count; i++) {
             double a = -Math.PI / 2.0
                     + i * 2.0 * Math.PI / count;
@@ -11995,6 +12658,34 @@ public final class RingZoom {
                             .getInt(item);
                 } catch (Throwable ignored) {
                 }
+                try {
+                    Object ini332 = item.getClass()
+                            .getField("initials")
+                            .get(item);
+                    if (ini332 instanceof String) {
+                        mi.initials = (String) ini332;
+                    }
+                } catch (Throwable ignored) {
+                }
+                try {
+                    mi.divider = item.getClass()
+                            .getField("divider")
+                            .getBoolean(item);
+                    Object act = item.getClass()
+                            .getField("action")
+                            .get(item);
+                    if (act != null) {
+                        mi.actionKind = act
+                                .getClass()
+                                .getField("kind")
+                                .getInt(act);
+                        mi.actionNumber = act
+                                .getClass()
+                                .getField("number")
+                                .getInt(act);
+                    }
+                } catch (Throwable ignored) {
+                }
                 if (s.miniItemCache.size() > 512) {
                     s.miniItemCache.clear();
                 }
@@ -12013,18 +12704,121 @@ public final class RingZoom {
             }
             String numberText = mi.numberText;
             int numberColor = mi.numberColor;
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(Color.BLACK);
-            paint.setAlpha(alpha);
-            // 3.224: mini icon backing + outline
-            // in the theme icon shape.
+            // 3.330 Walkie channel state.
+            int miniColor330 = spectrumColor(
+                    i, count);
+            float glow330 = 0f;
+            boolean tuned330 = false;
+            if (walkieMini330
+                    && mi.actionKind == 2) {
+                int encoded330 =
+                        mi.actionNumber;
+                int slot330 = PrivateWalkie271
+                        .decodeSlot(encoded330);
+                if (mi.divider
+                        || encoded330 == 0) {
+                    miniColor330 = 0xFFD8DEE6;
+                } else if (slot330 >= 1
+                        && slot330 <= 50) {
+                    boolean publicTwin330 =
+                            PrivateWalkie271
+                                    .isPublicEncoded(
+                                            encoded330);
+                    boolean privateItem330 =
+                            !publicTwin330
+                            && (numberColor != 0
+                                    || (label != null
+                                            && !"Open"
+                                                    .equals(label)));
+                    int override330 =
+                            PrivateWalkie271
+                                    .publicOverrideSlot();
+                    boolean subscribed330 =
+                            s.walkieSubscribed330[slot330]
+                            && (privateItem330
+                                    ? override330
+                                            != slot330
+                                    : publicTwin330
+                                            ? override330
+                                                    == slot330
+                                            : true);
+                    tuned330 = slot330
+                            == s.walkieTuned330
+                            && (privateItem330
+                                    ? override330
+                                            != slot330
+                                    : publicTwin330
+                                            ? override330
+                                                    == slot330
+                                            : true);
+                    glow330 = MessageNotifier
+                            .walkieGlow330(slot330,
+                                    privateItem330,
+                                    now330);
+                    miniColor330 =
+                            walkieMiniColor330(
+                                    miniColor330,
+                                    subscribed330,
+                                    privateItem330,
+                                    tuned330,
+                                    glow330);
+                    if (glow330 > 0.03f) {
+                        // Real activity lights
+                        // up: amber halo +
+                        // expanding pulse ring.
+                        paint.setStyle(
+                                Paint.Style.FILL);
+                        paint.setColor(
+                                0xFFFF8A00);
+                        paint.setAlpha(Math.round(
+                                alpha * 0.38f
+                                        * glow330));
+                        canvas.drawCircle(x, y,
+                                miniR * (1.45f
+                                        + 0.35f
+                                                * glow330),
+                                paint);
+                        paint.setStyle(
+                                Paint.Style.STROKE);
+                        paint.setStrokeWidth(
+                                Math.max(1.6f,
+                                        density
+                                                * 1.6f));
+                        paint.setColor(
+                                0xFFFFC400);
+                        paint.setAlpha(Math.round(
+                                alpha * glow330));
+                        canvas.drawCircle(x, y,
+                                miniR * (1.18f
+                                        + 0.30f
+                                                * glow330),
+                                paint);
+                    } else if (subscribed330
+                            && privateItem330) {
+                        // Private+subscribed:
+                        // green number/ring
+                        // inside, violet outer
+                        // tick ring.
+                        paint.setStyle(
+                                Paint.Style.STROKE);
+                        paint.setStrokeWidth(
+                                Math.max(1.2f,
+                                        density));
+                        paint.setColor(
+                                0xFFC77DFF);
+                        paint.setAlpha(alpha);
+                        canvas.drawCircle(x, y,
+                                miniR * 1.22f,
+                                paint);
+                    }
+                }
+            }
+            // 3.330: no backing plate/square
+            // behind mini icons; outline only.
             android.graphics.Path shapePath =
                     s.scratchPath;
             android.graphics.RectF shapeRect =
                     s.scratchRect;
-            canvas.drawPath(ThemeShape.pathAt(
-                    themeShape, x, y, miniR,
-                    shapePath, shapeRect), paint);
             // 3.223: pink/yellow/blue outline
             // layers on the mini icons too,
             // shifting with tilt like the
@@ -12035,12 +12829,23 @@ public final class RingZoom {
             // 3.238: mini traces in depth
             // too -- blue back, yellow
             // middle, pink front exact edge.
-            for (int c = 2; c >= 0; c--) {
+            boolean holo329 = HolographicIcons328
+                    .selectedByPack();
+            for (int c = holo329 ? 0 : 2;
+                    c >= 0; c--) {
                 float[] off = s.scratchArc;
                 outlineDepthOffsetInto(c,
                         s.tiltRollDeg,
                         density * 0.55f, 0.7f, off);
-                paint.setColor(iconOutlineColor(c));
+                // 3.329: single parent-spectrum
+                // outline in holo pack, no
+                // pink/yellow/blue traces.
+                paint.setColor(holo329
+                        ? miniColor330
+                        : walkieMini330
+                                && c == 0
+                                ? miniColor330
+                                : iconOutlineColor(c));
                 paint.setAlpha(outlinePulseAlpha(
                         outlineDepthAlpha(
                                 Math.min(alpha, 200),
@@ -12057,29 +12862,46 @@ public final class RingZoom {
                     icon != null, glyph,
                     numberText != null
                             && !numberText.isEmpty());
+            // 3.332: contact mini = photo, else
+            // initials centred spectrum.
+            if (icon == null && mi.initials != null
+                    && !mi.initials.isEmpty()) {
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(spectrumColor(i,
+                        count));
+                paint.setAlpha(alpha);
+                paint.setTextAlign(
+                        Paint.Align.CENTER);
+                paint.setTextSize(miniR
+                        * (mi.initials.length() > 1
+                                ? 0.95f : 1.15f));
+                paint.setFakeBoldText(true);
+                canvas.drawText(mi.initials, x,
+                        y + miniR * 0.34f, paint);
+                paint.setFakeBoldText(false);
+                continue;
+            }
             if (kind == 0) {
-                int inset = Math.round(miniR * 0.35f);
-                icon.setAlpha(alpha);
-                icon.setBounds(
-                        Math.round(x - miniR) + inset,
-                        Math.round(y - miniR) + inset,
-                        Math.round(x + miniR) - inset,
-                        Math.round(y + miniR) - inset);
-                // 3.224: tint drawable (app) icons
-                // to the parent colour; clear after
-                // -- the drawable may be shared with
-                // the main ring / app list.
+                // 3.330: app artwork full-bleed
+                // round, no square/inset/tint wash.
+                int save330 = canvas.save();
                 try {
-                    icon.setTint(parentColor);
-                    icon.setTintMode(
-                            android.graphics.PorterDuff
-                                    .Mode.SRC_ATOP);
+                    android.graphics.Path clip330 =
+                            new android.graphics.Path();
+                    clip330.addCircle(x, y, miniR,
+                            android.graphics.Path
+                                    .Direction.CW);
+                    canvas.clipPath(clip330);
+                    float artR = miniR * 1.22f;
+                    icon.setAlpha(alpha);
+                    icon.setBounds(
+                            Math.round(x - artR),
+                            Math.round(y - artR),
+                            Math.round(x + artR),
+                            Math.round(y + artR));
                     icon.draw(canvas);
                 } finally {
-                    try {
-                        icon.setTintList(null);
-                    } catch (Throwable ignored) {
-                    }
+                    canvas.restoreToCount(save330);
                 }
             } else if (kind == 1) {
                 // Real submenu icon (3.213): same
@@ -12097,15 +12919,16 @@ public final class RingZoom {
                         Paint.Join.ROUND);
                 paint.setStrokeWidth(Math.max(1.4f,
                         0.12f * miniR * 1.5f));
-                paint.setColor(parentColor);
+                paint.setColor(spectrumColor(i,
+                        count));
                 paint.setAlpha(alpha);
                 if (!drawPageGlyph(canvas, glyph,
                         x, y, miniR * 1.5f, paint,
-                        parentIndex, parentCount)
+                        i, count)
                         && label != null
                         && !label.isEmpty()) {
                     paint.setStyle(Paint.Style.FILL);
-                    paint.setColor(parentColor);
+                    paint.setColor(spectrumColor(i, count));
                     paint.setAlpha(alpha);
                     paint.setTextAlign(
                             Paint.Align.CENTER);
@@ -12116,13 +12939,17 @@ public final class RingZoom {
                 }
             } else if (kind == 2) {
                 paint.setStyle(Paint.Style.FILL);
-                // 3.224: parent colour, not the
-                // number's own / mini spectrum.
-                paint.setColor(parentColor);
+                // 3.330: Walkie state colour
+                // (subscribed/private/tuned/
+                // activity), else spectrum.
+                paint.setColor(miniColor330);
                 paint.setAlpha(alpha);
                 paint.setTextAlign(
                         Paint.Align.CENTER);
-                paint.setTextSize(miniR * 0.95f);
+                paint.setTextSize(miniR
+                        * (tuned330
+                                || glow330 > 0.03f
+                                ? 1.08f : 0.95f));
                 paint.setFakeBoldText(true);
                 canvas.drawText(numberText, x,
                         y + miniR * 0.34f, paint);
@@ -12130,7 +12957,7 @@ public final class RingZoom {
             } else if (label != null
                     && !label.isEmpty()) {
                 paint.setStyle(Paint.Style.FILL);
-                paint.setColor(parentColor);
+                paint.setColor(spectrumColor(i, count));
                 paint.setAlpha(alpha);
                 paint.setTextAlign(Paint.Align.CENTER);
                 paint.setTextSize(miniR * 1.1f);
@@ -12579,10 +13406,13 @@ public final class RingZoom {
                     // (refresh-1Hz) -- offset
                     // over/behind is the
                     // interference pattern.
-                    if (InterferenceDebug
+                    if (false && InterferenceDebug
                             .flag("face")
                             && InterferenceDebug
                                     .flag("enabled")) {
+                        // 3.332: behind-globe ghost
+                        // layer removed (misaligned
+                        // duplicate behind icon).
                         paint.setStyle(
                                 Paint.Style.STROKE);
                         paint.setStrokeWidth(
@@ -12622,10 +13452,9 @@ public final class RingZoom {
                         drawGlobeScanlines(
                                 canvas, paint, bx, by,
                                 radius * 1.07f,
-                                frontScanlineCount252(
-                                        InterferenceDebug
-                                                .get(
-                                                "faceScan")),
+                                selectedGlobeLines324(
+                                        s, puck,
+                                        density),
                                 globeBehindShift254(
                                         s.faceInterferencePhase),
                                 offsetPhases257(
@@ -12633,25 +13462,19 @@ public final class RingZoom {
                                         Math.PI),
                                 64, rfx, rfy);
                     }
-                    drawSelectedBackLayer(view,
-                            canvas, s, items, sel,
-                            count, x, y, radius,
-                            density, themeShape,
-                            shapePath, shapeRect,
-                            paint);
+                    // 3.332 (Tim): duplicate
+                    // misaligned icon behind the
+                    // selected puck removed --
+                    // single artwork+glyph aligned.
+                    // drawSelectedBackLayer road
+                    // no longer called.
                     // Fringe layers: theme shape
                     // expanding past the outline,
                     // pink/yellow/blue offset.
                     // 3.238: more interference
                     // lines (6 fringe layers).
                     for (int layer = 0;
-                            layer < (InterferenceDebug
-                                    .flag("selected")
-                                    && InterferenceDebug
-                                            .flag("enabled")
-                                    ? InterferenceDebug
-                                            .get("selLayers")
-                                    : 0);
+                            layer < 0; // 3.332 fringe ghost layers removed
                             layer++) {
                         for (int c = 0; c < 3;
                                 c++) {
@@ -14883,6 +15706,13 @@ public final class RingZoom {
             Context ctx = contextOf292(host);
             Activity activity =
                     activityOfContext292(ctx);
+            if (host instanceof View) {
+                // 3.330: search reserve
+                // padding gone with field;
+                // ring bounds full screen.
+                ((View) host).setPadding(
+                        0, 0, 0, 0);
+            }
             hideMainSearch292(activity);
             hideSearchBoxes292(false);
             if (ctx != null) {
@@ -14983,6 +15813,85 @@ public final class RingZoom {
             m.setAccessible(true);
             m.invoke(view, internal);
         } catch (Throwable ignored) {
+        }
+    }
+
+    public static boolean miniTap330(
+            View view, MotionEvent e) {
+        try {
+            if (view == null || e == null
+                    || !boolField(view, "open")
+                    || intField(view,
+                            "parent", -1) >= 0) {
+                return false;
+            }
+            State s = state(view);
+            int act = e.getActionMasked();
+            if (act == MotionEvent.ACTION_DOWN) {
+                s.miniDownX330 = e.getX();
+                s.miniDownY330 = e.getY();
+                s.miniDownAt330 = SystemClock
+                        .uptimeMillis();
+                return false;
+            }
+            float density = view.getResources()
+                    .getDisplayMetrics().density;
+            if (act != MotionEvent.ACTION_UP
+                    || s.miniHitItems330 == null
+                    || s.miniHitParent330 < 0
+                    || SystemClock.uptimeMillis()
+                            - s.miniHitAt330 > 2000L
+                    || SystemClock.uptimeMillis()
+                            - s.miniDownAt330 > 350L
+                    || Math.abs(e.getX()
+                            - s.miniDownX330)
+                            + Math.abs(e.getY()
+                                    - s.miniDownY330)
+                            > 24f * density) {
+                return false;
+            }
+            float dx = e.getX() - s.miniHitPx330;
+            float dy = e.getY() - s.miniHitPy330;
+            float dist = (float) Math.hypot(dx, dy);
+            float band = Math.max(
+                    s.miniHitMiniR330 * 2.2f,
+                    26f * density);
+            if (dist < s.miniHitPuck330 * 0.52f
+                    || Math.abs(dist
+                            - s.miniHitRingR330)
+                            > band) {
+                return false;
+            }
+            int count = s.miniHitItems330.size();
+            if (count <= 0) return false;
+            double ang = Math.atan2(dy, dx)
+                    + Math.PI / 2.0;
+            while (ang < 0) ang += Math.PI * 2.0;
+            int idx = (int) Math.round(
+                    ang / (Math.PI * 2.0) * count)
+                    % count;
+            MiniItem mi = s.miniItemCache.get(
+                    s.miniHitItems330.get(idx));
+            if (mi != null && (mi.divider
+                    || isClosePreview283(
+                            mi.glyph, mi.label))) {
+                return false;
+            }
+            int parent = s.miniHitParent330;
+            openMainSubRing287(view, parent);
+            final int sel = idx;
+            view.post(() -> {
+                setSpinOffset(view, sel);
+                view.invalidate();
+            });
+            StartupGuard.breadcrumb(
+                    view.getContext(),
+                    "mini-tap-3.330 parent=" + parent
+                            + " item=" + sel
+                            + " of " + count);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 
@@ -15184,7 +16093,10 @@ public final class RingZoom {
                 * Math.PI / count;
         float expand = LocationPin287
                 .expandFactor295(a, count);
-        if (expand <= 0.02f) return null;
+        // 3.330: no early return -- the
+        // unselected Location puck starts
+        // as a wireframe globe and morphs
+        // into the map as expand -> 1.
         float cx = floatField(view, "cx",
                 view.getWidth() / 2f);
         float cy = floatField(view, "cy",
@@ -15220,28 +16132,177 @@ public final class RingZoom {
                 .iconDiscGeometry300(cx, cy,
                         rx, ry, puck, a,
                         pulse, selected);
-        int alpha = Math.round(255f
-                * Math.min(1f,
-                        expand * 1.6f));
+        int alpha = outerRingAlpha(a);
         return new float[] {g[0], g[1],
-                g[2], alpha};
+                g[2], alpha, expand};
     }
 
     /** afterDraw call 1 road: map inside
      *  the Location icon disc exactly
      *  (3.300), over the black disc/pin
      *  glyph. No ellipse road. */
+    /** Marker: location-globe-zoom-3.330 */
+    public static String
+            locationGlobeZoom330Marker() {
+        return "location-globe-zoom-3.330";
+    }
+
+    /** Pure 3.330: globe->map morph from
+     *  angular expand (0 neighbour/back,
+     *  1 selected): {mapRadiusFrac,
+     *  mapAlphaFrac, globeAlphaFrac,
+     *  globeScale}. Map grows out of the
+     *  globe centre to fill the disc;
+     *  wireframe expands and thins to
+     *  the selected-disc pattern. */
+    public static float[]
+            locationGlobeMorph330(
+                    float expand) {
+        float t = Float.isFinite(expand)
+                ? Math.max(0f,
+                        Math.min(1f, expand))
+                : 0f;
+        float e = ease(t);
+        // 3.331 (Tim: "the location icon
+        // should have the map behind it"):
+        // map fills the disc behind the
+        // perfect wireframe at rest too,
+        // growing/clearing to full as
+        // selection approaches; globe stays
+        // on top, expanding/thinning.
+        return new float[] {
+                0.82f + 0.18f * e,
+                0.55f + 0.45f * e,
+                1f - 0.35f * e,
+                1f + 0.10f * e};
+    }
+
     private static void drawLocationIconMap300(
             View view, Canvas canvas, State s) {
         try {
             float[] d = locationIconDisc302(
                     view, s);
             if (d == null) return;
-            LocationPin287.drawIconCircle(
-                    view, canvas, d[0], d[1],
-                    d[2], Math.round(d[3]),
-                    s.holoPaint);
-            s.holoPaint.setAlpha(255);
+            float cx = d[0];
+            float cy = d[1];
+            float r = d[2];
+            int depthAlpha = Math.round(d[3]);
+            float expand = d.length > 4
+                    ? d[4] : 1f;
+            float[] morph =
+                    locationGlobeMorph330(
+                            expand);
+            Paint paint = s.holoPaint;
+            float density = view
+                    .getResources()
+                    .getDisplayMetrics()
+                    .density;
+            // Dark globe disc replaces the
+            // pack artwork on this puck:
+            // Location starts as a globe.
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColorFilter(null);
+            paint.setColor(0xFF06121C);
+            paint.setAlpha(depthAlpha);
+            canvas.drawCircle(cx, cy, r,
+                    paint);
+            // Map zooms in inside the same
+            // disc as selection approaches.
+            if (morph[1] > 0.01f) {
+                LocationPin287.drawIconCircle(
+                        view, canvas, cx, cy,
+                        r * morph[0],
+                        Math.round(depthAlpha
+                                * morph[1]),
+                        paint);
+            }
+            // Wireframe globe over the disc,
+            // expanding/fading into the map
+            // pattern as the map arrives.
+            // 3.331: Themes option OFF leaves
+            // the map behind clean, no globe.
+            if (!IconPacks.wireframeGlobeEnabled(
+                    view.getContext())) {
+                paint.setAlpha(255);
+                return;
+            }
+            int save = canvas.save();
+            try {
+                android.graphics.Path clip =
+                        new android.graphics
+                                .Path();
+                clip.addCircle(cx, cy, r,
+                        android.graphics.Path
+                                .Direction.CW);
+                canvas.clipPath(clip);
+                paint.setStyle(
+                        Paint.Style.STROKE);
+                paint.setStrokeCap(
+                        Paint.Cap.ROUND);
+                paint.setStrokeWidth(Math.max(
+                        1f, density * 1.15f));
+                paint.setColor(spectrumColor(
+                        LocationPin287
+                                .DISPLAY_INDEX,
+                        Modules
+                                .mainCount294()));
+                paint.setAlpha(Math.round(
+                        depthAlpha * morph[2]));
+                float gr = r * morph[3];
+                // 3.337 (Tim): only the
+                // selected icon wiggles --
+                // Location globe layer offsets
+                // inside its disc when
+                // selected; map/rim stable.
+                boolean locSelected337 =
+                        selectedInterferenceIndex(
+                                Modules
+                                        .mainCount294(),
+                                spinOffset(view))
+                                == LocationPin287
+                                        .DISPLAY_INDEX;
+                float gx337 = cx
+                        + (locSelected337
+                                ? wiggleGlobeOffset335(
+                                        view, r)
+                                : 0f);
+                float[] fracs = {0.30f,
+                        0.60f, 0.86f};
+                for (float f : fracs) {
+                    canvas.drawOval(
+                            new android.graphics
+                                    .RectF(
+                                    gx337 - gr * f,
+                                    cy - gr,
+                                    gx337 + gr * f,
+                                    cy + gr),
+                            paint);
+                    canvas.drawOval(
+                            new android.graphics
+                                    .RectF(
+                                    gx337 - gr,
+                                    cy - gr * f,
+                                    gx337 + gr,
+                                    cy + gr * f),
+                            paint);
+                }
+                canvas.drawLine(gx337, cy - gr,
+                        gx337, cy + gr, paint);
+                canvas.drawLine(gx337 - gr, cy,
+                        gx337 + gr, cy, paint);
+                paint.setAlpha(Math.round(
+                        depthAlpha
+                                * Math.min(1f,
+                                        morph[2]
+                                                + 0.25f)));
+                canvas.drawCircle(cx, cy,
+                        Math.max(1f,
+                                r - density),
+                        paint);
+            } finally {
+                canvas.restoreToCount(save);
+            }
+            paint.setAlpha(255);
         } catch (Throwable ignored) {
         }
     }
@@ -15729,6 +16790,113 @@ public final class RingZoom {
         }
     }
 
+    /** 3.330: progress of the live ring
+     *  zoom transition in dir, -1 when no
+     *  matching transition is running.
+     *  Location disc morph shares this
+     *  clock/ease with the ring itself. */
+    public static float transitionProgress330(
+            View view, int dir) {
+        try {
+            State s = STATES.get(view);
+            if (s == null || !s.animating
+                    || s.dir != dir) {
+                return -1f;
+            }
+            if (s.startMs == 0L
+                    || s.durationMs <= 0L) {
+                return 0f;
+            }
+            float t = (SystemClock
+                    .uptimeMillis()
+                    - s.startMs)
+                    / (float) s.durationMs;
+            return Math.max(0f,
+                    Math.min(1f, t));
+        } catch (Throwable ignored) {
+            return -1f;
+        }
+    }
+
+    public static long transitionDuration330(
+            Context ctx) {
+        return durationFor(ctx);
+    }
+
+    /** 3.330: selected main Location puck
+     *  geometry in screen/ring-view coords
+     *  {cx, cy, r}, captured before parent
+     *  changes so the large map disc can
+     *  grow out of this exact puck. */
+    public static float[]
+            locationPuckGeometry330(
+                    View view) {
+        try {
+            State s = state(view);
+            float[] d = locationIconDisc302(
+                    view, s);
+            float cx = floatField(view, "cx",
+                    view.getWidth() / 2f);
+            float cy = floatField(view, "cy",
+                    view.getHeight() / 2f);
+            float scale = s.centerScale > 0f
+                    ? s.centerScale : 1f;
+            if (d != null) {
+                return new float[] {
+                        cx + (d[0] - cx) * scale
+                                + s.centerDx
+                                + s.centerShiftX,
+                        cy + (d[1] - cy) * scale
+                                + s.centerDy
+                                + s.centerShiftY,
+                        Math.max(1f, d[2] * scale)};
+            }
+            float[] pivot = frontPivot(view);
+            float puck = callFloat(view,
+                    "puckSize", 0f);
+            return new float[] {pivot[0],
+                    pivot[1],
+                    Math.max(1f,
+                            puck * 0.52f)};
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /** 3.330: return target for reverse
+     *  Location zoom: stored enter pivot
+     *  (selected Location puck centre)
+     *  plus selected face radius. */
+    public static float[]
+            locationReturnGeometry330(
+                    View view) {
+        try {
+            State s = state(view);
+            float[] pivot = s.parentPivotSet[
+                    LocationMenu305.PARENT]
+                    ? new float[] {
+                            s.parentPivot[
+                                    LocationMenu305
+                                            .PARENT
+                                            * 2],
+                            s.parentPivot[
+                                    LocationMenu305
+                                            .PARENT
+                                            * 2 + 1]}
+                    : frontPivot(view);
+            float puck = callFloat(view,
+                    "puckSize", 0f);
+            float scale = s.displayScale > 0f
+                    ? s.displayScale : 1f;
+            return new float[] {pivot[0],
+                    pivot[1],
+                    Math.max(1f, puck * 0.52f
+                            * scale)};
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     /** 3.294: Location selected in main
      *  ring + Location item on + tilt-zoom
      *  module on. Roll then zooms the map
@@ -16171,6 +17339,7 @@ public final class RingZoom {
             int glyph = -1;
             String numberText = null;
             String photoUri = null;
+            String pinInitials332 = null;
             if (parent < 0) {
                 int[] glyphs = Modules
                         .glyphs294();
@@ -16220,6 +17389,22 @@ public final class RingZoom {
                                 }
                                 glyph = intField(item,
                                         "glyph", -1);
+                                try {
+                                    Object ini332 = item
+                                            .getClass()
+                                            .getField(
+                                                    "initials")
+                                            .get(item);
+                                    if (ini332
+                                            instanceof
+                                            String) {
+                                        pinInitials332 =
+                                                (String)
+                                                        ini332;
+                                    }
+                                } catch (Throwable
+                                        ignored) {
+                                }
                                 try {
                                     Object n = item
                                             .getClass()
@@ -16300,6 +17485,13 @@ public final class RingZoom {
                     ? pinContactPhoto287(view,
                             photoUri)
                     : null;
+            // 3.332: contact item photo rides
+            // resolveIcon (action.contact is
+            // null on contacts-ring items).
+            if (parent == 10 && photo == null
+                    && icon != null) {
+                photo = icon;
+            }
             int kind = pinContentKind287(parent,
                     photo != null, icon != null,
                     glyph >= 0,
@@ -16600,17 +17792,16 @@ public final class RingZoom {
                             android.graphics.Path
                                     .Direction.CW);
                     canvas.clipPath(clip);
-                    float inset = pinR * 0.20f;
+                    // 3.330: pin app artwork
+                    // full-bleed round, no inset
+                    // square inside the pin disc.
+                    float artR330 = pinR * 1.22f;
                     icon.setAlpha(255);
                     icon.setBounds(
-                            Math.round(pinCx - pinR
-                                    + inset),
-                            Math.round(pinCy - pinR
-                                    + inset),
-                            Math.round(pinCx + pinR
-                                    - inset),
-                            Math.round(pinCy + pinR
-                                    - inset));
+                            Math.round(pinCx - artR330),
+                            Math.round(pinCy - artR330),
+                            Math.round(pinCx + artR330),
+                            Math.round(pinCy + artR330));
                     icon.draw(canvas);
                 } finally {
                     canvas.restoreToCount(save);
@@ -16656,6 +17847,26 @@ public final class RingZoom {
                     canvas.restoreToCount(save);
                 }
             } else if (kind == PIN_GLYPH_287
+                    && HolographicIcons328
+                            .selected(view
+                                    .getContext())) {
+                HolographicIcons328.draw(
+                        canvas, label, glyph,
+                        pinCx, pinCy,
+                        (pinR - 2f * density)
+                                * 2f, 255,
+                        true, false);
+            } else if (kind == PIN_GLYPH_287
+                    && PersonalIcons325.drawRound(
+                            view.getContext(),
+                            canvas, label, pinCx,
+                            pinCy,
+                            (pinR - 2f * density)
+                                    * 2f, 255)) {
+                // 3.327 Mac pack pin artwork;
+                // Location map / contact photo /
+                // app icon pins above unchanged.
+            } else if (kind == PIN_GLYPH_287
                     && glyph >= 0) {
                 paint.setStyle(Paint.Style.STROKE);
                 paint.setStrokeCap(
@@ -16700,7 +17911,11 @@ public final class RingZoom {
                         && numberText != null
                         && !numberText.isEmpty()
                         ? numberText
-                        : pinInitial287(label);
+                        : pinInitials332 != null
+                                && !pinInitials332
+                                        .isEmpty()
+                                ? pinInitials332
+                                : pinInitial287(label);
                 drawPinText287(canvas, paint,
                         pinText, pinCx, pinCy,
                         pinR, density);
@@ -16848,22 +18063,27 @@ public final class RingZoom {
                             && !numberText.isEmpty());
             int ghostAlpha = 150;
             if (kind == 0) {
-                float inset = br * 0.30f;
-                icon.setAlpha(ghostAlpha);
-                icon.setBounds(
-                        Math.round(bx - br + inset),
-                        Math.round(by - br + inset),
-                        Math.round(bx + br - inset),
-                        Math.round(by + br - inset));
+                // 3.330: ghost artwork full-bleed
+                // round, no inset square/tint.
+                int save330 = canvas.save();
                 try {
-                    icon.setTint(iconOutlineColor(2));
-                    icon.setTintMode(
-                            android.graphics.PorterDuff
-                                    .Mode.SRC_ATOP);
+                    android.graphics.Path clip330 =
+                            new android.graphics.Path();
+                    clip330.addCircle(bx, by, br,
+                            android.graphics.Path
+                                    .Direction.CW);
+                    canvas.clipPath(clip330);
+                    float artR330 = br * 1.22f;
+                    icon.setAlpha(ghostAlpha);
+                    icon.setBounds(
+                            Math.round(bx - artR330),
+                            Math.round(by - artR330),
+                            Math.round(bx + artR330),
+                            Math.round(by + artR330));
                     icon.draw(canvas);
                 } finally {
+                    canvas.restoreToCount(save330);
                     try {
-                        icon.setTintList(null);
                         icon.setAlpha(255);
                     } catch (Throwable ignored) {
                     }
@@ -16921,50 +18141,20 @@ public final class RingZoom {
                         0.6f, density * 1.3f
                         * InterferenceDebug
                                 .pct("lineWidth")));
-                int lines = (int) Math.ceil(
-                        br * 3.2f / spacing) + 2;
-                for (int i = -lines;
-                        i <= lines; i++) {
-                    float d = i * spacing + drift
-                            - spacing;
-                    paint.setColor(
-                            iconOutlineColor(
-                                    ((i + 1) % 3 + 3)
-                                            % 3));
-                    paint.setAlpha(
-                            faceInterferenceAlpha(
-                                    118,
-                                    phase + Math.PI,
-                                    i + lines));
-                    canvas.drawLine(
-                            bx - br + d, by + br,
-                            bx + d, by - br,
-                            paint);
-                }
+                drawDiagonalBatch324(canvas,
+                        paint, s, bx, by, br,
+                        spacing, drift,
+                        phase + Math.PI, 118, 1, 1);
                 // 3.248: double lines through
                 // the back layer -- second set
                 // on the opposite diagonal,
                 // half-spacing offset.
                 float drift2 = doubleLineOffset(
                         phase + Math.PI, spacing);
-                for (int i = -lines;
-                        i <= lines; i++) {
-                    float d = i * spacing + drift2
-                            - spacing;
-                    paint.setColor(
-                            iconOutlineColor(
-                                    ((i + 2) % 3 + 3)
-                                            % 3));
-                    paint.setAlpha(
-                            faceInterferenceAlpha(
-                                    96,
-                                    phase,
-                                    i + lines));
-                    canvas.drawLine(
-                            bx - br + d, by - br,
-                            bx + d, by + br,
-                            paint);
-                }
+                drawDiagonalBatch324(canvas,
+                        paint, s, bx, by, br,
+                        spacing, drift2, phase,
+                        96, 2, -1);
                 // Globe scanlines through the
                 // back layer (3.254, Tim
                 // drawing), shifted half a
@@ -16972,8 +18162,10 @@ public final class RingZoom {
                 // over/behind interfere.
                 paint.setStrokeWidth(
                         roundedScanlineWidth262());
-                int faceScan = InterferenceDebug
-                        .get("faceScan");
+                int faceScan =
+                        selectedGlobeLines324(s,
+                                radius * 2f,
+                                density);
                 drawGlobeScanlines(
                         canvas, paint, bx, by, br,
                         faceScan,
@@ -17025,6 +18217,45 @@ public final class RingZoom {
             }
             paint.setAlpha(255);
         } catch (Throwable ignored) {
+        }
+    }
+
+
+    /** 3.324: batched diagonal interference
+     *  lines: one Path per colour (3 drawPath)
+     *  instead of one drawLine per line
+     *  (~47/set). dir=+1 rising, -1 falling.
+     *  Alpha beats at the set phase. */
+    private static void drawDiagonalBatch324(
+            Canvas canvas, Paint paint, State s,
+            float x, float y, float r,
+            float spacing, float drift,
+            double phase, int baseAlpha,
+            int colorOff, int dir) {
+        int lines = (int) Math.ceil(
+                r * 3.2f / spacing) + 2;
+        android.graphics.Path path = s.scratchPath;
+        for (int c = 0; c < 3; c++) {
+            path.reset();
+            for (int i = -lines; i <= lines; i++) {
+                if (((i + colorOff) % 3 + 3) % 3
+                        != c) {
+                    continue;
+                }
+                float d = i * spacing + drift
+                        - spacing;
+                if (dir > 0) {
+                    path.moveTo(x - r + d, y + r);
+                    path.lineTo(x + d, y - r);
+                } else {
+                    path.moveTo(x - r + d, y - r);
+                    path.lineTo(x + d, y + r);
+                }
+            }
+            paint.setColor(iconOutlineColor(c));
+            paint.setAlpha(faceInterferenceAlpha(
+                    baseAlpha, phase, c * 7));
+            canvas.drawPath(path, paint);
         }
     }
 
@@ -17176,27 +18407,10 @@ public final class RingZoom {
                         0.6f, density * 1.3f
                         * InterferenceDebug
                                 .pct("lineWidth")));
-                int lines = (int) Math.ceil(
-                        radius * 3.2f / spacing)
-                        + 2;
-                for (int i = -lines;
-                        i <= lines; i++) {
-                    float d = i * spacing + drift
-                            - spacing;
-                    paint.setColor(
-                            iconOutlineColor(
-                                    ((i % 3) + 3)
-                                            % 3));
-                    paint.setAlpha(
-                            faceInterferenceAlpha(
-                                    118, phase,
-                                    i + lines));
-                    canvas.drawLine(
-                            x - radius + d,
-                            y + radius,
-                            x + d,
-                            y - radius, paint);
-                }
+                drawDiagonalBatch324(canvas,
+                        paint, s, x, y, radius,
+                        spacing, drift, phase,
+                        118, 0, 1);
                 // 3.248 (Tim): double
                 // interference lines on the
                 // icon face -- second set on
@@ -17205,25 +18419,10 @@ public final class RingZoom {
                 // shifted, crossing the first.
                 float drift2 = doubleLineOffset(
                         phase, spacing);
-                for (int i = -lines;
-                        i <= lines; i++) {
-                    float d = i * spacing + drift2
-                            - spacing;
-                    paint.setColor(
-                            iconOutlineColor(
-                                    ((i + 1) % 3 + 3)
-                                            % 3));
-                    paint.setAlpha(
-                            faceInterferenceAlpha(
-                                    96, phase
-                                            + Math.PI,
-                                    i + lines));
-                    canvas.drawLine(
-                            x - radius + d,
-                            y - radius,
-                            x + d,
-                            y + radius, paint);
-                }
+                drawDiagonalBatch324(canvas,
+                        paint, s, x, y, radius,
+                        spacing, drift2,
+                        phase + Math.PI, 96, 1, -1);
                 // Cyan scanlines on the face.
                 // 3.252 (Tim): 50% thinner
                 // (0.5px, was 1px) and double
@@ -17238,9 +18437,8 @@ public final class RingZoom {
                 paint.setStrokeWidth(
                         roundedScanlineWidth262());
                 int faceScan =
-                        frontScanlineCount252(
-                                InterferenceDebug
-                                        .get("faceScan"));
+                        selectedGlobeLines324(s,
+                                puck, density);
                 drawGlobeScanlines(
                         canvas, paint, x, y,
                         radius, faceScan,
@@ -17438,9 +18636,14 @@ public final class RingZoom {
                                 boolField(view,
                                         "indexDragging"))
                         && !walkieDrag;
-                drawSelectedLabelAboveSlider(
-                        view, canvas, s,
-                        drawPin289);
+                // 3.324: capture viewer hides
+                // label pin/pill too.
+                if (!CameraModule313
+                        .viewing319()) {
+                    drawSelectedLabelAboveSlider(
+                            view, canvas, s,
+                            drawPin289);
+                }
                 long now288 = SystemClock
                         .uptimeMillis();
                 if (boolField(view, "open")
@@ -17722,6 +18925,8 @@ public final class RingZoom {
                                 view.getContext());
             }
             LocationMenu305.resetLevel305();
+            LocationMenu305
+                    .clearTransition330();
             LocationPin287.clearLiveZoom294();
             SettingsRing.removeOverlay(view);
             ringBackdrop(view, false);
@@ -17819,6 +19024,12 @@ public final class RingZoom {
             }
             Window window = activity.getWindow();
             if (window == null) return;
+            if (on) {
+                // 3.330: edge-to-edge even
+                // when bars transiently show;
+                // no black top/bottom strip.
+                transparentBars(activity);
+            }
             if (Build.VERSION.SDK_INT >= 30) {
                 WindowInsetsController controller =
                         window.getInsetsController();

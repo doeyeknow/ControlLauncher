@@ -1236,8 +1236,8 @@ public final class SettingsRing {
                 return new String[][]{
                     call("Control version", 13,
                             "version289"),
-                    call("Map credits", 24,
-                            "mapCredits317"),
+                    call("Credits", 24,
+                            "credits325"),
                     call("Rescue", 11,
                             "rescue289")};
             default:
@@ -1626,13 +1626,21 @@ public final class SettingsRing {
                 sb.append(" about version"
                         + " rescue");
                 break;
+            case "panel:ThemesPanel":
+                sb.append(" themes icon pack mac"
+                        + " holographic 3d spectrum"
+                        + " rainbow personal menu icons"
+                        + " finder credits"
+                        + " wireframe globe icons"
+                        + " wiggle stereoscopy stereowiggle depth icon mode 3d");
+                break;
+            case "call:credits325":
             case "call:mapCredits317":
-                sb.append(" about map"
-                        + " credits esri vantor"
-                        + " earthstar"
-                        + " openstreetmap"
-                        + " nominatim street"
-                        + " view attribution");
+                sb.append(" about credits icons"
+                        + " macosicons creator map"
+                        + " esri vantor earthstar"
+                        + " openstreetmap nominatim"
+                        + " street view attribution");
                 break;
             case "bool:offline_map_auto_302":
             case "bool:module_offline_map_area":
@@ -3848,6 +3856,12 @@ public final class SettingsRing {
                                 .versionText289(
                                         activity),
                         Toast.LENGTH_LONG).show();
+            } else if ("credits325"
+                    .equals(arg)
+                    && activity
+                            instanceof Activity) {
+                PersonalIcons325.showCredits(
+                        (Activity) activity);
             } else if ("mapCredits317"
                     .equals(arg)) {
                 new AlertDialog.Builder(

@@ -986,7 +986,7 @@ public class SettingsActivity extends ThemedActivity {
                 SettingsActivity.this.lambda$onCreate$72();
             }
         });
-        this.recentsTakeoverSwitch = switchRow(linearLayoutGroupCard17, this.developerHeader, 3, "Recents button opens Control", "recents button opens control app switch takeover overview navigation bar", Prefs.get(this).getBoolean(Prefs.KEY_RECENTS_TAKEOVER, false), new Consumer() { // from class: app.control.launcher.SettingsActivity$$ExternalSyntheticLambda93
+        this.recentsTakeoverSwitch = switchRow(linearLayoutGroupCard17, this.developerHeader, 3, "Recents button opens Control", "recents button opens control app switch takeover overview navigation bar", Prefs.get(this).getBoolean(Prefs.KEY_RECENTS_TAKEOVER, true), new Consumer() { // from class: app.control.launcher.SettingsActivity$$ExternalSyntheticLambda93
             @Override // java.util.function.Consumer
             public final void accept(Object obj) {
                 SettingsActivity.this.lambda$onCreate$73((Boolean) obj);
@@ -2362,14 +2362,14 @@ public class SettingsActivity extends ThemedActivity {
             if (this.recentsSummary != null) {
                 TextView textView3 = this.recentsSummary;
                 if (RecentsKeyService.isEnabled(this)) {
-                    str5 = "On · tap the floating button to open the ring";
+                    str5 = "Accessibility on · nav recents, accessibility button and floating button open Open apps";
                 } else {
-                    str5 = "Off · tap to turn on in Accessibility";
+                    str5 = "Accessibility off · tap to turn on App switch ring, then nav/accessibility recents work";
                 }
                 textView3.setText(str5);
             }
             if (this.recentsTakeoverSummary != null) {
-                boolean z9 = Prefs.get(this).getBoolean(Prefs.KEY_RECENTS_TAKEOVER, false);
+                boolean z9 = Prefs.get(this).getBoolean(Prefs.KEY_RECENTS_TAKEOVER, true);
                 String string2 = Prefs.get(this).getString(Prefs.KEY_RECENTS_LAST, "no press recorded yet");
                 TextView textView4 = this.recentsTakeoverSummary;
                 if (!z9) {

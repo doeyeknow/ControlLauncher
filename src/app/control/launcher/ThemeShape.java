@@ -59,11 +59,15 @@ public final class ThemeShape {
                 return 8;
             case "shadowcard":
                 return 9;
-            case "original":
             case "glyph-win95":
             case "glyph-pixel":
-            default:
                 return 0;
+            case "original":
+            default:
+                // 3.330: original pack outlines /
+                // backing are round, never the
+                // weird square behind the icon.
+                return 1;
         }
     }
 

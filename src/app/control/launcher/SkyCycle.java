@@ -22,6 +22,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.bouncycastle.crypto.params.Ed448PrivateKeyParameters;
 
 public final class SkyCycle {
+    public static final String MARKER_323 = "scene-search-perf-3.323";
     public static final float ARC_HEIGHT_FRAC = 0.16f;
     private static final int BIRD_GOOSE = 1;
     private static final int BIRD_HAWK = 3;
@@ -435,138 +436,16 @@ public final class SkyCycle {
             }
         }
         float fMoonIllumination = f10 * (((z6 ? 1.0f : (float) moonIllumination(j)) * 0.65f) + 0.35f);
-        if (intro == null) {
-            i3 = iMix2;
-            if (((long) i) * ((long) i2) >= 500000) {
-                z4 = true;
-            }
-            if (z4) {
-                i4 = iMix;
-                iQuantize = i3;
-            } else {
-                int iQuantize2 = quantize(iMix);
-                iQuantize = quantize(i3);
-                i4 = iQuantize2;
-            }
-            if (z4) {
-                i5 = i8;
-                z5 = z6;
-                f3 = ICE_SOLID_C;
-                ensureLayerCache(i, i2, f15, i4, iQuantize, fClamp02, fSkyDarkness, i5, z5, f11, f12, str, i9);
-            } else {
-                z5 = z6;
-                i5 = i8;
-                f3 = ICE_SOLID_C;
-            }
-            if (z4 || backCache == null || midCache == null) {
-                canvas2 = canvas;
-                f4 = f17;
-                paint.setShader(new LinearGradient(ICE_SOLID_C, ICE_SOLID_C, ICE_SOLID_C, (float) i2, i4, iQuantize, Shader.TileMode.CLAMP));
-                canvas.drawRect(ICE_SOLID_C, ICE_SOLID_C, i, (float) i2, paint);
-                paint.setShader(null);
-                f5 = fClamp02;
-                if (f5 > 0.05f) {
-                    drawStars(canvas2, i, i2, f5);
-                }
-            } else {
-                canvas2 = canvas;
-                f4 = f17;
-                canvas2.drawBitmap(backCache, f3, f3, paint);
-                f5 = fClamp02;
-            }
-            if (z2 && f5 > 0.05f) {
-                drawStarTwinkle(canvas, i, i2, f5, j2);
-            }
-            if (z5) {
-                drawSun(canvas, i, f16, fArrArcPos, fClamp03, f10);
-            } else {
-                drawMoon(canvas, i, f16, fArrArcPos, fClamp03, f10, j, f20);
-            }
-            SceneStats.Levels levels4 = levels3;
-            drawClouds(canvas, i, i2, snapshot, j2, fSkyDarkness, levels4.clouds);
-            fWindFactor = windFactor(snapshot);
-            if (!z4 && midCache != null) {
-                canvas2.drawBitmap(midCache, f3, f3, paint);
-                levels4 = levels4;
-                f4 = f4;
-            } else {
-                if (intro == null) {
-                    fClamp04 = 1.0f;
-                } else {
-                    fClamp04 = clamp01(intro.mountainT);
-                }
-                if (fClamp04 >= 1.0f) {
-                    drawMountains(canvas, i, i2, f15, iQuantize, fSkyDarkness, j2, fWindFactor, z2, f11);
-                } else {
-                    float f21 = i;
-                    float f22 = (1.0f - fClamp04) * f21 * 0.55f;
-                    canvas.save();
-                    float f23 = f21 / 2.0f;
-                    canvas2.clipRect(f3, f3, f23, f14);
-                    canvas2.translate(-f22, f3);
-                    int i10 = iQuantize;
-                    drawMountains(canvas, i, i2, f15, i10, fSkyDarkness, j2, fWindFactor, z2, f11);
-                    canvas.restore();
-                    canvas.save();
-                    canvas2.clipRect(f23, f3, f21, f14);
-                    canvas2.translate(f22, f3);
-                    drawMountains(canvas, i, i2, f15, i10, fSkyDarkness, j2, fWindFactor, z2, f11);
-                    canvas.restore();
-                }
-                if (str != null) {
-                    SkyLandmark.draw(canvas, i, i2, f15, fSkyDarkness, i9, f12, str, fClamp04);
-                }
-                drawLakeBase(canvas, i, i2, f15, iQuantize, fSkyDarkness, z5, f12);
-            }
-            levels2 = levels4;
-            drawSignalTower(canvas, i, i2, f15, fSkyDarkness, j2, z2, levels2.signalTower, levels2.openWifi);
-            if (z) {
-                drawHourArc(canvas, i, i2, f16, f4, z5, calendar.get(11), fSkyDarkness);
-            }
-            drawLakeDynamic(canvas, i, i2, f15, iQuantize, fSkyDarkness, fArrArcPos[0], fClamp03, z5, fMoonIllumination * (1.0f - f12), i5, j2, fWindFactor, f12, levels2.ripples);
-            if (intro == null) {
-                fClamp05 = 1.0f;
-            } else {
-                fClamp05 = clamp01(intro.grassT);
-            }
-            drawShoreDressing(canvas, i, i2, f15, fSkyDarkness, j2, fWindFactor, z2, fClamp01, fClamp05, f12, i9, levels2.trees, levels2.flowers, levels2.battery, levels2.charging);
-            if (z2) {
-                drawWildlife(canvas, i, i2, f15, fSkyDarkness, z5, j2, f12, levels2.wildlife);
-            }
-            i6 = i5;
-            if (i6 != 5) {
-                i7 = 7;
-            } else {
-                i7 = 7;
-                if (i6 == 7) {
-                    if (i6 == 6) {
-                        drawSnow(canvas, i, i2, snapshot, j2);
-                    }
-                }
-                if (i6 == 4) {
-                    drawFog(canvas, i, i2, f15, j2);
-                }
-                if (i6 == i7) {
-                    drawLightning(canvas, i, i2, f15, j2);
-                }
-            }
-            drawRain(canvas, i, i2, snapshot, j2);
-            if (i6 == 4) {
-                drawFog(canvas, i, i2, f15, j2);
-            }
-            if (i6 == i7) {
-                drawLightning(canvas, i, i2, f15, j2);
-            }
-        }
+        // 3.323 parity: single drawScene flow as shipped 3.321;
+        // jadx duplicated the scene and inverted cache roads.
         i3 = iMix2;
-        z4 = false;
+        z4 = intro == null && ((long) i) * ((long) i2) >= 500000;
         if (z4) {
+            i4 = quantize(iMix);
+            iQuantize = quantize(i3);
+        } else {
             i4 = iMix;
             iQuantize = i3;
-        } else {
-            int iQuantize3 = quantize(iMix);
-            iQuantize = quantize(i3);
-            i4 = iQuantize3;
         }
         if (z4) {
             i5 = i8;
@@ -578,7 +457,7 @@ public final class SkyCycle {
             i5 = i8;
             f3 = ICE_SOLID_C;
         }
-        if (z4) {
+        if (!(z4 && backCache != null && midCache != null)) {
             canvas2 = canvas;
             f4 = f17;
             paint.setShader(new LinearGradient(ICE_SOLID_C, ICE_SOLID_C, ICE_SOLID_C, (float) i2, i4, iQuantize, Shader.TileMode.CLAMP));
@@ -591,15 +470,10 @@ public final class SkyCycle {
         } else {
             canvas2 = canvas;
             f4 = f17;
-            paint.setShader(new LinearGradient(ICE_SOLID_C, ICE_SOLID_C, ICE_SOLID_C, (float) i2, i4, iQuantize, Shader.TileMode.CLAMP));
-            canvas.drawRect(ICE_SOLID_C, ICE_SOLID_C, i, (float) i2, paint);
-            paint.setShader(null);
+            canvas2.drawBitmap(backCache, f3, f3, paint);
             f5 = fClamp02;
-            if (f5 > 0.05f) {
-                drawStars(canvas2, i, i2, f5);
-            }
         }
-        if (z2) {
+        if (z2 && f5 > 0.05f) {
             drawStarTwinkle(canvas, i, i2, f5, j2);
         }
         if (z5) {
@@ -607,37 +481,13 @@ public final class SkyCycle {
         } else {
             drawMoon(canvas, i, f16, fArrArcPos, fClamp03, f10, j, f20);
         }
-        SceneStats.Levels levels5 = levels3;
-        drawClouds(canvas, i, i2, snapshot, j2, fSkyDarkness, levels5.clouds);
+        SceneStats.Levels levels4 = levels3;
+        drawClouds(canvas, i, i2, snapshot, j2, fSkyDarkness, levels4.clouds);
         fWindFactor = windFactor(snapshot);
-        if (!z4) {
-            if (intro == null) {
-                fClamp04 = 1.0f;
-            } else {
-                fClamp04 = clamp01(intro.mountainT);
-            }
-            if (fClamp04 >= 1.0f) {
-                drawMountains(canvas, i, i2, f15, iQuantize, fSkyDarkness, j2, fWindFactor, z2, f11);
-            } else {
-                float f24 = i;
-                float f25 = (1.0f - fClamp04) * f24 * 0.55f;
-                canvas.save();
-                float f26 = f24 / 2.0f;
-                canvas2.clipRect(f3, f3, f26, f14);
-                canvas2.translate(-f25, f3);
-                int i11 = iQuantize;
-                drawMountains(canvas, i, i2, f15, i11, fSkyDarkness, j2, fWindFactor, z2, f11);
-                canvas.restore();
-                canvas.save();
-                canvas2.clipRect(f26, f3, f24, f14);
-                canvas2.translate(f25, f3);
-                drawMountains(canvas, i, i2, f15, i11, fSkyDarkness, j2, fWindFactor, z2, f11);
-                canvas.restore();
-            }
-            if (str != null) {
-                SkyLandmark.draw(canvas, i, i2, f15, fSkyDarkness, i9, f12, str, fClamp04);
-            }
-            drawLakeBase(canvas, i, i2, f15, iQuantize, fSkyDarkness, z5, f12);
+        if (z4 && midCache != null) {
+            canvas2.drawBitmap(midCache, f3, f3, paint);
+            levels4 = levels4;
+            f4 = f4;
         } else {
             if (intro == null) {
                 fClamp04 = 1.0f;
@@ -647,19 +497,19 @@ public final class SkyCycle {
             if (fClamp04 >= 1.0f) {
                 drawMountains(canvas, i, i2, f15, iQuantize, fSkyDarkness, j2, fWindFactor, z2, f11);
             } else {
-                float f27 = i;
-                float f28 = (1.0f - fClamp04) * f27 * 0.55f;
+                float f21 = i;
+                float f22 = (1.0f - fClamp04) * f21 * 0.55f;
                 canvas.save();
-                float f29 = f27 / 2.0f;
-                canvas2.clipRect(f3, f3, f29, f14);
-                canvas2.translate(-f28, f3);
-                int i12 = iQuantize;
-                drawMountains(canvas, i, i2, f15, i12, fSkyDarkness, j2, fWindFactor, z2, f11);
+                float f23 = f21 / 2.0f;
+                canvas2.clipRect(f3, f3, f23, f14);
+                canvas2.translate(-f22, f3);
+                int i10 = iQuantize;
+                drawMountains(canvas, i, i2, f15, i10, fSkyDarkness, j2, fWindFactor, z2, f11);
                 canvas.restore();
                 canvas.save();
-                canvas2.clipRect(f29, f3, f27, f14);
-                canvas2.translate(f28, f3);
-                drawMountains(canvas, i, i2, f15, i12, fSkyDarkness, j2, fWindFactor, z2, f11);
+                canvas2.clipRect(f23, f3, f21, f14);
+                canvas2.translate(f22, f3);
+                drawMountains(canvas, i, i2, f15, i10, fSkyDarkness, j2, fWindFactor, z2, f11);
                 canvas.restore();
             }
             if (str != null) {
@@ -667,7 +517,7 @@ public final class SkyCycle {
             }
             drawLakeBase(canvas, i, i2, f15, iQuantize, fSkyDarkness, z5, f12);
         }
-        levels2 = levels5;
+        levels2 = levels4;
         drawSignalTower(canvas, i, i2, f15, fSkyDarkness, j2, z2, levels2.signalTower, levels2.openWifi);
         if (z) {
             drawHourArc(canvas, i, i2, f16, f4, z5, calendar.get(11), fSkyDarkness);
@@ -683,27 +533,15 @@ public final class SkyCycle {
             drawWildlife(canvas, i, i2, f15, fSkyDarkness, z5, j2, f12, levels2.wildlife);
         }
         i6 = i5;
-        if (i6 != 5) {
-            i7 = 7;
-        } else {
-            i7 = 7;
-            if (i6 == 7) {
-                if (i6 == 6) {
-                    drawSnow(canvas, i, i2, snapshot, j2);
-                }
-            }
-            if (i6 == 4) {
-                drawFog(canvas, i, i2, f15, j2);
-            }
-            if (i6 == i7) {
-                drawLightning(canvas, i, i2, f15, j2);
-            }
+        if (i6 == 5 || i6 == 7) {
+            drawRain(canvas, i, i2, snapshot, j2);
+        } else if (i6 == 6) {
+            drawSnow(canvas, i, i2, snapshot, j2);
         }
-        drawRain(canvas, i, i2, snapshot, j2);
         if (i6 == 4) {
             drawFog(canvas, i, i2, f15, j2);
         }
-        if (i6 == i7) {
+        if (i6 == 7) {
             drawLightning(canvas, i, i2, f15, j2);
         }
     }
@@ -1486,7 +1324,7 @@ public final class SkyCycle {
         Path path = new Path();
         char c7 = 0;
         for (int i5 = 0; i5 <= 64; i5++) {
-            float[] fArrArcPos = arcPos(i, f, f2, i5 / 64);
+            float[] fArrArcPos = arcPos(i, f, f2, i5 / 64.0f);
             if (i5 == 0) {
                 path.moveTo(fArrArcPos[0], fArrArcPos[1]);
             } else {
@@ -1737,7 +1575,7 @@ public final class SkyCycle {
                 if (i7 > 48) {
                     break;
                 }
-                float f7 = i7 / 48;
+                float f7 = i7 / 48.0f;
                 if (!z3) {
                     i4 = 7;
                 }
@@ -1922,7 +1760,7 @@ public final class SkyCycle {
             paint.setStrokeCap(Paint.Cap.ROUND);
             int i9 = 0;
             while (i9 < 42) {
-                float f16 = i9 / 41;
+                float f16 = i9 / 41.0f;
                 float f17 = f + (((0.94f * f16) + f15) * f11);
                 float f18 = f4 * ((1.5f * f16) + 0.55f);
                 float f19 = f10;
@@ -4134,7 +3972,7 @@ public final class SkyCycle {
         Path path = new Path();
         path.moveTo(fHash01, f5);
         for (int i4 = 1; i4 <= 7; i4++) {
-            float f7 = i4 / 7;
+            float f7 = i4 / 7.0f;
             path.lineTo((((hash01((((int) (j2 % 89)) * 13) + i4, 83) * 2.0f) - 1.0f) * f3 * 0.035f * (1.0f - (0.5f * f7))) + fHash01, ((f6 - f5) * f7) + f5);
         }
         canvas.drawPath(path, paint);

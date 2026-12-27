@@ -162,6 +162,33 @@ public final class Surfaces289 {
             return null;
         }
         try {
+            // 3.328: Mac/Holographic pack
+            // artwork for favorites surfaces,
+            // no neon disc/badge overlay.
+            if (PersonalIcons325.selected(ctx)
+                    || HolographicIcons328
+                            .selected(ctx)) {
+                String suffix328 = id.substring(
+                        id.lastIndexOf(':') + 1);
+                float density328 = ctx
+                        .getResources()
+                        .getDisplayMetrics()
+                        .density;
+                int px328 = Math.max(48,
+                        Math.round(96f
+                                * density328));
+                Bitmap bmp328 = CustomIcons291
+                        .bitmap(ctx,
+                                "surface/"
+                                        + suffix328,
+                                glyph(id), px328,
+                                0xFF35E0FF);
+                if (bmp328 != null) {
+                    return new BitmapDrawable(
+                            ctx.getResources(),
+                            bmp328);
+                }
+            }
             float density = ctx.getResources()
                     .getDisplayMetrics().density;
             int px = Math.max(48,

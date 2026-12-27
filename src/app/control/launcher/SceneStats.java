@@ -105,6 +105,23 @@ public final class SceneStats {
         return str;
     }
 
+    public static String batteryGrass330Marker() {
+        return "battery-grass-live-3.330";
+    }
+
+    /** Pure 3.330: battery fraction.
+     *  Root cause was int/int division
+     *  (level/scale = 0 below 100%), so
+     *  grass stayed at minimum height
+     *  and low-battery colour. */
+    public static float batteryFraction330(
+            int level, int scale) {
+        if (level < 0 || scale <= 0) {
+            return Float.NaN;
+        }
+        return clamp01(level / (float) scale);
+    }
+
     public static boolean updateBattery(Intent intent) {
         if (intent == null) {
             return false;
@@ -114,7 +131,7 @@ public final class SceneStats {
             int intExtra2 = intent.getIntExtra("scale", 100);
             int intExtra3 = intent.getIntExtra("status", -1);
             if (intExtra >= 0 && intExtra2 > 0) {
-                float fClamp01 = clamp01(intExtra / intExtra2);
+                float fClamp01 = batteryFraction330(intExtra, intExtra2);
                 boolean z = true;
                 boolean z2 = intExtra3 == 2 || intExtra3 == 5;
                 String str = Math.round(100.0f * fClamp01) + "%" + (z2 ? ", charging" : "");
@@ -152,7 +169,7 @@ public final class SceneStats {
                 ActivityManager.MemoryInfo memoryInfo = new ActivityManager.MemoryInfo();
                 activityManager.getMemoryInfo(memoryInfo);
                 if (memoryInfo.totalMem > 0) {
-                    memoryUsed = clamp01(1.0f - (memoryInfo.availMem / memoryInfo.totalMem));
+                    memoryUsed = clamp01(1.0f - (memoryInfo.availMem / (float) memoryInfo.totalMem));
                     memoryLabel = gb(memoryInfo.totalMem - memoryInfo.availMem) + " of " + gb(memoryInfo.totalMem) + " used (" + Math.round(memoryUsed * 100.0f) + "%)";
                 }
             }
@@ -163,7 +180,7 @@ public final class SceneStats {
             long totalBytes = statFs.getTotalBytes();
             long availableBytes = statFs.getAvailableBytes();
             if (totalBytes > 0) {
-                storageUsed = clamp01(1.0f - (availableBytes / totalBytes));
+                storageUsed = clamp01(1.0f - (availableBytes / (float) totalBytes));
                 storageLabel = gb(totalBytes - availableBytes) + " of " + gb(totalBytes) + " used (" + Math.round(storageUsed * 100.0f) + "%)";
             }
         } catch (Throwable th3) {
