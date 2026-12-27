@@ -1,565 +1,1511 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
-import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.graphics.Typeface;
 import android.os.Bundle;
-import android.provider.Settings;
-import android.view.ViewGroup;
+import android.text.Editable;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.view.View;
 import android.widget.Button;
+import android.widget.CompoundButton;
 import android.widget.EditText;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.function.Function;
+import java.util.function.ToLongFunction;
 
-/**
- * Deep view powered by Control's own shell bridge. The bridge is a
- * separate process started through adb as the shell user; it is not
- * Shizuku and does not depend on another app. It never survives reboot
- * — but it DOES survive APK upgrades, so after an update it keeps
- * running the OLD code until it is restarted (see BridgeGate and
- * AdbStarter.restartStaleBridge: the app detects a stale bridge and
- * offers the restart instead of misreporting it as down).
- */
 public class DeepViewActivity extends ThemedActivity {
-    private TextView status;
-    private TextView watchdogLine;
-    private TextView commandView;
-    private EditText input;
-    private TextView output;
-    private TextView adbStatus;
-    private TextView pairLog;
-    /** The running live tail, or null. The tail streams on
-     *  its own thread; Stop (or leaving the screen) ends it. */
-    private ShellBridgeClient.LogcatTail liveTail;
-    private Button liveLogButton;
-    private Button stopLiveButton;
-    /** Lines shown by the live tail, newest last; capped so
-     *  the view never grows without bound. */
-    private final StringBuilder liveLines = new StringBuilder();
-    private int liveLineCount;
     private static final int LIVE_MAX_LINES = 400;
+    private TextView adbStatus;
+    private LinearLayout appsBox;
+    private EditText input;
+    private int liveLineCount;
+    private Button liveLogButton;
+    private ShellBridgeClient.LogcatTail liveTail;
+    private TextView output;
+    private LinearLayout overviewBox;
+    private LinearLayout sensorsBox;
+    private SensorsActivity.Panel sensorsPanel;
+    private LinearLayout servicesBox;
+    private ServicesActivity.Panel servicesPanel;
+    private TextView status;
+    private Button stopLiveButton;
+    private EditText termInput;
+    private TextView termOutput;
+    private AdbStarter.ShellSession termSession;
+    private LinearLayout terminalBox;
+    private TextView watchdogLine;
+    private final StringBuilder termText = new StringBuilder();
+    private final StringBuilder liveLines = new StringBuilder();
 
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(Ui.BG);
-        LinearLayout root = Ui.column(this);
-        int pad = Ui.dp(this, 18);
-        root.setPadding(pad, Ui.dp(this, 18), pad, Ui.dp(this, 24));
-        scroll.addView(root);
-        setContentView(scroll);
-
-        root.addView(Ui.screenTitle(this, "Deep view"));
-        status = Ui.text(this, "Checking the bridge…", 16, Ui.ACCENT);
-        root.addView(status, Ui.wrap(0, 6, 0, 0, this));
-        watchdogLine = Ui.text(this, "", 14, Ui.DIM);
-        root.addView(watchdogLine, Ui.wrap(0, 4, 0, 0, this));
-        root.addView(Ui.body(this,
-                "Deep view uses Control's own shell bridge — a separate process "
-                + "started through adb so it runs as Android's shell user. It "
-                + "exposes fixed reads plus a governed control set, and only "
-                + "Control can ask it for them."));
-        Button controls = Ui.button(this, "Governed controls (permissions, AppOps, apps, DNS)", true);
-        controls.setOnClickListener(v -> startActivity(
-                new android.content.Intent(this, DeepControlActivity.class)));
-        root.addView(controls, Ui.wrap(0, 10, 0, 0, this));
-        root.addView(Ui.body(this,
-                "A shell process does not survive reboot. Once Deep "
-                + "view has run, Control's auto-restart watches the "
-                + "bridge and brings it back by itself after a "
-                + "reboot, while wireless debugging stays on — "
-                + "otherwise, start it again here. No root is "
-                + "required when adb starts it."));
-
-        root.addView(Ui.sectionLabel(this, "Start or restart — from a computer"));
-        root.addView(Ui.body(this,
-                "The always-works path: connect the phone to a computer with "
-                + "USB or wireless adb, then run this one line. It starts the code "
-                + "already inside Control's APK; nothing else is installed."));
-        commandView = Ui.text(this, ShellBridgeClient.starterCommand(this), 12, Ui.TEXT);
-        commandView.setTextIsSelectable(true);
-        commandView.setTypeface(Typeface.MONOSPACE);
-        commandView.setBackgroundColor(Ui.SURFACE);
-        commandView.setPadding(pad, Ui.dp(this, 10), pad, Ui.dp(this, 10));
-        root.addView(commandView, Ui.wrap(0, 8, 0, 0, this));
-        LinearLayout startRow = Ui.row(this);
-        Button copy = Ui.smallButton(this, "Copy starter command");
-        copy.setOnClickListener(v -> copyStarter());
-        startRow.addView(copy);
-        Button check = Ui.smallButton(this, "Check again");
-        check.setOnClickListener(v -> ping());
-        startRow.addView(check);
-        root.addView(startRow);
-
-        root.addView(Ui.sectionLabel(this, "Start Deep view from this phone (no computer)"));
-        root.addView(Ui.body(this,
-                "Android 11+ lets the phone debug itself over Wi-Fi. The "
-                + "one-time setup pairs Control's own ADB key with the phone; "
-                + "after that, each reboot is just: turn Wireless debugging "
-                + "on and tap Restart below — no code, no computer.\n\n"
-                + "1. Developer options → Wireless debugging → turn it ON.\n"
-                + "2. Tap “Pair device with pairing code” there.\n"
-                + "3. Come back here and type the 6-digit code.\n\n"
-                + "Pairing is real in this build: Control runs the same "
-                + "handshake a computer runs (see “How pairing works” "
-                + "below), the phone stores Control's key, and from then "
-                + "on each reboot is just step 1 + Restart — no code, no "
-                + "computer. The computer starter above also always "
-                + "works."));
-        adbStatus = Ui.text(this, "", 14, Ui.ACCENT);
-        root.addView(adbStatus, Ui.wrap(0, 8, 0, 0, this));
-        Button restart = Ui.button(this, "Restart deep view (no computer)", true);
-        restart.setOnClickListener(v -> {
-            adbStatus.setText("Working…");
-            appendStartLog("— Restart deep view —");
-            // Stale-aware restart (v1.15.1): a bridge that
-            // survived an APK upgrade answers PING while running
-            // old code, and the plain restart would no-op on it.
-            // restartStaleBridge stops the old bridge first and
-            // leaves a current bridge alone.
-            AdbStarter.restartStaleBridge(this, new AdbStarter.Callback() {
-                @Override public void onStatus(String line) {
-                    runOnUiThread(() -> {
-                        adbStatus.setText(line);
-                        appendStartLog(line);
-                    });
-                }
-
-                @Override public void onDone(boolean up, String summary) {
-                    runOnUiThread(() -> {
-                        adbStatus.setText(summary);
-                        appendStartLog(up ? "✓ Bridge is up." : "✗ " + summary);
-                        refreshAdbStates();
-                        ping();
-                    });
-                }
-            });
-        });
-        root.addView(restart, Ui.wrap(0, 8, 0, 0, this));
-        Button pair = Ui.button(this, "Enter pairing code", false);
-        pair.setOnClickListener(v -> pairingDialog());
-        root.addView(pair, Ui.wrap(0, 8, 0, 0, this));
-        // Diagnose (v1.3): for when pairing worked but the bridge
-        // won't answer — reads the bridge's own log over ADB and
-        // shows it verbatim below (in the Look output block).
-        Button diagnose = Ui.button(this, "Diagnose (bridge won't start)", false);
-        diagnose.setOnClickListener(v -> {
-            adbStatus.setText("Diagnosing…");
-            output.setText("Running read-only diagnostics over ADB…");
-            AdbStarter.diagnose(this, new AdbStarter.DiagnoseCallback() {
-                @Override public void onStatus(String line) {
-                    runOnUiThread(() -> adbStatus.setText(line));
-                }
-
-                @Override public void onDone(String report) {
-                    runOnUiThread(() -> {
-                        adbStatus.setText("Diagnose finished — results below, "
-                                + "verbatim. Read them back or screenshot them.");
-                        output.setText("Diagnose — bridge start\n\n" + report);
-                        appendStartLog("Diagnose ran — full output in the "
-                                + "Look block below.");
-                    });
-                }
-            });
-        });
-        root.addView(diagnose, Ui.wrap(0, 8, 0, 0, this));
-        root.addView(Ui.body(this,
-                "Diagnose runs only read-only checks over the ADB shell "
-                + "channel: the tail of the bridge's log file "
-                + "(/data/local/tmp/control-bridge.log), whether its "
-                + "app_process is alive, and the Android version. The "
-                + "output appears verbatim in the output block at the "
-                + "bottom of this screen."));
-        root.addView(Ui.body(this,
-                "How pairing works: Control speaks the phone's own pairing "
-                + "protocol (the AOSP one a computer uses). A TLS 1.3 "
-                + "session is opened with Control's stored certificate; "
-                + "the 6-digit code feeds a SPAKE2 exchange bound to that "
-                + "session; then Control's public key travels to the phone "
-                + "inside encryption keyed by the exchange. A wrong code "
-                + "fails the decryption on the phone's side — nothing is "
-                + "stored, and the code itself is never stored here "
-                + "either. The log below names each stage as it happens; "
-                + "it never shows the code or any key material."));
-        root.addView(Ui.sectionLabel(this, "Pairing / start log"));
-        pairLog = Ui.text(this, "No pairing or start attempt yet this visit.", 12, Ui.TEXT);
-        pairLog.setTypeface(Typeface.MONOSPACE);
-        pairLog.setBackgroundColor(Ui.SURFACE);
-        pairLog.setPadding(pad, Ui.dp(this, 10), pad, Ui.dp(this, 10));
-        root.addView(pairLog, Ui.wrap(0, 4, 0, 0, this));
-        root.addView(Ui.body(this,
-                "Radio switches (Wi-Fi, Bluetooth, mobile data, NFC, "
-                + "airplane mode) live on the Connections screen — hold "
-                + "anywhere on a launcher page for the circle menu, then "
-                + "Connections. While Deep view is on, the switches there "
-                + "become real; without it, Android keeps radio switches "
-                + "system-only."));
-        Button dev = Ui.button(this, "Open Developer options", false);
-        dev.setOnClickListener(v -> {
-            try {
-                startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS));
-            } catch (Exception e) {
-                Toast.makeText(this, "Open Settings → System → Developer options",
-                        Toast.LENGTH_LONG).show();
-            }
-        });
-        root.addView(dev, Ui.wrap(0, 8, 0, 0, this));
-
-        root.addView(Ui.sectionLabel(this, "Shell terminal"));
-        root.addView(Ui.body(this,
-                "A command line inside Control. Commands run over the ADB "
-                + "shell channel — the same channel a computer's adb shell "
-                + "uses — as the shell user, and it carries a one-tap "
-                + "“Enable deep view” that runs the starter above through "
-                + "this phone's own ADB channel. Wireless debugging must "
-                + "be on and Control's key must be paired. The terminal "
-                + "is outside the bridge's allowlist below: it talks to "
-                + "the phone's debugging service, not to the bridge."));
-        Button terminal = Ui.button(this, "Open terminal", false);
-        terminal.setOnClickListener(v -> startActivity(
-                new android.content.Intent(this, TerminalActivity.class)));
-        root.addView(terminal, Ui.wrap(0, 8, 0, 0, this));
-
-        root.addView(Ui.sectionLabel(this, "Look"));
-        input = Ui.input(this, "Log search text, or a package for AppOps");
-        root.addView(input, Ui.wrap(0, 4, 0, 0, this));
-        LinearLayout row1 = Ui.row(this);
-        Button processes = Ui.smallButton(this, "Processes");
-        processes.setOnClickListener(v -> runAsync("Processes",
-                () -> ShellBridgeClient.processes(this)));
-        row1.addView(processes);
-        Button details = Ui.smallButton(this, "Process detail");
-        details.setOnClickListener(v -> runAsync("Process detail",
-                () -> ShellBridgeClient.processesDetail(this)));
-        row1.addView(details);
-        Button services = Ui.smallButton(this, "Running services");
-        services.setOnClickListener(v -> runAsync("Running services",
-                () -> ShellBridgeClient.services(this)));
-        row1.addView(services);
-        root.addView(row1);
-        LinearLayout row2 = Ui.row(this);
-        Button serviceList = Ui.smallButton(this, "System services");
-        serviceList.setOnClickListener(v -> runAsync("System services",
-                () -> ShellBridgeClient.serviceList(this)));
-        row2.addView(serviceList);
-        Button logs = Ui.smallButton(this, "Device log");
-        logs.setOnClickListener(v -> {
-            String query = input.getText().toString();
-            runAsync("Device log", () -> ShellBridgeClient.logs(this, query, 400));
-        });
-        row2.addView(logs);
-        Button appOps = Ui.smallButton(this, "AppOps");
-        appOps.setOnClickListener(v -> {
-            String pkg = input.getText().toString();
-            runAsync("AppOps", () -> ShellBridgeClient.appOps(this, pkg));
-        });
-        row2.addView(appOps);
-        root.addView(row2);
-        LinearLayout row3 = Ui.row(this);
-        liveLogButton = Ui.smallButton(this, "Live log");
-        liveLogButton.setOnClickListener(v -> startLiveTail());
-        row3.addView(liveLogButton);
-        stopLiveButton = Ui.smallButton(this, "Stop live log");
-        stopLiveButton.setOnClickListener(v -> stopLiveTail("Stopped."));
-        stopLiveButton.setEnabled(false);
-        row3.addView(stopLiveButton);
-        root.addView(row3);
-        root.addView(Ui.body(this,
-                "The buttons send only an operation name. For AppOps, the field "
-                + "is a package name and is validated. For the log, the field is "
-                + "only a substring filter applied after a fixed logcat read. "
-                + "Live log streams new lines as Android writes them — the last "
-                + "20 first, then live — up to 200 lines, until Stop ends it."));
-        root.addView(Ui.body(this,
-                "A snapshot button above ends a running live tail first: the "
-                + "output block below shows one view at a time."));
-
-        output = Ui.text(this, "Choose a view above.", 12, Ui.TEXT);
-        output.setTypeface(Typeface.MONOSPACE);
-        output.setTextIsSelectable(true);
-        output.setBackgroundColor(Ui.SURFACE);
-        output.setPadding(pad, Ui.dp(this, 10), pad, Ui.dp(this, 10));
-        root.addView(output, Ui.wrap(0, 10, 0, 0, this));
-
-        root.addView(Ui.sectionLabel(this, "Security boundary"));
-        root.addView(Ui.body(this,
-                "Allowlist only: process/service/log/AppOps reads, plus the "
-                + "named governed controls on the Deep controls screen "
-                + "(permissions, AppOp policy, app state, background policy, "
-                + "Private DNS, apps, display, input, capture, power and "
-                + "scheduling, system config, and inspection). No general "
-                + "shell command and no endpoint for other apps. The bridge "
-                + "checks Control's app UID on its local socket and requires "
-                + "Control's private token. Every control attempt is audited."));
+    /* JADX INFO: Access modifiers changed from: private */
+    interface Operation {
+        ShellBridgeClient.Response call();
     }
 
-    @Override
-    protected void onResume() {
-        super.onResume();
-        commandView.setText(ShellBridgeClient.starterCommand(this));
-        refreshAdbStates();
-        // A foreground visit wakes the bridge watchdog: if its
-        // backoff is exhausted, this is a retry trigger.
-        BridgeWatchdogService.kick(this);
+    public static void openFloating(Context context) {
+        InstalledApps.startFloatingWindow(context, new Intent(context, (Class<?>) DeepViewActivity.class));
+    }
+
+    @Override // app.control.launcher.ThemedActivity, android.app.Activity
+    protected void onCreate(Bundle bundle) {
+        super.onCreate(bundle);
+        ScrollView scrollView = new ScrollView(this);
+        scrollView.setBackgroundColor(Ui.BG);
+        LinearLayout linearLayoutColumn = Ui.column(this);
+        int iDp = Ui.dp(this, 18.0f);
+        linearLayoutColumn.setPadding(iDp, Ui.dp(this, 18.0f), iDp, Ui.dp(this, 24.0f));
+        scrollView.addView(linearLayoutColumn);
+        setContentView(scrollView);
+        linearLayoutColumn.addView(Ui.settingsBackButton(this), Ui.wrap(0, 0, 0, 12, this));
+        linearLayoutColumn.addView(Ui.screenTitle(this, "Deep view"));
+        this.status = Ui.text(this, "Checking the bridge…", 16.0f, Ui.ACCENT);
+        linearLayoutColumn.addView(this.status, Ui.wrap(0, 6, 0, 0, this));
+        this.watchdogLine = Ui.text(this, "", 14.0f, Ui.DIM);
+        linearLayoutColumn.addView(this.watchdogLine, Ui.wrap(0, 4, 0, 0, this));
+        LinearLayout linearLayoutRow = Ui.row(this);
+        Button buttonSmallButton = Ui.smallButton(this, "Overview");
+        buttonSmallButton.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda26
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$onCreate$0(view);
+            }
+        });
+        linearLayoutRow.addView(buttonSmallButton);
+        Button buttonSmallButton2 = Ui.smallButton(this, "Services");
+        buttonSmallButton2.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda37
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$onCreate$1(view);
+            }
+        });
+        linearLayoutRow.addView(buttonSmallButton2);
+        Button buttonSmallButton3 = Ui.smallButton(this, "Sensors");
+        buttonSmallButton3.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda42
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$onCreate$2(view);
+            }
+        });
+        linearLayoutRow.addView(buttonSmallButton3);
+        Button buttonSmallButton4 = Ui.smallButton(this, "Apps");
+        buttonSmallButton4.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda43
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$onCreate$3(view);
+            }
+        });
+        linearLayoutRow.addView(buttonSmallButton4);
+        Button buttonSmallButton5 = Ui.smallButton(this, "Terminal");
+        buttonSmallButton5.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda44
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$onCreate$4(view);
+            }
+        });
+        linearLayoutRow.addView(buttonSmallButton5);
+        HorizontalScrollView horizontalScrollView = new HorizontalScrollView(this);
+        horizontalScrollView.setHorizontalScrollBarEnabled(false);
+        horizontalScrollView.addView(linearLayoutRow);
+        linearLayoutColumn.addView(horizontalScrollView, Ui.wrap(0, 10, 0, 0, this));
+        this.overviewBox = Ui.column(this);
+        linearLayoutColumn.addView(this.overviewBox);
+        this.servicesBox = Ui.column(this);
+        this.servicesBox.setVisibility(8);
+        linearLayoutColumn.addView(this.servicesBox);
+        this.sensorsBox = Ui.column(this);
+        this.sensorsBox.setVisibility(8);
+        linearLayoutColumn.addView(this.sensorsBox);
+        this.appsBox = Ui.column(this);
+        this.appsBox.setVisibility(8);
+        linearLayoutColumn.addView(this.appsBox);
+        this.terminalBox = Ui.column(this);
+        this.terminalBox.setVisibility(8);
+        linearLayoutColumn.addView(this.terminalBox);
+        LinearLayout linearLayoutRow2 = Ui.row(this);
+        Button buttonSmallButton6 = Ui.smallButton(this, "Governed controls");
+        buttonSmallButton6.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda45
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$onCreate$5(view);
+            }
+        });
+        linearLayoutRow2.addView(buttonSmallButton6);
+        Button buttonSmallButton7 = Ui.smallButton(this, "Settings & help");
+        buttonSmallButton7.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda46
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$onCreate$6(view);
+            }
+        });
+        linearLayoutRow2.addView(buttonSmallButton7);
+        Button buttonSmallButton8 = Ui.smallButton(this, "Check bridge");
+        buttonSmallButton8.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda47
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$onCreate$7(view);
+            }
+        });
+        linearLayoutRow2.addView(buttonSmallButton8);
+        this.overviewBox.addView(linearLayoutRow2, Ui.wrap(0, 10, 0, 0, this));
+        this.overviewBox.addView(Ui.sectionLabel(this, "Bridge"));
+        this.overviewBox.addView(Ui.body(this, "The bridge starts and restarts itself while wireless debugging is on. Pair once with the 6-digit code; after that, no code needed."));
+        this.adbStatus = Ui.text(this, "", 14.0f, Ui.ACCENT);
+        this.overviewBox.addView(this.adbStatus, Ui.wrap(0, 8, 0, 0, this));
+        Button button = Ui.button(this, "Enter pairing code", false);
+        button.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda48
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$onCreate$8(view);
+            }
+        });
+        this.overviewBox.addView(button, Ui.wrap(0, 8, 0, 0, this));
+        Button button2 = Ui.button(this, "Pair via notification", false);
+        button2.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda49
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$onCreate$9(view);
+            }
+        });
+        this.overviewBox.addView(button2, Ui.wrap(0, 8, 0, 0, this));
+        Button button3 = Ui.button(this, "Open Developer options", false);
+        button3.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda27
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$onCreate$10(view);
+            }
+        });
+        this.overviewBox.addView(button3, Ui.wrap(0, 8, 0, 0, this));
+        this.overviewBox.addView(Ui.sectionLabel(this, "Tools"));
+        LinearLayout linearLayoutRow3 = Ui.row(this);
+        Button buttonSmallButton9 = Ui.smallButton(this, "Activity Manager");
+        buttonSmallButton9.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda28
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$onCreate$11(view);
+            }
+        });
+        linearLayoutRow3.addView(buttonSmallButton9);
+        Button buttonSmallButton10 = Ui.smallButton(this, "Window Manager");
+        buttonSmallButton10.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda29
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$onCreate$12(view);
+            }
+        });
+        linearLayoutRow3.addView(buttonSmallButton10);
+        Button buttonSmallButton11 = Ui.smallButton(this, "/bin tools");
+        buttonSmallButton11.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda30
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$onCreate$13(view);
+            }
+        });
+        linearLayoutRow3.addView(buttonSmallButton11);
+        this.overviewBox.addView(linearLayoutRow3, Ui.wrap(0, 4, 0, 0, this));
+        LinearLayout linearLayoutRow4 = Ui.row(this);
+        Button buttonSmallButton12 = Ui.smallButton(this, "Terminal");
+        buttonSmallButton12.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda31
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$onCreate$14(view);
+            }
+        });
+        linearLayoutRow4.addView(buttonSmallButton12);
+        Button buttonSmallButton13 = Ui.smallButton(this, "Sensors");
+        buttonSmallButton13.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda32
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$onCreate$15(view);
+            }
+        });
+        linearLayoutRow4.addView(buttonSmallButton13);
+        this.overviewBox.addView(linearLayoutRow4, Ui.wrap(0, 4, 0, 0, this));
+        this.overviewBox.addView(Ui.sectionLabel(this, "Look"));
+        this.input = Ui.input(this, "Log search text, or a package for AppOps");
+        this.overviewBox.addView(this.input, Ui.wrap(0, 4, 0, 0, this));
+        LinearLayout linearLayoutRow5 = Ui.row(this);
+        Button buttonSmallButton14 = Ui.smallButton(this, "Processes");
+        buttonSmallButton14.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda33
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$onCreate$17(view);
+            }
+        });
+        linearLayoutRow5.addView(buttonSmallButton14);
+        Button buttonSmallButton15 = Ui.smallButton(this, "Process detail");
+        buttonSmallButton15.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda34
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$onCreate$19(view);
+            }
+        });
+        linearLayoutRow5.addView(buttonSmallButton15);
+        Button buttonSmallButton16 = Ui.smallButton(this, "Running services");
+        buttonSmallButton16.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda35
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$onCreate$21(view);
+            }
+        });
+        linearLayoutRow5.addView(buttonSmallButton16);
+        this.overviewBox.addView(linearLayoutRow5);
+        LinearLayout linearLayoutRow6 = Ui.row(this);
+        Button buttonSmallButton17 = Ui.smallButton(this, "System services");
+        buttonSmallButton17.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda36
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$onCreate$22(view);
+            }
+        });
+        linearLayoutRow6.addView(buttonSmallButton17);
+        Button buttonSmallButton18 = Ui.smallButton(this, "Device log");
+        buttonSmallButton18.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda38
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$onCreate$24(view);
+            }
+        });
+        linearLayoutRow6.addView(buttonSmallButton18);
+        Button buttonSmallButton19 = Ui.smallButton(this, "AppOps");
+        buttonSmallButton19.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda39
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$onCreate$26(view);
+            }
+        });
+        linearLayoutRow6.addView(buttonSmallButton19);
+        this.overviewBox.addView(linearLayoutRow6);
+        LinearLayout linearLayoutRow7 = Ui.row(this);
+        this.liveLogButton = Ui.smallButton(this, "Live log");
+        this.liveLogButton.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda40
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$onCreate$27(view);
+            }
+        });
+        linearLayoutRow7.addView(this.liveLogButton);
+        this.stopLiveButton = Ui.smallButton(this, "Stop live log");
+        this.stopLiveButton.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda41
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$onCreate$28(view);
+            }
+        });
+        this.stopLiveButton.setEnabled(false);
+        linearLayoutRow7.addView(this.stopLiveButton);
+        this.overviewBox.addView(linearLayoutRow7);
+        this.output = Ui.text(this, "Choose a view above.", 12.0f, Ui.TEXT);
+        this.output.setTypeface(Typeface.MONOSPACE);
+        this.output.setTextIsSelectable(true);
+        this.output.setBackgroundColor(Ui.SURFACE);
+        this.output.setPadding(iDp, Ui.dp(this, 10.0f), iDp, Ui.dp(this, 10.0f));
+        this.overviewBox.addView(this.output, Ui.wrap(0, 10, 0, 0, this));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$0(View view) {
+        showTab(0);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$1(View view) {
+        showTab(1);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$2(View view) {
+        showTab(2);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$3(View view) {
+        showTab(3);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$4(View view) {
+        showTab(4);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$5(View view) {
+        startActivity(new Intent(this, (Class<?>) DeepControlActivity.class));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$6(View view) {
+        DeepViewSettingsActivity.openFloating(this);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$7(View view) {
         ping();
     }
 
-    /** Paired / key state lines. Bridge state itself is in `status`
-     *  (kept fresh by ping()). */
-    private void refreshAdbStates() {
-        if (adbStatus == null) return;
-        boolean paired = Prefs.get(this).getBoolean(Prefs.KEY_ADB_PAIRED, false);
-        adbStatus.setText(paired
-                ? "ADB key: paired — Restart should reconnect with no code."
-                : "ADB key: not paired yet — pair once with the code (below).");
-        new Thread(() -> {
-            String fp = AdbKeyStore.ownFingerprint(this);
-            runOnUiThread(() -> {
-                if (adbStatus != null) {
-                    adbStatus.setText(adbStatus.getText()
-                            + "\nControl's ADB key fingerprint: " + fp);
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$8(View view) {
+        pairingDialog();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$9(View view) {
+        String strMaybePrompt = PairingNotifier.maybePrompt(this, true);
+        this.adbStatus.setText(strMaybePrompt);
+        Toast.makeText(this, strMaybePrompt, 1).show();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$10(View view) {
+        openDeveloperOptionsPopup();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$11(View view) {
+        startActivity(new Intent(this, (Class<?>) AmActivity.class));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$12(View view) {
+        startActivity(new Intent(this, (Class<?>) WmActivity.class));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$13(View view) {
+        BinToolsActivity.openFloating(this);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$14(View view) {
+        startActivity(new Intent(this, (Class<?>) TerminalActivity.class));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$15(View view) {
+        showTab(2);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$17(View view) {
+        runAsync("Processes", new Operation() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda50
+            @Override // app.control.launcher.DeepViewActivity.Operation
+            public final ShellBridgeClient.Response call() {
+                return DeepViewActivity.this.lambda$onCreate$16();
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$onCreate$16() {
+        return ShellBridgeClient.processes(this);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$19(View view) {
+        runAsync("Process detail", new Operation() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda12
+            @Override // app.control.launcher.DeepViewActivity.Operation
+            public final ShellBridgeClient.Response call() {
+                return DeepViewActivity.this.lambda$onCreate$18();
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$onCreate$18() {
+        return ShellBridgeClient.processesDetail(this);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$21(View view) {
+        runAsync("Running services", new Operation() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda52
+            @Override // app.control.launcher.DeepViewActivity.Operation
+            public final ShellBridgeClient.Response call() {
+                return DeepViewActivity.this.lambda$onCreate$20();
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$onCreate$20() {
+        return ShellBridgeClient.services(this);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$22(View view) {
+        ServicesActivity.openFloating(this);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$24(View view) {
+        final String string = this.input.getText().toString();
+        runAsync("Device log", new Operation() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda0
+            @Override // app.control.launcher.DeepViewActivity.Operation
+            public final ShellBridgeClient.Response call() {
+                return DeepViewActivity.this.lambda$onCreate$23(string);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$onCreate$23(String str) {
+        return ShellBridgeClient.logs(this, str, 400);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$26(View view) {
+        final String string = this.input.getText().toString();
+        runAsync("AppOps", new Operation() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda51
+            @Override // app.control.launcher.DeepViewActivity.Operation
+            public final ShellBridgeClient.Response call() {
+                return DeepViewActivity.this.lambda$onCreate$25(string);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$onCreate$25(String str) {
+        return ShellBridgeClient.appOps(this, str);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$27(View view) {
+        startLiveTail();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$28(View view) {
+        stopLiveTail("Stopped.");
+    }
+
+    private void showTab(int i) {
+        this.overviewBox.setVisibility(i == 0 ? 0 : 8);
+        this.servicesBox.setVisibility(i == 1 ? 0 : 8);
+        this.sensorsBox.setVisibility(i == 2 ? 0 : 8);
+        this.appsBox.setVisibility(i == 3 ? 0 : 8);
+        this.terminalBox.setVisibility(i != 4 ? 8 : 0);
+        if (i == 1 && this.servicesPanel == null) {
+            this.servicesPanel = new ServicesActivity.Panel(this, this.servicesBox);
+        }
+        if (i == 2 && this.sensorsPanel == null) {
+            this.sensorsPanel = new SensorsActivity.Panel(this, this.sensorsBox);
+        }
+        if (i == 3 && this.appsBox.getChildCount() == 0) {
+            buildApps();
+        }
+        if (i != 4 || this.terminalBox.getChildCount() != 0) {
+            return;
+        }
+        buildTerminal();
+    }
+
+    private void buildApps() {
+        LinearLayout linearLayoutRow = Ui.row(this);
+        final LinearLayout[] linearLayoutArr = {new LinearLayout(this)};
+        linearLayoutRow.addView(linearLayoutArr[0]);
+        Button button = FinderChrome.toolbarButton(this, "⇅ Sort", "Sort apps");
+        linearLayoutRow.addView(button);
+        this.appsBox.addView(linearLayoutRow, Ui.wrap(0, 8, 0, 0, this));
+        final EditText editTextInput = Ui.input(this, "🔍 Search apps…");
+        this.appsBox.addView(editTextInput, Ui.wrap(0, 8, 0, 0, this));
+        final LinearLayout linearLayoutColumn = Ui.column(this);
+        this.appsBox.addView(linearLayoutColumn);
+        final LinearLayout linearLayoutColumn2 = Ui.column(this);
+        this.appsBox.addView(linearLayoutColumn2, Ui.wrap(0, 8, 0, 0, this));
+        final ArrayList arrayList = new ArrayList();
+        final PackageManager packageManager = getPackageManager();
+        HashSet hashSet = new HashSet();
+        Iterator<ResolveInfo> it = packageManager.queryIntentActivities(new Intent("android.intent.action.MAIN").addCategory("android.intent.category.LAUNCHER"), 0).iterator();
+        while (it.hasNext()) {
+            String str = it.next().activityInfo.packageName;
+            if (hashSet.add(str)) {
+                try {
+                    arrayList.add(packageManager.getApplicationInfo(str, 0));
+                } catch (Exception e) {
+                }
+            }
+        }
+        final Runnable[] runnableArr = new Runnable[1];
+        final Runnable runnable = new Runnable() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda8
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepViewActivity.this.lambda$buildApps$30(linearLayoutArr, runnableArr);
+            }
+        };
+        runnableArr[0] = runnable;
+        button.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda9
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$buildApps$32(runnableArr, view);
+            }
+        });
+        final Runnable runnable2 = new Runnable() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda10
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepViewActivity.this.lambda$buildApps$40(runnable, packageManager, arrayList, linearLayoutColumn2, editTextInput, linearLayoutColumn);
+            }
+        };
+        editTextInput.addTextChangedListener(new TextWatcher() { // from class: app.control.launcher.DeepViewActivity.1
+            @Override // android.text.TextWatcher
+            public void beforeTextChanged(CharSequence charSequence, int i, int i2, int i3) {
+            }
+
+            @Override // android.text.TextWatcher
+            public void onTextChanged(CharSequence charSequence, int i, int i2, int i3) {
+                runnable2.run();
+            }
+
+            @Override // android.text.TextWatcher
+            public void afterTextChanged(Editable editable) {
+            }
+        });
+        runnable2.run();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$buildApps$30(LinearLayout[] linearLayoutArr, final Runnable[] runnableArr) {
+        linearLayoutArr[0].removeAllViews();
+        linearLayoutArr[0].addView(FinderChrome.segmented(this, new String[][]{new String[]{FinderChrome.VIEW_ICON, "⊞"}, new String[]{FinderChrome.VIEW_LIST, "☰"}}, FinderChrome.viewMode(this, "deep_apps", FinderChrome.VIEW_LIST), new FinderChrome.ModeListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda15
+            @Override // app.control.launcher.FinderChrome.ModeListener
+            public final void onMode(String str) {
+                DeepViewActivity.this.lambda$buildApps$29(runnableArr, str);
+            }
+        }));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$buildApps$29(Runnable[] runnableArr, String str) {
+        FinderChrome.setViewMode(this, "deep_apps", str);
+        runnableArr[0].run();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$buildApps$32(final Runnable[] runnableArr, View view) {
+        FinderChrome.showSortMenu(this, "deep_apps", new FinderChrome.SortListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda17
+            @Override // app.control.launcher.FinderChrome.SortListener
+            public final void onSortChanged() {
+                runnableArr[0].run();
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX WARN: Can't fix incorrect switch cases order, some code will duplicate */
+    /* JADX WARN: Code duplicated, block: B:14:0x003f  */
+    /* JADX WARN: Code duplicated, block: B:53:0x01e2  */
+    /* JADX WARN: Code duplicated, block: B:68:? A[RETURN, SYNTHETIC] */
+    public /* synthetic */ void lambda$buildApps$40(Runnable runnable, PackageManager packageManager, List list, LinearLayout linearLayout, EditText editText, final LinearLayout linearLayout2) {
+        Comparator comparatorComparingLong;
+        LinearLayout linearLayout3;
+        int i;
+        int i2;
+        PackageManager packageManager2 = packageManager;
+        runnable.run();
+        String strSortKey = FinderChrome.sortKey(this, "deep_apps");
+        boolean zSortAscending = FinderChrome.sortAscending(this, "deep_apps");
+        int i3 = 1;
+        int i4 = 0;
+        switch (strSortKey) {
+            case "size":
+                comparatorComparingLong = Comparator.comparingLong(new ToLongFunction() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda1
+                    @Override // java.util.function.ToLongFunction
+                    public final long applyAsLong(Object obj) {
+                        return new File(((ApplicationInfo) obj).sourceDir).length();
+                    }
+                });
+                break;
+            case "date":
+                comparatorComparingLong = Comparator.comparingLong(new ToLongFunction() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda2
+                    @Override // java.util.function.ToLongFunction
+                    public final long applyAsLong(Object obj) {
+                        return DeepViewActivity.lambda$buildApps$34(packageManager2, (ApplicationInfo) obj);
+                    }
+                });
+                break;
+            case "type":
+                comparatorComparingLong = Comparator.comparing(new Function() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda3
+                    @Override // java.util.function.Function
+                    public final Object apply(Object obj) {
+                        return ((ApplicationInfo) obj).packageName;
+                    }
+                });
+                break;
+            default:
+                comparatorComparingLong = new Comparator() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda4
+                    @Override // java.util.Comparator
+                    public final int compare(Object obj, Object obj2) {
+                        PackageManager packageManager3 = packageManager2;
+                        return String.valueOf(((ApplicationInfo) obj).loadLabel(packageManager3)).compareToIgnoreCase(String.valueOf(((ApplicationInfo) obj2).loadLabel(packageManager3)));
+                    }
+                };
+                break;
+        }
+        if (!zSortAscending) {
+            comparatorComparingLong = comparatorComparingLong.reversed();
+        }
+        Collections.sort(list, comparatorComparingLong);
+        boolean zEquals = FinderChrome.VIEW_ICON.equals(FinderChrome.viewMode(this, "deep_apps", FinderChrome.VIEW_LIST));
+        linearLayout.removeAllViews();
+        String lowerCase = editText.getText().toString().trim().toLowerCase();
+        Iterator it = list.iterator();
+        LinearLayout linearLayout4 = null;
+        int i5 = 0;
+        int i6 = 0;
+        while (it.hasNext()) {
+            final ApplicationInfo applicationInfo = (ApplicationInfo) it.next();
+            final String strValueOf = String.valueOf(applicationInfo.loadLabel(packageManager2));
+            if (lowerCase.isEmpty() || strValueOf.toLowerCase().contains(lowerCase) || applicationInfo.packageName.toLowerCase().contains(lowerCase)) {
+                if (i5 < 60) {
+                    if (zEquals) {
+                        if (linearLayout4 == null || i6 >= 4) {
+                            LinearLayout linearLayoutRow = Ui.row(this);
+                            linearLayout.addView(linearLayoutRow);
+                            linearLayout3 = linearLayoutRow;
+                            i = i4;
+                        } else {
+                            i = i6;
+                            linearLayout3 = linearLayout4;
+                        }
+                        LinearLayout linearLayoutColumn = Ui.column(this);
+                        linearLayoutColumn.setBackgroundColor(i4);
+                        linearLayoutColumn.setGravity(i3);
+                        boolean z = zEquals;
+                        linearLayoutColumn.setPadding(Ui.dp(this, 4.0f), Ui.dp(this, 10.0f), Ui.dp(this, 4.0f), Ui.dp(this, 10.0f));
+                        ImageView imageView = new ImageView(this);
+                        try {
+                            imageView.setImageDrawable(IconPacks.wrapAppIcon(this, applicationInfo.loadIcon(packageManager2), applicationInfo.packageName));
+                        } catch (Exception e) {
+                        }
+                        linearLayoutColumn.addView(imageView, new LinearLayout.LayoutParams(Ui.dp(this, 52.0f), Ui.dp(this, 52.0f)));
+                        TextView textViewText = Ui.text(this, strValueOf, 12.0f, Ui.TEXT);
+                        textViewText.setGravity(17);
+                        textViewText.setMaxLines(2);
+                        textViewText.setEllipsize(TextUtils.TruncateAt.END);
+                        linearLayoutColumn.addView(textViewText);
+                        linearLayoutColumn.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda5
+                            @Override // android.view.View.OnClickListener
+                            public final void onClick(View view) {
+                                DeepViewActivity.this.lambda$buildApps$37(linearLayout2, applicationInfo, strValueOf, view);
+                            }
+                        });
+                        linearLayout3.addView(linearLayoutColumn, new LinearLayout.LayoutParams(0, -2, 1.0f));
+                        i5++;
+                        i3 = 1;
+                        zEquals = z;
+                        i4 = 0;
+                        LinearLayout linearLayout5 = linearLayout3;
+                        i6 = i + 1;
+                        linearLayout4 = linearLayout5;
+                    } else {
+                        boolean z2 = zEquals;
+                        LinearLayout linearLayoutRow2 = Ui.row(this);
+                        Button buttonSmallButton = Ui.smallButton(this, strValueOf);
+                        buttonSmallButton.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda6
+                            @Override // android.view.View.OnClickListener
+                            public final void onClick(View view) {
+                                DeepViewActivity.this.lambda$buildApps$38(linearLayout2, applicationInfo, strValueOf, view);
+                            }
+                        });
+                        linearLayoutRow2.addView(buttonSmallButton, new LinearLayout.LayoutParams(0, -2, 1.0f));
+                        final Switch r2 = new Switch(this);
+                        r2.setChecked(appEnabled(applicationInfo.packageName));
+                        r2.setContentDescription(strValueOf + " enabled");
+                        if (applicationInfo.packageName.equals(getPackageName())) {
+                            i2 = 0;
+                            r2.setEnabled(false);
+                        } else {
+                            i2 = 0;
+                            r2.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda7
+                                @Override // android.widget.CompoundButton.OnCheckedChangeListener
+                                public final void onCheckedChanged(CompoundButton compoundButton, boolean z3) {
+                                    DeepViewActivity.this.lambda$buildApps$39(applicationInfo, strValueOf, r2, compoundButton, z3);
+                                }
+                            });
+                        }
+                        linearLayoutRow2.addView(r2);
+                        linearLayout.addView(linearLayoutRow2, Ui.wrap(i2, 2, i2, i2, this));
+                        i5++;
+                        // M2: jadx register-restore (packageManager2 = packageManager) removed; it broke effective-final capture above
+                        i4 = i2;
+                        zEquals = z2;
+                        i3 = 1;
+                    }
+                } else if (i5 == 0) {
+                    linearLayout.addView(Ui.body(this, "No match — refine the search."));
+                }
+            }
+        }
+        if (i5 == 0) {
+            linearLayout.addView(Ui.body(this, "No match — refine the search."));
+        }
+    }
+
+    static /* synthetic */ long lambda$buildApps$34(PackageManager packageManager, ApplicationInfo applicationInfo) {
+        try {
+            return packageManager.getPackageInfo(applicationInfo.packageName, 0).firstInstallTime;
+        } catch (Exception e) {
+            return 0L;
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$buildApps$37(LinearLayout linearLayout, ApplicationInfo applicationInfo, String str, View view) {
+        showAppDetail(linearLayout, applicationInfo.packageName, str);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$buildApps$38(LinearLayout linearLayout, ApplicationInfo applicationInfo, String str, View view) {
+        showAppDetail(linearLayout, applicationInfo.packageName, str);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$buildApps$39(ApplicationInfo applicationInfo, String str, Switch r4, CompoundButton compoundButton, boolean z) {
+        if (Boolean.TRUE.equals(compoundButton.getTag())) {
+            return;
+        }
+        toggleAppFromSwitch(applicationInfo.packageName, str, z, r4);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public boolean appEnabled(String str) {
+        try {
+            int applicationEnabledSetting = getPackageManager().getApplicationEnabledSetting(str);
+            return (applicationEnabledSetting == 2 || applicationEnabledSetting == 3 || applicationEnabledSetting == 4) ? false : true;
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    private void toggleAppFromSwitch(String str, String str2, boolean z, Switch r12) {
+        r12.setEnabled(false);
+        this.adbStatus.setText("Running…");
+        AdbStarter.runShellCommand(this, z ? "pm enable --user 0 " + str : "pm disable-user --user 0 " + str, new AnonymousClass2(str, r12, z, str2));
+    }
+
+    /* JADX INFO: renamed from: app.control.launcher.DeepViewActivity$2, reason: invalid class name */
+    class AnonymousClass2 implements AdbStarter.ShellCallback {
+        final /* synthetic */ String val$label;
+        final /* synthetic */ String val$pkg;
+        final /* synthetic */ Switch val$sw;
+        final /* synthetic */ boolean val$targetOn;
+
+        AnonymousClass2(String str, Switch r3, boolean z, String str2) {
+            this.val$pkg = str;
+            this.val$sw = r3;
+            this.val$targetOn = z;
+            this.val$label = str2;
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onStatus$0(String str) {
+            DeepViewActivity.this.adbStatus.setText(str);
+        }
+
+        @Override // app.control.launcher.AdbStarter.ShellCallback
+        public void onStatus(final String str) {
+            DeepViewActivity.this.runOnUiThread(new Runnable() { // from class: app.control.launcher.DeepViewActivity$2$$ExternalSyntheticLambda1
+                @Override // java.lang.Runnable
+                public final void run() {
+                    AnonymousClass2.this.lambda$onStatus$0(str);
                 }
             });
+        }
+
+        @Override // app.control.launcher.AdbStarter.ShellCallback
+        public void onDone(boolean z, String str, final String str2) {
+            DeepViewActivity deepViewActivity = DeepViewActivity.this;
+            final String str3 = this.val$pkg;
+            final Switch r3 = this.val$sw;
+            final boolean z2 = this.val$targetOn;
+            final String str4 = this.val$label;
+            deepViewActivity.runOnUiThread(new Runnable() { // from class: app.control.launcher.DeepViewActivity$2$$ExternalSyntheticLambda0
+                @Override // java.lang.Runnable
+                public final void run() {
+                    AnonymousClass2.this.lambda$onDone$1(str3, r3, z2, str4, str2);
+                }
+            });
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onDone$1(String str, Switch r3, boolean z, String str2, String str3) {
+            String str4;
+            boolean zAppEnabled = DeepViewActivity.this.appEnabled(str);
+            r3.setTag(Boolean.TRUE);
+            r3.setChecked(zAppEnabled);
+            r3.setTag(null);
+            r3.setEnabled(true);
+            TextView textView = DeepViewActivity.this.adbStatus;
+            if (zAppEnabled == z) {
+                str4 = str2 + (zAppEnabled ? " enabled." : " disabled.");
+            } else {
+                str4 = "✗ " + str2 + " is still " + (zAppEnabled ? "enabled" : "disabled") + ((str3 == null || str3.isEmpty()) ? "" : ": " + str3);
+            }
+            textView.setText(str4);
+        }
+    }
+
+    private void showAppDetail(LinearLayout linearLayout, final String str, final String str2) {
+        linearLayout.removeAllViews();
+        linearLayout.addView(Ui.sectionLabel(this, str2));
+        linearLayout.addView(Ui.body(this, str));
+        LinearLayout linearLayoutRow = Ui.row(this);
+        Button buttonSmallButton = Ui.smallButton(this, "Launch");
+        buttonSmallButton.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda20
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$showAppDetail$41(str, view);
+            }
+        });
+        linearLayoutRow.addView(buttonSmallButton);
+        Button buttonSmallButton2 = Ui.smallButton(this, "Activities");
+        buttonSmallButton2.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda21
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$showAppDetail$42(str, view);
+            }
+        });
+        linearLayoutRow.addView(buttonSmallButton2);
+        linearLayout.addView(linearLayoutRow, Ui.wrap(0, 6, 0, 0, this));
+        LinearLayout linearLayoutRow2 = Ui.row(this);
+        Button buttonSmallButton3 = Ui.smallButton(this, "Force stop");
+        buttonSmallButton3.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda22
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$showAppDetail$43(str, str2, view);
+            }
+        });
+        linearLayoutRow2.addView(buttonSmallButton3);
+        Button buttonSmallButton4 = Ui.smallButton(this, "Disable app");
+        buttonSmallButton4.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda23
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$showAppDetail$44(str, str2, view);
+            }
+        });
+        linearLayoutRow2.addView(buttonSmallButton4);
+        Button buttonSmallButton5 = Ui.smallButton(this, "Enable app");
+        buttonSmallButton5.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda24
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$showAppDetail$45(str, str2, view);
+            }
+        });
+        linearLayoutRow2.addView(buttonSmallButton5);
+        linearLayout.addView(linearLayoutRow2, Ui.wrap(0, 4, 0, 0, this));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$showAppDetail$41(String str, View view) {
+        InstalledApps.launch(this, str);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$showAppDetail$42(String str, View view) {
+        Intent intent = new Intent(this, (Class<?>) AmActivity.class);
+        intent.putExtra(AmActivity.EXTRA_PKG, str);
+        startActivity(intent);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$showAppDetail$43(String str, String str2, View view) {
+        appShell("am force-stop " + str, str2 + " force-stopped.");
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$showAppDetail$44(String str, String str2, View view) {
+        appShell("pm disable-user --user 0 " + str, str2 + " disabled.");
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$showAppDetail$45(String str, String str2, View view) {
+        appShell("pm enable --user 0 " + str, str2 + " enabled.");
+    }
+
+    /* JADX INFO: renamed from: app.control.launcher.DeepViewActivity$3, reason: invalid class name */
+    class AnonymousClass3 implements AdbStarter.ShellCallback {
+        final /* synthetic */ String val$doneText;
+
+        AnonymousClass3(String str) {
+            this.val$doneText = str;
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onStatus$0(String str) {
+            DeepViewActivity.this.adbStatus.setText(str);
+        }
+
+        @Override // app.control.launcher.AdbStarter.ShellCallback
+        public void onStatus(final String str) {
+            DeepViewActivity.this.runOnUiThread(new Runnable() { // from class: app.control.launcher.DeepViewActivity$3$$ExternalSyntheticLambda0
+                @Override // java.lang.Runnable
+                public final void run() {
+                    AnonymousClass3.this.lambda$onStatus$0(str);
+                }
+            });
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onDone$1(boolean z, String str, String str2) {
+            TextView textView = DeepViewActivity.this.adbStatus;
+            if (!z) {
+                str = "✗ " + str2;
+            }
+            textView.setText(str);
+        }
+
+        @Override // app.control.launcher.AdbStarter.ShellCallback
+        public void onDone(final boolean z, String str, final String str2) {
+            DeepViewActivity deepViewActivity = DeepViewActivity.this;
+            final String str3 = this.val$doneText;
+            deepViewActivity.runOnUiThread(new Runnable() { // from class: app.control.launcher.DeepViewActivity$3$$ExternalSyntheticLambda1
+                @Override // java.lang.Runnable
+                public final void run() {
+                    AnonymousClass3.this.lambda$onDone$1(z, str3, str2);
+                }
+            });
+        }
+    }
+
+    private void appShell(String str, String str2) {
+        this.adbStatus.setText("Running…");
+        AdbStarter.runShellCommand(this, str, new AnonymousClass3(str2));
+    }
+
+    private void buildTerminal() {
+        this.termOutput = Ui.text(this, "Connecting once…", 12.0f, Ui.TEXT);
+        this.termOutput.setTypeface(Typeface.MONOSPACE);
+        this.termOutput.setTextIsSelectable(true);
+        this.termOutput.setBackgroundColor(Ui.SURFACE);
+        int iDp = Ui.dp(this, 18.0f);
+        this.termOutput.setPadding(iDp, Ui.dp(this, 10.0f), iDp, Ui.dp(this, 10.0f));
+        this.terminalBox.addView(this.termOutput, Ui.wrap(0, 8, 0, 0, this));
+        this.termInput = Ui.input(this, "Command");
+        this.terminalBox.addView(this.termInput, Ui.wrap(0, 8, 0, 0, this));
+        Button button = Ui.button(this, "Run", true);
+        button.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda53
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepViewActivity.this.lambda$buildTerminal$46(view);
+            }
+        });
+        this.terminalBox.addView(button, Ui.wrap(0, 8, 0, 0, this));
+        AdbStarter.openSession(this, new AnonymousClass5());
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$buildTerminal$46(View view) {
+        String strTrim = this.termInput.getText().toString().trim();
+        if (strTrim.isEmpty()) {
+            return;
+        }
+        this.termInput.setText("");
+        this.termText.append("$ ").append(strTrim).append('\n');
+        this.termOutput.setText(this.termText.toString());
+        AnonymousClass4 anonymousClass4 = new AnonymousClass4();
+        if (this.termSession == null) {
+            AdbStarter.runShellCommand(this, strTrim, anonymousClass4);
+        } else {
+            this.termSession.exec(strTrim, anonymousClass4);
+        }
+    }
+
+    /* JADX INFO: renamed from: app.control.launcher.DeepViewActivity$4, reason: invalid class name */
+    class AnonymousClass4 implements AdbStarter.ShellCallback {
+        AnonymousClass4() {
+        }
+
+        @Override // app.control.launcher.AdbStarter.ShellCallback
+        public void onStatus(String str) {
+        }
+
+        @Override // app.control.launcher.AdbStarter.ShellCallback
+        public void onDone(final boolean z, final String str, final String str2) {
+            DeepViewActivity.this.runOnUiThread(new Runnable() { // from class: app.control.launcher.DeepViewActivity$4$$ExternalSyntheticLambda0
+                @Override // java.lang.Runnable
+                public final void run() {
+                    AnonymousClass4.this.lambda$onDone$0(z, str, str2);
+                }
+            });
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onDone$0(boolean z, String str, String str2) {
+            StringBuilder sb = DeepViewActivity.this.termText;
+            if (!z) {
+                str = "✗ " + str2;
+            } else if (str == null || str.isEmpty()) {
+                str = "(no output)";
+            }
+            sb.append(str).append('\n');
+            if (DeepViewActivity.this.termText.length() > 12000) {
+                DeepViewActivity.this.termText.delete(0, DeepViewActivity.this.termText.length() - 12000);
+            }
+            DeepViewActivity.this.termOutput.setText(DeepViewActivity.this.termText.toString());
+        }
+    }
+
+    /* JADX INFO: renamed from: app.control.launcher.DeepViewActivity$5, reason: invalid class name */
+    class AnonymousClass5 implements AdbStarter.SessionCallback {
+        AnonymousClass5() {
+        }
+
+        @Override // app.control.launcher.AdbStarter.SessionCallback
+        public void onReady(final AdbStarter.ShellSession shellSession) {
+            DeepViewActivity.this.runOnUiThread(new Runnable() { // from class: app.control.launcher.DeepViewActivity$5$$ExternalSyntheticLambda0
+                @Override // java.lang.Runnable
+                public final void run() {
+                    AnonymousClass5.this.lambda$onReady$0(shellSession);
+                }
+            });
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onReady$0(AdbStarter.ShellSession shellSession) {
+            DeepViewActivity.this.termSession = shellSession;
+            DeepViewActivity.this.termOutput.setText("Connected — commands run in this session.");
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onFailed$1(String str) {
+            DeepViewActivity.this.termOutput.setText(str);
+        }
+
+        @Override // app.control.launcher.AdbStarter.SessionCallback
+        public void onFailed(final String str) {
+            DeepViewActivity.this.runOnUiThread(new Runnable() { // from class: app.control.launcher.DeepViewActivity$5$$ExternalSyntheticLambda1
+                @Override // java.lang.Runnable
+                public final void run() {
+                    AnonymousClass5.this.lambda$onFailed$1(str);
+                }
+            });
+        }
+    }
+
+    @Override // app.control.launcher.ThemedActivity, android.app.Activity
+    protected void onResume() {
+        HelperPanel.onDeepResume(this);
+        super.onResume();
+        refreshAdbStates();
+        BridgeWatchdogService.kick(this);
+        PrivilegedHelperClient.ensureAutoStarted(this, BridgeControl.ORIGIN_UI, true, null);
+        ping();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void refreshAdbStates() {
+        String str;
+        if (this.adbStatus == null) {
+            return;
+        }
+        boolean z = Prefs.get(this).getBoolean(Prefs.KEY_ADB_PAIRED, false);
+        TextView textView = this.adbStatus;
+        if (z) {
+            str = "ADB key: paired — the bridge reconnects by itself.";
+        } else {
+            str = "ADB key: not paired yet — pair once with the code.";
+        }
+        textView.setText(str);
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda11
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepViewActivity.this.lambda$refreshAdbStates$48();
+            }
         }, "adb-fingerprint").start();
     }
 
-    /** Append a line to the on-screen pairing/start log. The log
-     *  starts from its placeholder line; the first real append
-     *  replaces it. */
-    private void appendStartLog(String line) {
-        if (pairLog == null) return;
-        String cur = pairLog.getText().toString();
-        if (cur.startsWith("No pairing or start attempt")) {
-            pairLog.setText(line);
-        } else {
-            pairLog.setText(cur + "\n" + line);
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$refreshAdbStates$48() {
+        final String strOwnFingerprint = AdbKeyStore.ownFingerprint(this);
+        runOnUiThread(new Runnable() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda14
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepViewActivity.this.lambda$refreshAdbStates$47(strOwnFingerprint);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$refreshAdbStates$47(String str) {
+        if (this.adbStatus != null) {
+            this.adbStatus.setText(String.valueOf(this.adbStatus.getText()) + "\nControl's ADB key fingerprint: " + str);
         }
+    }
+
+    private void openDeveloperOptionsPopup() {
+        Bundle bundleDeveloperOptionsPopupOptions = InstalledApps.developerOptionsPopupOptions(this);
+        Intent intentWirelessDebuggingIntent = wirelessDebuggingIntent();
+        if (intentWirelessDebuggingIntent != null) {
+            try {
+                startActivity(intentWirelessDebuggingIntent, bundleDeveloperOptionsPopupOptions);
+                return;
+            } catch (Exception e) {
+            }
+        }
+        try {
+            Intent intent = new Intent("android.settings.APPLICATION_DEVELOPMENT_SETTINGS");
+            intent.addFlags(268435456);
+            startActivity(intent, bundleDeveloperOptionsPopupOptions);
+        } catch (Exception e2) {
+        }
+        Toast.makeText(this, "Enable Wireless debugging, then select Pair with code.", 1).show();
+    }
+
+    private Intent wirelessDebuggingIntent() {
+        PackageManager packageManager = getPackageManager();
+        Intent intent = new Intent("android.service.quicksettings.action.QS_TILE_PREFERENCES");
+        intent.setPackage("com.android.settings");
+        intent.putExtra("android.intent.extra.COMPONENT_NAME", new ComponentName("com.android.settings", "com.android.settings.development.qstile.DevelopmentTiles$WirelessDebugging"));
+        intent.addFlags(268435456);
+        ResolveInfo resolveInfoResolveActivity = packageManager.resolveActivity(intent, 0);
+        if (resolveInfoResolveActivity == null || resolveInfoResolveActivity.activityInfo == null || !"com.android.settings".equals(resolveInfoResolveActivity.activityInfo.packageName) || !resolveInfoResolveActivity.activityInfo.exported) {
+            try {
+                PackageInfo packageInfo = packageManager.getPackageInfo("com.android.settings", 1);
+                if (packageInfo.activities != null) {
+                    for (ActivityInfo activityInfo : packageInfo.activities) {
+                        if (activityInfo != null && activityInfo.exported && activityInfo.name != null) {
+                            CharSequence charSequenceLoadLabel = activityInfo.loadLabel(packageManager);
+                            String string = charSequenceLoadLabel == null ? "" : charSequenceLoadLabel.toString();
+                            if (activityInfo.name.contains("WirelessDebugging") || "Wireless debugging".equalsIgnoreCase(string)) {
+                                Intent intent2 = new Intent();
+                                intent2.setComponent(new ComponentName(activityInfo.packageName, activityInfo.name));
+                                intent2.addFlags(268435456);
+                                return intent2;
+                            }
+                        }
+                    }
+                    return null;
+                }
+                return null;
+            } catch (Exception e) {
+                return null;
+            }
+        }
+        return intent;
     }
 
     private void pairingDialog() {
-        EditText code = Ui.input(this, "6-digit pairing code");
-        code.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        new AlertDialog.Builder(this)
-                .setTitle("Pair with this phone")
-                .setMessage("Read the code from Developer options → Wireless "
-                        + "debugging → “Pair device with pairing code”, and type "
-                        + "it here. Keep that dialog open while Control looks "
-                        + "for the pairing service.")
-                .setView(code)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Pair", (d, w) -> {
-                    String v = code.getText().toString().trim();
-                    if (v.length() != 6) {
-                        Toast.makeText(this, "The pairing code is 6 digits.",
-                                Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    adbStatus.setText("Pairing attempt started…");
-                    pairLog.setText("Pairing attempt (the code is never logged):");
-                    AdbStarter.pair(this, v, new AdbStarter.Callback() {
-                        @Override public void onStatus(String line) {
-                            runOnUiThread(() -> {
-                                adbStatus.setText(line);
-                                pairLog.setText(pairLog.getText() + "\n" + line);
-                            });
-                        }
+        final EditText editTextInput = Ui.input(this, "6-digit pairing code");
+        editTextInput.setInputType(2);
+        Ui.dialogBuilder(this).setTitle("Pair with this phone").setMessage("Read the code from Developer options → Wireless debugging → “Pair device with pairing code”, and type it here. Keep that dialog open while Control looks for the pairing service.").setView(editTextInput).setNegativeButton("Cancel", (DialogInterface.OnClickListener) null).setPositiveButton("Pair", new DialogInterface.OnClickListener() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda18
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i) {
+                DeepViewActivity.this.lambda$pairingDialog$49(editTextInput, dialogInterface, i);
+            }
+        }).show();
+    }
 
-                        @Override public void onDone(boolean up, String summary) {
-                            runOnUiThread(() -> {
-                                adbStatus.setText(summary);
-                                pairLog.setText(pairLog.getText() + "\n"
-                                        + (up ? "✓ Done — bridge is up."
-                                              : "✗ Attempt ended — see the last line above."));
-                                refreshAdbStates();
-                                ping();
-                            });
-                        }
-                    });
-                })
-                .show();
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$pairingDialog$49(EditText editText, DialogInterface dialogInterface, int i) {
+        String strTrim = editText.getText().toString().trim();
+        if (strTrim.length() != 6) {
+            Toast.makeText(this, "The pairing code is 6 digits.", 1).show();
+        } else {
+            this.adbStatus.setText("Pairing attempt started…");
+            AdbStarter.pair(this, strTrim, new AnonymousClass6());
+        }
+    }
+
+    /* JADX INFO: renamed from: app.control.launcher.DeepViewActivity$6, reason: invalid class name */
+    class AnonymousClass6 implements AdbStarter.Callback {
+        AnonymousClass6() {
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onStatus$0(String str) {
+            DeepViewActivity.this.adbStatus.setText(str);
+        }
+
+        @Override // app.control.launcher.AdbStarter.Callback
+        public void onStatus(final String str) {
+            DeepViewActivity.this.runOnUiThread(new Runnable() { // from class: app.control.launcher.DeepViewActivity$6$$ExternalSyntheticLambda0
+                @Override // java.lang.Runnable
+                public final void run() {
+                    AnonymousClass6.this.lambda$onStatus$0(str);
+                }
+            });
+        }
+
+        @Override // app.control.launcher.AdbStarter.Callback
+        public void onDone(boolean z, final String str) {
+            DeepViewActivity.this.runOnUiThread(new Runnable() { // from class: app.control.launcher.DeepViewActivity$6$$ExternalSyntheticLambda1
+                @Override // java.lang.Runnable
+                public final void run() {
+                    AnonymousClass6.this.lambda$onDone$1(str);
+                }
+            });
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onDone$1(String str) {
+            DeepViewActivity.this.adbStatus.setText(str);
+            DeepViewActivity.this.refreshAdbStates();
+            DeepViewActivity.this.ping();
+        }
     }
 
     private void copyStarter() {
-        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-        cm.setPrimaryClip(ClipData.newPlainText("Control bridge starter",
-                ShellBridgeClient.starterCommand(this)));
-        Toast.makeText(this, "Starter command copied. Run it from a computer connected by adb.",
-                Toast.LENGTH_LONG).show();
+        ((ClipboardManager) getSystemService("clipboard")).setPrimaryClip(ClipData.newPlainText("Control bridge starter", ShellBridgeClient.starterCommand(this)));
+        Toast.makeText(this, "Starter command copied. Run it from a computer connected by adb.", 1).show();
     }
 
-    private void ping() {
-        status.setText("Checking the bridge…");
-        new Thread(() -> {
-            ShellBridgeClient.Response r = ShellBridgeClient.ping(this);
-            runOnUiThread(() -> {
-                if (r.ok) {
-                    // Deep view is on (v1.16): the bridge is up
-                    // — including via the computer starter, which
-                    // never passes through AdbStarter — so the
-                    // watchdog may keep it up from here.
-                    Prefs.get(this).edit()
-                            .putBoolean(Prefs.KEY_DEEP_VIEW_ON, true).apply();
-                    status.setText("Deep view is on — bridge "
-                            + BridgeGate.versionFragment(r.bridgeVersion)
-                            + "running as shell UID "
-                            + r.bridgeUid + " (PID " + r.bridgePid + ", via "
-                            + r.transport + ")."
-                            + (r.bridgeVersion < BridgeGate.HOLD_WATCH_VERSION
-                                    ? " This is an old bridge version — restart it "
-                                      + "for hold-anywhere (the Restart button "
-                                      + "below stops the old one first)."
-                                    : ""));
-                    OwnLog.log(this, "Deep view", "Bridge ping succeeded as UID " + r.bridgeUid
-                            + " (" + BridgeGate.versionName(r.bridgeVersion) + ")");
-                } else {
-                    status.setText("Deep view is off — tap to restart (needed after each reboot).");
-                }
-                if (watchdogLine != null) {
-                    watchdogLine.setText("Auto-restart: "
-                            + BridgeWatchdogService.stateLine(this));
-                }
-                // A bridge that just came up (or went away) changes
-                // the hold-anywhere menu's gates — re-enforce them.
-                OverlayRingService.reconcile(this);
-            });
+    /* JADX INFO: Access modifiers changed from: private */
+    public void ping() {
+        this.status.setText("Checking the bridge…");
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda25
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepViewActivity.this.lambda$ping$51();
+            }
         }, "bridge-ping").start();
     }
 
-    /** Start the live tail: the last 20 lines, then new
-     *  lines as Android writes them, filtered by the field.
-     *  Any running tail is stopped first. */
-    private void startLiveTail() {
-        stopLiveTail(null);
-        liveLines.setLength(0);
-        liveLineCount = 0;
-        output.setText("Live log — connecting…");
-        liveLogButton.setEnabled(false);
-        stopLiveButton.setEnabled(true);
-        String query = input.getText().toString();
-        liveTail = ShellBridgeClient.startLogcatTail(this, query, 200,
-                new ShellBridgeClient.LogcatTail.Listener() {
-                    @Override public void onAck() {
-                        runOnUiThread(() -> {
-                            if (liveLineCount == 0) {
-                                output.setText("Live log — connected. Lines appear "
-                                        + "as Android writes them.");
-                            }
-                        });
-                    }
-
-                    @Override public void onLine(String line) {
-                        runOnUiThread(() -> appendLiveLine(line));
-                    }
-
-                    @Override public void onDone(String reason) {
-                        runOnUiThread(() -> endLiveTail(reason));
-                    }
-
-                    @Override public void onError(String error) {
-                        runOnUiThread(() -> endLiveTail("Tail failed: " + error));
-                    }
-                });
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$ping$51() {
+        final ShellBridgeClient.Response responsePing = ShellBridgeClient.ping(this);
+        runOnUiThread(new Runnable() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda19
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepViewActivity.this.lambda$ping$50(responsePing);
+            }
+        });
     }
 
-    private void appendLiveLine(String line) {
-        liveLines.append(line).append('\n');
-        liveLineCount++;
-        if (liveLineCount > LIVE_MAX_LINES) {
-            // Drop the oldest 100 lines: find the 100th newline
-            // and cut everything before it.
-            int cut = -1;
-            int seen = 0;
-            for (int i = 0; i < liveLines.length(); i++) {
-                if (liveLines.charAt(i) == '\n' && ++seen == 100) {
-                    cut = i + 1;
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$ping$50(ShellBridgeClient.Response response) {
+        String str;
+        if (response.ok) {
+            Prefs.get(this).edit().putBoolean(Prefs.KEY_DEEP_VIEW_ON, true).apply();
+            TextView textView = this.status;
+            String strVersionFragment = BridgeGate.versionFragment(response.bridgeVersion);
+            int i = response.bridgeUid;
+            int i2 = response.bridgePid;
+            String str2 = response.transport;
+            if (response.bridgeVersion < 20) {
+                str = " This is an old bridge version — restart it for hold-anywhere (it restarts itself onto the new version).";
+            } else {
+                str = "";
+            }
+            textView.setText("Deep view is on — bridge " + strVersionFragment + "running as shell UID " + i + " (PID " + i2 + ", via " + str2 + ")." + str);
+            OwnLog.log(this, "Deep view", "Bridge ping succeeded as UID " + response.bridgeUid + " (" + BridgeGate.versionName(response.bridgeVersion) + ")");
+        } else {
+            this.status.setText("Deep view is off — it starts itself while wireless debugging is on.");
+        }
+        if (this.watchdogLine != null) {
+            this.watchdogLine.setText("Auto-restart: " + BridgeWatchdogService.stateLine(this));
+        }
+        OverlayRingService.reconcile(this);
+    }
+
+    private void startLiveTail() {
+        stopLiveTail(null);
+        this.liveLines.setLength(0);
+        this.liveLineCount = 0;
+        this.output.setText("Live log — connecting…");
+        this.liveLogButton.setEnabled(false);
+        this.stopLiveButton.setEnabled(true);
+        this.liveTail = ShellBridgeClient.startLogcatTail(this, this.input.getText().toString(), 200, new AnonymousClass7());
+    }
+
+    /* JADX INFO: renamed from: app.control.launcher.DeepViewActivity$7, reason: invalid class name */
+    class AnonymousClass7 implements ShellBridgeClient.LogcatTail.Listener {
+        AnonymousClass7() {
+        }
+
+        @Override // app.control.launcher.ShellBridgeClient.LogcatTail.Listener
+        public void onAck() {
+            DeepViewActivity.this.runOnUiThread(new Runnable() { // from class: app.control.launcher.DeepViewActivity$7$$ExternalSyntheticLambda0
+                @Override // java.lang.Runnable
+                public final void run() {
+                    AnonymousClass7.this.lambda$onAck$0();
+                }
+            });
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onAck$0() {
+            if (DeepViewActivity.this.liveLineCount == 0) {
+                DeepViewActivity.this.output.setText("Live log — connected. Lines appear as Android writes them.");
+            }
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onLine$1(String str) {
+            DeepViewActivity.this.appendLiveLine(str);
+        }
+
+        @Override // app.control.launcher.ShellBridgeClient.LogcatTail.Listener
+        public void onLine(final String str) {
+            DeepViewActivity.this.runOnUiThread(new Runnable() { // from class: app.control.launcher.DeepViewActivity$7$$ExternalSyntheticLambda1
+                @Override // java.lang.Runnable
+                public final void run() {
+                    AnonymousClass7.this.lambda$onLine$1(str);
+                }
+            });
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onDone$2(String str) {
+            DeepViewActivity.this.endLiveTail(str);
+        }
+
+        @Override // app.control.launcher.ShellBridgeClient.LogcatTail.Listener
+        public void onDone(final String str) {
+            DeepViewActivity.this.runOnUiThread(new Runnable() { // from class: app.control.launcher.DeepViewActivity$7$$ExternalSyntheticLambda3
+                @Override // java.lang.Runnable
+                public final void run() {
+                    AnonymousClass7.this.lambda$onDone$2(str);
+                }
+            });
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onError$3(String str) {
+            DeepViewActivity.this.endLiveTail("Tail failed: " + str);
+        }
+
+        @Override // app.control.launcher.ShellBridgeClient.LogcatTail.Listener
+        public void onError(final String str) {
+            DeepViewActivity.this.runOnUiThread(new Runnable() { // from class: app.control.launcher.DeepViewActivity$7$$ExternalSyntheticLambda2
+                @Override // java.lang.Runnable
+                public final void run() {
+                    AnonymousClass7.this.lambda$onError$3(str);
+                }
+            });
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void appendLiveLine(String str) {
+        int i;
+        this.liveLines.append(str).append('\n');
+        this.liveLineCount++;
+        if (this.liveLineCount > 400) {
+            int i2 = 0;
+            int i3 = 0;
+            while (true) {
+                if (i2 >= this.liveLines.length()) {
+                    i = -1;
+                    break;
+                } else if (this.liveLines.charAt(i2) != '\n' || (i3 = i3 + 1) != 100) {
+                    i2++;
+                } else {
+                    i = i2 + 1;
                     break;
                 }
             }
-            if (cut > 0) {
-                liveLines.delete(0, cut);
-                liveLineCount -= 100;
+            if (i > 0) {
+                this.liveLines.delete(0, i);
+                this.liveLineCount -= 100;
             }
         }
-        output.setText("Live log\n\n" + liveLines.toString());
+        this.output.setText("Live log\n\n" + this.liveLines.toString());
     }
 
-    /** The tail ended on its own (cap, disconnect, error):
-     *  name the reason and reset the buttons. */
-    private void endLiveTail(String reason) {
-        liveTail = null;
-        liveLogButton.setEnabled(true);
-        stopLiveButton.setEnabled(false);
-        output.setText("Live log\n\n" + liveLines.toString()
-                + "\n[" + reason + "]");
+    /* JADX INFO: Access modifiers changed from: private */
+    public void endLiveTail(String str) {
+        this.liveTail = null;
+        this.liveLogButton.setEnabled(true);
+        this.stopLiveButton.setEnabled(false);
+        this.output.setText("Live log\n\n" + this.liveLines.toString() + "\n[" + str + "]");
     }
 
-    /** Stop the tail from the UI. A null note means "stopping
-     *  silently" (a snapshot button or a fresh start takes
-     *  over the output block). */
-    private void stopLiveTail(String note) {
-        if (liveTail != null) {
-            liveTail.stop();
-            liveTail = null;
+    private void stopLiveTail(String str) {
+        if (this.liveTail != null) {
+            this.liveTail.stop();
+            this.liveTail = null;
         }
-        liveLogButton.setEnabled(true);
-        stopLiveButton.setEnabled(false);
-        if (note != null) {
-            output.setText("Live log\n\n" + liveLines.toString() + "\n[" + note + "]");
+        this.liveLogButton.setEnabled(true);
+        this.stopLiveButton.setEnabled(false);
+        if (str != null) {
+            this.output.setText("Live log\n\n" + this.liveLines.toString() + "\n[" + str + "]");
         }
     }
 
-    @Override
+    @Override // app.control.launcher.ThemedActivity, android.app.Activity
     protected void onPause() {
         stopLiveTail(null);
         super.onPause();
     }
 
-    @Override
+    @Override // android.app.Activity
     protected void onDestroy() {
         stopLiveTail(null);
+        if (this.servicesPanel != null) {
+            this.servicesPanel.destroy();
+        }
+        if (this.sensorsPanel != null) {
+            this.sensorsPanel.destroy();
+        }
+        if (this.termSession != null) {
+            this.termSession.close();
+        }
         super.onDestroy();
     }
 
-    private void runAsync(String title, Operation operation) {
+    private void runAsync(final String str, final Operation operation) {
         stopLiveTail(null);
-        output.setText("Working…");
-        new Thread(() -> {
-            ShellBridgeClient.Response r;
-            try {
-                r = operation.call();
-            } catch (Exception e) {
-                r = new ShellBridgeClient.Response(false, "", e.getMessage(), -1, -1, "none", 0);
+        this.output.setText("Working…");
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda13
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepViewActivity.this.lambda$runAsync$53(operation, str);
             }
-            final ShellBridgeClient.Response result = r;
-            runOnUiThread(() -> showResult(title, result));
         }, "bridge-operation").start();
     }
 
-    private interface Operation {
-        ShellBridgeClient.Response call();
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$runAsync$53(Operation operation, final String str) {
+        ShellBridgeClient.Response response; // M2: non-final; try/catch both assign, capture copy below
+        try {
+            response = operation.call();
+        } catch (Exception e) {
+            response = new ShellBridgeClient.Response(false, "", e.getMessage(), -1, -1, HardwarePower.PROFILE_NONE, 0);
+        }
+        final ShellBridgeClient.Response responseResult = response; // M2: capture copy
+        runOnUiThread(new Runnable() { // from class: app.control.launcher.DeepViewActivity$$ExternalSyntheticLambda16
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepViewActivity.this.lambda$runAsync$52(str, responseResult);
+            }
+        });
     }
 
-    private void showResult(String title, ShellBridgeClient.Response r) {
-        if (!r.ok) {
-            status.setText("Deep view is off — tap to restart (needed after each reboot).");
-            output.setText(title + " is unavailable.\n\n" + r.error
-                    + "\n\nStart the bridge with the command above, then tap Check again.");
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX INFO: renamed from: showResult, reason: merged with bridge method [inline-methods] */
+    public void lambda$runAsync$52(String str, ShellBridgeClient.Response response) {
+        if (!response.ok) {
+            this.status.setText("Deep view is off — it starts itself while wireless debugging is on.");
+            this.output.setText(str + " is unavailable.\n\n" + response.error + "\n\nStart the bridge with the command above, then tap Check again.");
             return;
         }
-        status.setText("Deep view is on — bridge "
-                + BridgeGate.versionFragment(r.bridgeVersion)
-                + "running as shell UID " + r.bridgeUid + ".");
-        String text = r.text;
-        if (text.length() > 60_000) {
-            text = text.substring(text.length() - 60_000)
-                    + "\n\n[Only the last 60,000 characters are shown in this screen.]";
+        this.status.setText("Deep view is on — bridge " + BridgeGate.versionFragment(response.bridgeVersion) + "running as shell UID " + response.bridgeUid + ".");
+        String str2 = response.text;
+        if (str2.length() > 60000) {
+            str2 = str2.substring(str2.length() - 60000) + "\n\n[Only the last 60,000 characters are shown in this screen.]";
         }
-        output.setText(title + "\n\n" + text);
+        this.output.setText(str + "\n\n" + str2);
     }
 }

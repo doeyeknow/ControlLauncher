@@ -1,203 +1,165 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import java.util.Locale;
+import org.apache.commons.io.FileUtils;
 
-/**
- * Device status meters for the Deep view hub (v1.39). Pure Java —
- * no Android classes — so the harness exercises the exact
- * shaping the hub renders: byte formatting, used/total
- * fractions, /proc/stat CPU math, battery wording, and traffic
- * totals. The platform reads live in {@link DeviceMeterReads};
- * this class only shapes numbers into honest display values.
- *
- * Honesty rules, pinned by the harness:
- *   - A meter whose inputs are missing or impossible (zero
- *     total, negative values, unparseable input) is
- *     UNAVAILABLE — the hub shows "Unavailable", never a fake
- *     number and never a zero presented as real.
- *   - A fraction the inputs cannot support is NaN (no bar
- *     fill), which is distinct from 0% (an empty-but-real
- *     reading, e.g. a battery at 0%).
- *   - CPU load is an approximation from two /proc/stat
- *     samples; the label says so.
- */
 public final class DeviceMeters {
-
-    /** The text a meter shows when it cannot be read. */
     public static final String UNAVAILABLE = "Unavailable";
 
-    /** One meter's display value: what the hub renders. */
     public static final class Reading {
-        /** False when the meter could not be read honestly. */
         public final boolean available;
-        /** Bar fill, 0..1; NaN when no fill is honest (the
-         *  bar draws its empty track and the numbers say why). */
         public final double fraction;
-        /** Short numbers text, e.g. "6.1 / 8.0 GB". */
         public final String numbers;
-        /** True when the fill should warn (low battery). */
         public final boolean warn;
 
-        public Reading(boolean available, double fraction, String numbers,
-                       boolean warn) {
-            this.available = available;
-            this.fraction = fraction;
-            this.numbers = numbers;
-            this.warn = warn;
+        public Reading(boolean z, double d, String str, boolean z2) {
+            this.available = z;
+            this.fraction = d;
+            this.numbers = str;
+            this.warn = z2;
         }
 
-        /** The unavailable reading: no fill, honest text. */
         public static Reading unavailable() {
-            return new Reading(false, Double.NaN, UNAVAILABLE, false);
+            return new Reading(false, Double.NaN, DeviceMeters.UNAVAILABLE, false);
         }
     }
 
-    private DeviceMeters() {}
+    private DeviceMeters() {
+    }
 
-    /** Human bytes, 1024-based: "512 B", "840 KB", "6.1 GB".
-     *  GB/MB carry one decimal; KB rounds; bytes are exact.
-     *  Negative input is impossible and reads as unavailable. */
-    public static String formatBytes(long bytes) {
-        if (bytes < 0) return UNAVAILABLE;
-        if (bytes < 1024) return bytes + " B";
-        if (bytes < 1024L * 1024L) return Math.round(bytes / 1024.0) + " KB";
-        if (bytes < 1024L * 1024L * 1024L) {
-            return String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0));
+    public static String formatBytes(long j) {
+        if (j < 0) {
+            return UNAVAILABLE;
         }
-        return String.format(Locale.US, "%.1f GB",
-                bytes / (1024.0 * 1024.0 * 1024.0));
-    }
-
-    /** "used / total" in one shared unit, chosen by the total:
-     *  "6.1 / 8.0 GB". Both sides share the unit so the pair
-     *  reads at a glance. Impossible inputs read unavailable. */
-    public static String formatUsedTotal(long used, long total) {
-        if (used < 0 || total <= 0 || used > total) return UNAVAILABLE;
-        if (total < 1024L * 1024L) {
-            return Math.round(used / 1024.0) + " / " + Math.round(total / 1024.0) + " KB";
+        if (j < FileUtils.ONE_KB) {
+            return j + " B";
         }
-        if (total < 1024L * 1024L * 1024L) {
-            return String.format(Locale.US, "%.1f / %.1f MB",
-                    used / (1024.0 * 1024.0), total / (1024.0 * 1024.0));
+        if (j < FileUtils.ONE_MB) {
+            return Math.round(j / 1024.0d) + " KB";
         }
-        return String.format(Locale.US, "%.1f / %.1f GB",
-                used / (1024.0 * 1024.0 * 1024.0),
-                total / (1024.0 * 1024.0 * 1024.0));
+        if (j < 1073741824) {
+            return String.format(Locale.US, "%.1f MB", Double.valueOf(j / 1048576.0d));
+        }
+        return String.format(Locale.US, "%.1f GB", Double.valueOf(j / 1.073741824E9d));
     }
 
-    /** Used fraction of a total, clamped to 0..1; NaN when the
-     *  inputs cannot support a fraction (zero/negative total,
-     *  negative used, used above total). */
-    public static double usedFraction(long used, long total) {
-        if (total <= 0 || used < 0 || used > total) return Double.NaN;
-        return (double) used / (double) total;
+    public static String formatUsedTotal(long j, long j2) {
+        if (j < 0 || j2 <= 0 || j > j2) {
+            return UNAVAILABLE;
+        }
+        if (j2 < FileUtils.ONE_MB) {
+            return Math.round(j / 1024.0d) + " / " + Math.round(j2 / 1024.0d) + " KB";
+        }
+        if (j2 < 1073741824) {
+            return String.format(Locale.US, "%.1f / %.1f MB", Double.valueOf(j / 1048576.0d), Double.valueOf(j2 / 1048576.0d));
+        }
+        return String.format(Locale.US, "%.1f / %.1f GB", Double.valueOf(j / 1.073741824E9d), Double.valueOf(j2 / 1.073741824E9d));
     }
 
-    /** Whole-percent label: "63%". NaN reads as unavailable. */
-    public static String formatPercent(double fraction) {
-        if (Double.isNaN(fraction)) return UNAVAILABLE;
-        return Math.round(Math.max(0.0, Math.min(1.0, fraction)) * 100) + "%";
+    public static double usedFraction(long j, long j2) {
+        if (j2 <= 0 || j < 0 || j > j2) {
+            return Double.NaN;
+        }
+        return j / j2;
     }
 
-    // ---- CPU: /proc/stat deltas ----
+    public static String formatPercent(double d) {
+        if (Double.isNaN(d)) {
+            return UNAVAILABLE;
+        }
+        return Math.round(Math.max(0.0d, Math.min(1.0d, d)) * 100.0d) + "%";
+    }
 
-    /** One "cpu ..." line from /proc/stat, reduced to the two
-     *  totals the usage math needs. */
     public static final class CpuSample {
-        public final long total;
         public final long idle;
+        public final long total;
 
-        public CpuSample(long total, long idle) {
-            this.total = total;
-            this.idle = idle;
+        public CpuSample(long j, long j2) {
+            this.total = j;
+            this.idle = j2;
         }
     }
 
-    /** Parse the aggregate "cpu" line of /proc/stat. The line
-     *  is "cpu user nice system idle iowait irq softirq steal
-     *  guest guest_nice" — every field counts toward the
-     *  total, and idle time is idle + iowait. Anything else
-     *  (per-cpu lines, short lines, non-numbers) returns null
-     *  rather than a guessed sample. */
-    public static CpuSample parseCpuLine(String line) {
-        if (line == null) return null;
-        String[] parts = line.trim().split("\\s+");
-        if (parts.length < 5 || !"cpu".equals(parts[0])) return null;
-        long total = 0;
-        long idle = 0;
-        try {
-            for (int i = 1; i < parts.length; i++) {
-                long v = Long.parseLong(parts[i]);
-                if (v < 0) return null;
-                total += v;
-                if (i == 4 || i == 5) idle += v;
-            }
-        } catch (NumberFormatException e) {
+    public static CpuSample parseCpuLine(String str) {
+        if (str == null) {
             return null;
         }
-        if (total <= 0 || idle < 0 || idle > total) return null;
-        return new CpuSample(total, idle);
+        String[] strArrSplit = str.trim().split("\\s+");
+        if (strArrSplit.length < 5 || !"cpu".equals(strArrSplit[0])) {
+            return null;
+        }
+        long j = 0;
+        long j2 = 0;
+        for (int i = 1; i < strArrSplit.length; i++) {
+            try {
+                long j3 = Long.parseLong(strArrSplit[i]);
+                if (j3 < 0) {
+                    return null;
+                }
+                j += j3;
+                if (i == 4 || i == 5) {
+                    j2 += j3;
+                }
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        if (j <= 0 || j2 < 0 || j2 > j) {
+            return null;
+        }
+        return new CpuSample(j, j2);
     }
 
-    /** CPU usage between two samples: 1 minus the idle share
-     *  of the elapsed time. NaN when the samples are null,
-     *  identical, or move backwards — no delta, no number. */
-    public static double cpuUsage(CpuSample before, CpuSample after) {
-        if (before == null || after == null) return Double.NaN;
-        long totalDelta = after.total - before.total;
-        long idleDelta = after.idle - before.idle;
-        if (totalDelta <= 0 || idleDelta < 0 || idleDelta > totalDelta) {
+    public static double cpuUsage(CpuSample cpuSample, CpuSample cpuSample2) {
+        if (cpuSample == null || cpuSample2 == null) {
             return Double.NaN;
         }
-        return 1.0 - ((double) idleDelta / (double) totalDelta);
-    }
-
-    /** CPU label: "63% · approx". The approximation is part
-     *  of the label, not a footnote. */
-    public static String cpuLabel(double usage) {
-        if (Double.isNaN(usage)) return UNAVAILABLE;
-        return formatPercent(usage) + " · approx";
-    }
-
-    // ---- Battery ----
-
-    /** Battery label: "82%", plus " · Charging" while plugged
-     *  in and " · Full" at 100% on the charger. A negative or
-     *  >100 capacity is impossible and reads unavailable. */
-    public static String batteryLabel(int percent, boolean charging) {
-        if (percent < 0 || percent > 100) return UNAVAILABLE;
-        if (charging && percent >= 100) return "100% · Full";
-        if (charging) return percent + "% · Charging";
-        return percent + "%";
-    }
-
-    /** Warn fill: low and not charging. */
-    public static boolean batteryWarn(int percent, boolean charging) {
-        return percent >= 0 && percent < 20 && !charging;
-    }
-
-    // ---- Data: TrafficStats totals ----
-
-    /** Traffic totals label: "RX 1.2 GB · TX 340 MB". Either
-     *  side unknown (TrafficStats.UNSUPPORTED) reads
-     *  unavailable — a half-total would mislead. */
-    public static String trafficLabel(long rxBytes, long txBytes) {
-        if (rxBytes < 0 || txBytes < 0) return UNAVAILABLE;
-        return "RX " + formatBytes(rxBytes) + " · TX " + formatBytes(txBytes);
-    }
-
-    /** Mobile share of all device traffic, for the data bar:
-     *  NaN when mobile totals are unknown or the device total
-     *  is zero — the bar draws empty and the numbers carry the
-     *  totals, so nothing is faked. */
-    public static double mobileShare(long mobileRx, long mobileTx,
-                                     long totalRx, long totalTx) {
-        if (mobileRx < 0 || mobileTx < 0 || totalRx < 0 || totalTx < 0) {
+        long j = cpuSample2.total - cpuSample.total;
+        long j2 = cpuSample2.idle - cpuSample.idle;
+        if (j <= 0 || j2 < 0 || j2 > j) {
             return Double.NaN;
         }
-        long mobile = mobileRx + mobileTx;
-        long total = totalRx + totalTx;
-        if (total <= 0 || mobile > total) return Double.NaN;
-        return (double) mobile / (double) total;
+        return 1.0d - (j2 / j);
+    }
+
+    public static String cpuLabel(double d) {
+        if (Double.isNaN(d)) {
+            return UNAVAILABLE;
+        }
+        return formatPercent(d) + " · approx";
+    }
+
+    public static String batteryLabel(int i, boolean z) {
+        if (i < 0 || i > 100) {
+            return UNAVAILABLE;
+        }
+        if (!z || i < 100) {
+            return z ? i + "% · Charging" : i + "%";
+        }
+        return "100% · Full";
+    }
+
+    public static boolean batteryWarn(int i, boolean z) {
+        return i >= 0 && i < 20 && !z;
+    }
+
+    public static String trafficLabel(long j, long j2) {
+        if (j < 0 || j2 < 0) {
+            return UNAVAILABLE;
+        }
+        return "RX " + formatBytes(j) + " · TX " + formatBytes(j2);
+    }
+
+    public static double mobileShare(long j, long j2, long j3, long j4) {
+        if (j < 0 || j2 < 0 || j3 < 0 || j4 < 0) {
+            return Double.NaN;
+        }
+        long j5 = j + j2;
+        long j6 = j3 + j4;
+        if (j6 <= 0 || j5 > j6) {
+            return Double.NaN;
+        }
+        return j5 / j6;
     }
 }

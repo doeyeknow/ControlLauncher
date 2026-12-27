@@ -1,200 +1,183 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
-import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.List;
 
-/**
- * The on-device dictionary file format (v1.29): the packed,
- * self-contained build of a dictionary.txt download. The app
- * fetches dictionary.txt from the ControlDictionary repo,
- * verifies its SHA-256 against version.json, and builds this
- * blob — deterministically, so the same download always builds
- * the same bytes on every phone, and atomically, so a
- * half-written file is never used.
- *
- * <p>FORMAT: magic "CDIC" (4 bytes), format int (1), count int,
- * (count+1) big-endian int offsets, then the concatenated UTF-8
- * word bytes. Offsets[i] is the start of word i in the blob
- * section; offsets[count] is the blob length. The order of the
- * words is the code table, exactly as in dictionary.txt.
- *
- * <p>BUILD RULES: lines split on '\n' with a trailing '\r'
- * stripped; blank lines skipped; a word must be 1..64 chars of
- * letters plus the ASCII apostrophe (the only shapes the codec
- * can ever match — anything else could never encode, so it is
- * refused rather than stored dead). At most MAX_WORDS entries.
- *
- * <p>PARSE RULES: every structural claim is re-checked — magic,
- * format, count, offset monotonicity and bounds, exact blob
- * length, strict UTF-8 round-trip per word, and the same word
- * shape rule. Anything off returns null (corrupt): the caller
- * keeps the old file and rebuilds in the background. Parse
- * never throws.
- *
- * <p>Pure Java, no Android types: the harness proves the build
- * determinism and the corruption rules with the exact shipping
- * code.
- */
 public final class DictFile {
-    private DictFile() {}
-
-    static final byte[] MAGIC = {'C', 'D', 'I', 'C'};
     static final int FORMAT = 1;
-    static final int MAX_WORDS = 2_000_000;
+    static final byte[] MAGIC = {67, 68, 73, 67};
+    static final int MAX_BLOB_BYTES = 33554432;
+    static final int MAX_WORDS = 2000000;
     static final int MAX_WORD_CHARS = 64;
-    static final int MAX_BLOB_BYTES = 32 * 1024 * 1024;
 
-    /** A parsed blob: the raw bytes plus the offset table.
-     *  Words stay in the blob until wordAt() decodes one, so
-     *  a 370,000-word dictionary costs ~7 MB, not ~40 MB of
-     *  String objects. */
+    private DictFile() {
+    }
+
     public static final class Parsed {
         final byte[] blob;
-        final int[] offsets;
         final int blobStart;
         final int count;
+        final int[] offsets;
 
-        Parsed(byte[] blob, int[] offsets, int blobStart) {
-            this.blob = blob;
-            this.offsets = offsets;
-            this.blobStart = blobStart;
-            this.count = offsets.length - 1;
+        Parsed(byte[] bArr, int[] iArr, int i) {
+            this.blob = bArr;
+            this.offsets = iArr;
+            this.blobStart = i;
+            this.count = iArr.length - 1;
         }
 
         public int count() {
-            return count;
+            return this.count;
         }
 
-        /** The stored form of one entry, or null out of range.
-         *  Decodes only that word's slice. */
-        public String wordAt(int index) {
-            if (index < 0 || index >= count) return null;
-            int s = blobStart + offsets[index];
-            int e = blobStart + offsets[index + 1];
-            return new String(blob, s, e - s, StandardCharsets.UTF_8);
+        public String wordAt(int i) {
+            if (i < 0 || i >= this.count) {
+                return null;
+            }
+            int i2 = this.blobStart + this.offsets[i];
+            return new String(this.blob, i2, (this.blobStart + this.offsets[i + 1]) - i2, StandardCharsets.UTF_8);
         }
     }
 
-    /** Builds the blob from dictionary.txt bytes, or null when
-     *  the input breaks the build rules (empty, too many
-     *  words, an unshaped word). Deterministic: the same input
-     *  always yields the same bytes. */
-    public static byte[] build(byte[] dictionaryTxt) {
-        if (dictionaryTxt == null || dictionaryTxt.length == 0) return null;
-        List<byte[]> words = new ArrayList<>();
-        int totalBytes = 0;
-        int i = 0;
-        int n = dictionaryTxt.length;
-        while (i < n) {
-            int j = i;
-            while (j < n && dictionaryTxt[j] != '\n') j++;
-            int end = j;
-            if (end > i && dictionaryTxt[end - 1] == '\r') end--;
-            if (end > i) {
-                byte[] raw = new byte[end - i];
-                System.arraycopy(dictionaryTxt, i, raw, 0, raw.length);
-                String word = decodeStrict(raw);
-                if (word == null || !validWord(word)) return null;
-                if (words.size() >= MAX_WORDS) return null;
-                words.add(raw);
-                totalBytes += raw.length;
-                if (totalBytes > MAX_BLOB_BYTES) return null;
-            }
-            i = j + 1;
-        }
-        if (words.isEmpty()) return null;
-        int count = words.size();
-        int headerLen = 4 + 4 + 4 + 4 * (count + 1);
-        byte[] out = new byte[headerLen + totalBytes];
-        System.arraycopy(MAGIC, 0, out, 0, 4);
-        putInt(out, 4, FORMAT);
-        putInt(out, 8, count);
-        int off = 0;
-        for (int k = 0; k < count; k++) {
-            putInt(out, 12 + 4 * k, off);
-            byte[] w = words.get(k);
-            System.arraycopy(w, 0, out, headerLen + off, w.length);
-            off += w.length;
-        }
-        putInt(out, 12 + 4 * count, off);
-        return out;
-    }
-
-    /** Parses a blob, or null when anything fails validation.
-     *  Never throws. */
-    public static Parsed parse(byte[] blob) {
-        try {
-            if (blob == null || blob.length < 12) return null;
-            if (blob[0] != MAGIC[0] || blob[1] != MAGIC[1]
-                    || blob[2] != MAGIC[2] || blob[3] != MAGIC[3]) return null;
-            if (getInt(blob, 4) != FORMAT) return null;
-            int count = getInt(blob, 8);
-            if (count < 1 || count > MAX_WORDS) return null;
-            int headerLen = 12 + 4 * (count + 1);
-            if (blob.length < headerLen || blob.length > headerLen + MAX_BLOB_BYTES) return null;
-            int[] offsets = new int[count + 1];
-            int prev = 0;
-            for (int k = 0; k <= count; k++) {
-                int o = getInt(blob, 12 + 4 * k);
-                if (o < prev) return null;
-                offsets[k] = o;
-                prev = o;
-            }
-            if (offsets[0] != 0) return null;
-            if (headerLen + offsets[count] != blob.length) return null;
-            Parsed p = new Parsed(blob, offsets, headerLen);
-            for (int k = 0; k < count; k++) {
-                int s = headerLen + offsets[k];
-                int e = headerLen + offsets[k + 1];
-                if (e <= s) return null;
-                byte[] raw = new byte[e - s];
-                System.arraycopy(blob, s, raw, 0, raw.length);
-                String word = decodeStrict(raw);
-                if (word == null || !validWord(word)) return null;
-            }
-            return p;
-        } catch (Exception e) {
+    public static byte[] build(byte[] bArr) {
+        if (bArr == null || bArr.length == 0) {
             return null;
         }
-    }
-
-    /** Strict UTF-8 decode: malformed sequences are rejected
-     *  (a lossy decode would not re-encode to the same bytes). */
-    static String decodeStrict(byte[] raw) {
-        String s = new String(raw, StandardCharsets.UTF_8);
-        byte[] back = s.getBytes(StandardCharsets.UTF_8);
-        if (back.length != raw.length) return null;
-        for (int i = 0; i < raw.length; i++) {
-            if (back[i] != raw[i]) return null;
+        ArrayList arrayList = new ArrayList();
+        int length = bArr.length;
+        int i = 0;
+        int i2 = 0;
+        while (i < length) {
+            int i3 = i;
+            while (i3 < length && bArr[i3] != 10) {
+                i3++;
+            }
+            int i4 = (i3 <= i || bArr[i3 + (-1)] != 13) ? i3 : i3 - 1;
+            if (i4 > i) {
+                int i5 = i4 - i;
+                byte[] bArr2 = new byte[i5];
+                System.arraycopy(bArr, i, bArr2, 0, i5);
+                String strDecodeStrict = decodeStrict(bArr2);
+                if (strDecodeStrict == null || !validWord(strDecodeStrict) || arrayList.size() >= MAX_WORDS) {
+                    return null;
+                }
+                arrayList.add(bArr2);
+                i2 += i5;
+                if (i2 > MAX_BLOB_BYTES) {
+                    return null;
+                }
+            }
+            i = i3 + 1;
         }
-        return s;
+        if (arrayList.isEmpty()) {
+            return null;
+        }
+        int size = arrayList.size();
+        int i6 = ((size + 1) * 4) + 12;
+        byte[] bArr3 = new byte[i2 + i6];
+        System.arraycopy(MAGIC, 0, bArr3, 0, 4);
+        putInt(bArr3, 4, 1);
+        putInt(bArr3, 8, size);
+        int length2 = 0;
+        for (int i7 = 0; i7 < size; i7++) {
+            putInt(bArr3, (i7 * 4) + 12, length2);
+            byte[] bArr4 = (byte[]) arrayList.get(i7);
+            System.arraycopy(bArr4, 0, bArr3, i6 + length2, bArr4.length);
+            length2 += bArr4.length;
+        }
+        putInt(bArr3, (size * 4) + 12, length2);
+        return bArr3;
     }
 
-    /** The codec's word shape: 1..64 chars, letters plus the
-     *  ASCII apostrophe. Anything else could never match an
-     *  encoded word, so it is refused at build/parse time. */
-    public static boolean validWord(String word) {
-        if (word == null) return false;
-        int len = word.length();
-        if (len < 1 || len > MAX_WORD_CHARS) return false;
-        for (int i = 0; i < len; i++) {
-            char c = word.charAt(i);
-            if (c != '\'' && !Character.isLetter(c)) return false;
+    public static Parsed parse(byte[] bArr) {
+        int i;
+        if (bArr != null) {
+            try {
+                if (bArr.length >= 12 && bArr[0] == MAGIC[0] && bArr[1] == MAGIC[1] && bArr[2] == MAGIC[2] && bArr[3] == MAGIC[3] && getInt(bArr, 4) == 1 && (i = getInt(bArr, 8)) >= 1 && i <= MAX_WORDS) {
+                    int i2 = i + 1;
+                    int i3 = (i2 * 4) + 12;
+                    if (bArr.length >= i3 && bArr.length <= MAX_BLOB_BYTES + i3) {
+                        int[] iArr = new int[i2];
+                        int i4 = 0;
+                        int i5 = 0;
+                        while (i4 <= i) {
+                            int i6 = getInt(bArr, (i4 * 4) + 12);
+                            if (i6 < i5) {
+                                return null;
+                            }
+                            iArr[i4] = i6;
+                            i4++;
+                            i5 = i6;
+                        }
+                        if (iArr[0] != 0 || iArr[i] + i3 != bArr.length) {
+                            return null;
+                        }
+                        Parsed parsed = new Parsed(bArr, iArr, i3);
+                        int i7 = 0;
+                        while (i7 < i) {
+                            int i8 = iArr[i7] + i3;
+                            i7++;
+                            int i9 = iArr[i7] + i3;
+                            if (i9 <= i8) {
+                                return null;
+                            }
+                            int i10 = i9 - i8;
+                            byte[] bArr2 = new byte[i10];
+                            System.arraycopy(bArr, i8, bArr2, 0, i10);
+                            String strDecodeStrict = decodeStrict(bArr2);
+                            if (strDecodeStrict == null || !validWord(strDecodeStrict)) {
+                                return null;
+                            }
+                        }
+                        return parsed;
+                    }
+                    return null;
+                }
+                return null;
+            } catch (Exception e) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    static String decodeStrict(byte[] bArr) {
+        String str = new String(bArr, StandardCharsets.UTF_8);
+        byte[] bytes = str.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length != bArr.length) {
+            return null;
+        }
+        for (int i = 0; i < bArr.length; i++) {
+            if (bytes[i] != bArr[i]) {
+                return null;
+            }
+        }
+        return str;
+    }
+
+    public static boolean validWord(String str) {
+        int length;
+        if (str == null || (length = str.length()) < 1 || length > 64) {
+            return false;
+        }
+        for (int i = 0; i < length; i++) {
+            char cCharAt = str.charAt(i);
+            if (cCharAt != '\'' && !Character.isLetter(cCharAt)) {
+                return false;
+            }
         }
         return true;
     }
 
-    static void putInt(byte[] out, int at, int v) {
-        out[at] = (byte) (v >>> 24);
-        out[at + 1] = (byte) (v >>> 16);
-        out[at + 2] = (byte) (v >>> 8);
-        out[at + 3] = (byte) v;
+    static void putInt(byte[] bArr, int i, int i2) {
+        bArr[i] = (byte) (i2 >>> 24);
+        bArr[i + 1] = (byte) (i2 >>> 16);
+        bArr[i + 2] = (byte) (i2 >>> 8);
+        bArr[i + 3] = (byte) i2;
     }
 
-    static int getInt(byte[] in, int at) {
-        return ((in[at] & 0xFF) << 24) | ((in[at + 1] & 0xFF) << 16)
-                | ((in[at + 2] & 0xFF) << 8) | (in[at + 3] & 0xFF);
+    static int getInt(byte[] bArr, int i) {
+        return (bArr[i + 3] & 255) | ((bArr[i] & 255) << 24) | ((bArr[i + 1] & 255) << 16) | ((bArr[i + 2] & 255) << 8);
     }
 }

@@ -1,3 +1,4 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import android.app.ActivityManager;
@@ -8,171 +9,156 @@ import android.net.TrafficStats;
 import android.os.BatteryManager;
 import android.os.Environment;
 import android.os.StatFs;
-
 import java.io.BufferedReader;
 import java.io.FileReader;
 
-/**
- * The platform reads behind the Deep view hub meters (v1.39).
- * Every read is app-side — no bridge calls — so the meters work
- * even when the bridge is off. Each read returns a
- * {@link DeviceMeters.Reading} that is either a real value or
- * honestly unavailable; nothing here invents a number.
- *
- * Callers run these on a background thread: the CPU read sleeps
- * between its two /proc/stat samples.
- */
 public final class DeviceMeterReads {
-
-    /** Delay between the two /proc/stat samples for CPU load. */
     public static final int CPU_SAMPLE_DELAY_MS = 300;
 
-    private DeviceMeterReads() {}
+    private DeviceMeterReads() {
+    }
 
-    /** Memory: used = total − available, from
-     *  ActivityManager.MemoryInfo. */
     public static DeviceMeters.Reading readMemory(Context context) {
         try {
-            ActivityManager am = (ActivityManager)
-                    context.getSystemService(Context.ACTIVITY_SERVICE);
-            if (am == null) return DeviceMeters.Reading.unavailable();
-            ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
-            am.getMemoryInfo(info);
-            long total = info.totalMem;
-            long avail = info.availMem;
-            if (total <= 0 || avail < 0 || avail > total) {
+            ActivityManager activityManager = (ActivityManager) context.getSystemService("activity");
+            if (activityManager == null) {
                 return DeviceMeters.Reading.unavailable();
             }
-            long used = total - avail;
-            return new DeviceMeters.Reading(true,
-                    DeviceMeters.usedFraction(used, total),
-                    DeviceMeters.formatUsedTotal(used, total), false);
+            ActivityManager.MemoryInfo memoryInfo = new ActivityManager.MemoryInfo();
+            activityManager.getMemoryInfo(memoryInfo);
+            long j = memoryInfo.totalMem;
+            long j2 = memoryInfo.availMem;
+            if (j > 0 && j2 >= 0 && j2 <= j) {
+                long j3 = j - j2;
+                return new DeviceMeters.Reading(true, DeviceMeters.usedFraction(j3, j), DeviceMeters.formatUsedTotal(j3, j), false);
+            }
+            return DeviceMeters.Reading.unavailable();
         } catch (Exception e) {
             return DeviceMeters.Reading.unavailable();
         }
     }
 
-    /** Battery: capacity from BatteryManager, with the sticky
-     *  battery-changed intent as the fallback and the source of
-     *  the charging state. No permission is needed for either. */
     public static DeviceMeters.Reading readBattery(Context context) {
+        int iRound;
         try {
-            int percent = -1;
-            try {
-                BatteryManager bm = (BatteryManager)
-                        context.getSystemService(Context.BATTERY_SERVICE);
-                if (bm != null) {
-                    percent = bm.getIntProperty(
-                            BatteryManager.BATTERY_PROPERTY_CAPACITY);
-                }
-            } catch (Exception ignored) {
+            BatteryManager batteryManager = (BatteryManager) context.getSystemService("batterymanager");
+            if (batteryManager == null) {
+                iRound = -1;
+            } else {
+                iRound = batteryManager.getIntProperty(4);
             }
-            Intent intent = null;
+        } catch (Exception e) {
+            iRound = -1;
+        }
+        Intent intentRegisterReceiver = null;
+        try {
+            intentRegisterReceiver = context.registerReceiver(null, new IntentFilter("android.intent.action.BATTERY_CHANGED"));
+        } catch (Exception e2) {
+        }
+        boolean z = false;
+        if (intentRegisterReceiver != null) {
             try {
-                intent = context.registerReceiver(null,
-                        new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-            } catch (Exception ignored) {
-            }
-            boolean charging = false;
-            if (intent != null) {
-                int status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
-                charging = status == BatteryManager.BATTERY_STATUS_CHARGING
-                        || status == BatteryManager.BATTERY_STATUS_FULL;
-                if (percent < 0 || percent > 100) {
-                    int level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
-                    int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
-                    if (level >= 0 && scale > 0) {
-                        percent = Math.round(level * 100f / scale);
+                int intExtra = intentRegisterReceiver.getIntExtra("status", -1);
+                z = intExtra == 2 || intExtra == 5;
+                if (iRound < 0 || iRound > 100) {
+                    int intExtra2 = intentRegisterReceiver.getIntExtra("level", -1);
+                    int intExtra3 = intentRegisterReceiver.getIntExtra("scale", -1);
+                    if (intExtra2 >= 0 && intExtra3 > 0) {
+                        iRound = Math.round((intExtra2 * 100.0f) / intExtra3);
                     }
                 }
-            }
-            if (percent < 0 || percent > 100) {
+            } catch (Exception e3) {
                 return DeviceMeters.Reading.unavailable();
             }
-            return new DeviceMeters.Reading(true, percent / 100.0,
-                    DeviceMeters.batteryLabel(percent, charging),
-                    DeviceMeters.batteryWarn(percent, charging));
-        } catch (Exception e) {
-            return DeviceMeters.Reading.unavailable();
         }
+        if (iRound >= 0 && iRound <= 100) {
+            return new DeviceMeters.Reading(true, ((double) iRound) / 100.0d, DeviceMeters.batteryLabel(iRound, z), DeviceMeters.batteryWarn(iRound, z));
+        }
+        return DeviceMeters.Reading.unavailable();
     }
 
-    /** Storage: the data partition via StatFs — used = total −
-     *  available. */
     public static DeviceMeters.Reading readStorage() {
         try {
-            StatFs stat = new StatFs(Environment.getDataDirectory().getPath());
-            long blockSize = stat.getBlockSizeLong();
-            long total = stat.getBlockCountLong() * blockSize;
-            long avail = stat.getAvailableBlocksLong() * blockSize;
-            if (total <= 0 || avail < 0 || avail > total) {
-                return DeviceMeters.Reading.unavailable();
+            StatFs statFs = new StatFs(Environment.getDataDirectory().getPath());
+            long blockSizeLong = statFs.getBlockSizeLong();
+            long blockCountLong = statFs.getBlockCountLong() * blockSizeLong;
+            long availableBlocksLong = statFs.getAvailableBlocksLong() * blockSizeLong;
+            if (blockCountLong > 0 && availableBlocksLong >= 0 && availableBlocksLong <= blockCountLong) {
+                long j = blockCountLong - availableBlocksLong;
+                return new DeviceMeters.Reading(true, DeviceMeters.usedFraction(j, blockCountLong), DeviceMeters.formatUsedTotal(j, blockCountLong), false);
             }
-            long used = total - avail;
-            return new DeviceMeters.Reading(true,
-                    DeviceMeters.usedFraction(used, total),
-                    DeviceMeters.formatUsedTotal(used, total), false);
+            return DeviceMeters.Reading.unavailable();
         } catch (Exception e) {
             return DeviceMeters.Reading.unavailable();
         }
     }
 
-    /** Data: TrafficStats device totals since boot. The bar is
-     *  the mobile share of all traffic when the mobile
-     *  counters are available; when they are not, the bar
-     *  stays empty and the numbers still carry the totals. */
     public static DeviceMeters.Reading readData() {
+        String str;
         try {
-            long rx = TrafficStats.getTotalRxBytes();
-            long tx = TrafficStats.getTotalTxBytes();
-            if (rx < 0 || tx < 0) return DeviceMeters.Reading.unavailable();
-            long mobileRx = TrafficStats.getMobileRxBytes();
-            long mobileTx = TrafficStats.getMobileTxBytes();
-            double share = DeviceMeters.mobileShare(mobileRx, mobileTx, rx, tx);
-            String numbers = DeviceMeters.trafficLabel(rx, tx) + " · since boot";
-            if (Double.isNaN(share)) {
-                numbers += " · mobile share unknown";
+            long totalRxBytes = TrafficStats.getTotalRxBytes();
+            long totalTxBytes = TrafficStats.getTotalTxBytes();
+            if (totalRxBytes >= 0 && totalTxBytes >= 0) {
+                double dMobileShare = DeviceMeters.mobileShare(TrafficStats.getMobileRxBytes(), TrafficStats.getMobileTxBytes(), totalRxBytes, totalTxBytes);
+                String str2 = DeviceMeters.trafficLabel(totalRxBytes, totalTxBytes) + " · since boot";
+                if (!Double.isNaN(dMobileShare)) {
+                    str = str2;
+                } else {
+                    str = str2 + " · mobile share unknown";
+                }
+                return new DeviceMeters.Reading(true, dMobileShare, str, false);
             }
-            return new DeviceMeters.Reading(true, share, numbers, false);
+            return DeviceMeters.Reading.unavailable();
         } catch (Exception e) {
             return DeviceMeters.Reading.unavailable();
         }
     }
 
-    /** Processing: overall CPU load from two /proc/stat
-     *  samples {@link #CPU_SAMPLE_DELAY_MS} apart. Sleeps on
-     *  the calling thread — background only. */
     public static DeviceMeters.Reading readCpu() {
         try {
-            DeviceMeters.CpuSample before = readCpuSample();
-            if (before == null) return DeviceMeters.Reading.unavailable();
+            DeviceMeters.CpuSample cpuSample = readCpuSample();
+            if (cpuSample == null) {
+                return DeviceMeters.Reading.unavailable();
+            }
             try {
-                Thread.sleep(CPU_SAMPLE_DELAY_MS);
+                Thread.sleep(300L);
+                double dCpuUsage = DeviceMeters.cpuUsage(cpuSample, readCpuSample());
+                return Double.isNaN(dCpuUsage) ? DeviceMeters.Reading.unavailable() : new DeviceMeters.Reading(true, dCpuUsage, DeviceMeters.cpuLabel(dCpuUsage), false);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return DeviceMeters.Reading.unavailable();
             }
-            DeviceMeters.CpuSample after = readCpuSample();
-            double usage = DeviceMeters.cpuUsage(before, after);
-            if (Double.isNaN(usage)) return DeviceMeters.Reading.unavailable();
-            return new DeviceMeters.Reading(true, usage,
-                    DeviceMeters.cpuLabel(usage), false);
-        } catch (Exception e) {
+        } catch (Exception e2) {
             return DeviceMeters.Reading.unavailable();
         }
     }
 
     private static DeviceMeters.CpuSample readCpuSample() {
-        try (BufferedReader reader = new BufferedReader(
-                new FileReader("/proc/stat"))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                if (line.startsWith("cpu ")) {
-                    return DeviceMeters.parseCpuLine(line);
+        String line;
+        try {
+            BufferedReader bufferedReader = new BufferedReader(new FileReader("/proc/stat"));
+            do {
+                try {
+                    line = bufferedReader.readLine();
+                    if (line == null) {
+                        bufferedReader.close();
+                        return null;
+                    }
+                } catch (Throwable th) {
+                    try {
+                        bufferedReader.close();
+                    } catch (Throwable th2) {
+                        th.addSuppressed(th2);
+                    }
+                    throw th;
                 }
-            }
-        } catch (Exception ignored) {
+                // M2: jadx stray 'return null' removed; loop reads until the aggregate cpu line
+            } while (!line.startsWith("cpu "));
+            DeviceMeters.CpuSample cpuLine = DeviceMeters.parseCpuLine(line);
+            bufferedReader.close();
+            return cpuLine;
+        } catch (Exception e) {
+            return null;
         }
-        return null;
     }
 }
