@@ -284,7 +284,7 @@ public final class BridgeControl {
     /* JADX WARN: Code duplicated, block: B:215:0x05d2  */
     /* JADX WARN: Code duplicated, block: B:216:0x05d8  */
     public static ShellBridgeClient.Response launchActivity(Context context, String str, String str2, String str3) {
-        Exception e = null; // M1: jadx dropped catch-variable declaration
+        Throwable e = null; // 3.340 widened: VerifyError audit
         ActivityInfo activityInfo;
         String str4;
         ActivityInfo activityInfo2 = null; // M2 outer-catch road

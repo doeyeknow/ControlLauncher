@@ -203,6 +203,7 @@ public class RecentsKeyService extends AccessibilityService {
     }
 
     public static final String MARKER338 = "recents-open-apps-3.338";
+    public static final String MARKER340 = "recents-not-home-3.340";
 
     /** 3.338 pure: tap decision for nav /
      *  accessibility / floating recents.
@@ -801,6 +802,7 @@ public class RecentsKeyService extends AccessibilityService {
     public void onAccessibilityEvent(AccessibilityEvent accessibilityEvent) {
         CharSequence packageName;
         AppMask.noteA11yEvent284(accessibilityEvent);
+        MonitorLog341.noteEvent(this, accessibilityEvent);
         int eventType = accessibilityEvent.getEventType();
         if (eventType == 8) {
             AccessibilityNodeInfo source = null;
@@ -839,13 +841,29 @@ public class RecentsKeyService extends AccessibilityService {
                         return;
                     }
                     recordPress("Recents window detected → " + actionLabel(recentsAction(this)));
-                    performGlobalAction(2);
-                    this.main.postDelayed(new Runnable() { // from class: app.control.launcher.RecentsKeyService$$ExternalSyntheticLambda9
+                    // 3.340 (Tim: "Recents button
+                    // is going home not opening
+                    // the recents app ring"): the
+                    // old road fired HOME first
+                    // and opened the ring 150ms
+                    // later, so the user landed
+                    // home. Open the Open apps
+                    // ring overlay FIRST, then
+                    // dismiss the system recents
+                    // window behind it with HOME
+                    // -- the ring stays on top,
+                    // tap again closes it.
+                    // Marker:
+                    // recents-not-home-3.340
+                    performRecentsAction("Recents button");
+                    this.main.postDelayed(new Runnable() {
                         @Override // java.lang.Runnable
                         public final void run() {
-                            RecentsKeyService.this.lambda$onAccessibilityEvent$7();
+                            if (RecentsKeyService.ringShowing) {
+                                RecentsKeyService.this.performGlobalAction(2);
+                            }
                         }
-                    }, 150L);
+                    }, 250L);
                     return;
                 }
                 return;

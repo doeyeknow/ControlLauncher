@@ -446,7 +446,12 @@ public final class SettingsRing {
             case "Radio":
                 return new String[][]{
                     nav("Radio survey", 7,
-                        "RadioSurveyActivity")};
+                        "RadioSurveyActivity"),
+                    bool("FM radio tuner", 7,
+                        "module_fm_radio", true),
+                    nav("FM tuner & frequency "
+                        + "table", 7,
+                        "FmRadio340$Activity340")};
             case "Default home app":
                 return new String[][]{
                     call("Make Control your home "
@@ -527,6 +532,8 @@ public final class SettingsRing {
                 return new String[][]{
                     bool("Developer mode", 28,
                         "developer_mode", false),
+                    bool("Beta decompiler", 28,
+                        "module_beta_decompiler", true),
                     call("Check for updates", 13,
                         "checkUpdates"),
                     o("Auto-update", 29,
@@ -1547,6 +1554,12 @@ public final class SettingsRing {
                         + " disabled lock fingerprint"
                         + " kiosk escape turn off"
                         + " diagnostics");
+                break;
+            case "nav:FmRadio340$Activity340":
+                sb.append(" fm radio tuner "
+                        + "frequency table band "
+                        + "155 mhz seek scan rds "
+                        + "mediatek dev fm antenna");
                 break;
             case "call:cameraDiagnostics308":
                 sb.append(" camera"

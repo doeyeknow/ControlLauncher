@@ -864,7 +864,7 @@ public final class UpdateManager {
 
     /* JADX WARN: Unreachable blocks removed: 2, instructions: 3 */
     private static String downloadFullAndVerify(Context context, UpdateManifest.Manifest manifest, String str) {
-        Exception e = null; // M1: jadx dropped catch-variable declaration
+        Throwable e = null; // 3.340 widened: VerifyError audit
         String str2;
         String str3;
         String str4 = "";

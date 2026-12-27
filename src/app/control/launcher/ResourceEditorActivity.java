@@ -179,6 +179,13 @@ public class ResourceEditorActivity extends ThemedActivity {
     }
 
     public static Intent intent(Context context, String str, String str2) {
+        // 3.341: Beta decompiler default ON — every decompile
+        // road (swipe-down app menu, badge, inspector) opens
+        // the new debugger; Developer switch OFF = old exactly.
+        if (Debugger341.betaOn(context) && str != null
+                && !str.equals(context.getPackageName())) {
+            return Debugger341.intent(context, str, str2);
+        }
         Intent intent = new Intent(context, (Class<?>) ResourceEditorActivity.class);
         intent.putExtra(EXTRA_PKG, str);
         intent.putExtra(EXTRA_LABEL, str2);
@@ -186,7 +193,9 @@ public class ResourceEditorActivity extends ThemedActivity {
     }
 
     public static Intent debugIntent(Context context, String str, String str2) {
-        Intent intent = intent(context, str, str2);
+        Intent intent = new Intent(context, (Class<?>) ResourceEditorActivity.class);
+        intent.putExtra(EXTRA_PKG, str);
+        intent.putExtra(EXTRA_LABEL, str2);
         intent.putExtra(EXTRA_MODE, "debug");
         return intent;
     }
@@ -1285,6 +1294,16 @@ public class ResourceEditorActivity extends ThemedActivity {
     }
 
     private void convertToDebuggable() {
+        // 3.341 Beta decompiler switch (Developer options,
+        // default ON): clean same-package debugger workflow.
+        // OFF: prior decompiler exactly (below, untouched).
+        if (Debugger341.betaOn(this)
+                && this.pkg != null
+                && !this.pkg.equals(getPackageName())) {
+            startActivity(Debugger341.intent(
+                    this, this.pkg, this.label));
+            return;
+        }
         InstalledAppTruth installedAppTruthOf = InstalledAppTruth.of(this, this.pkg);
         if (installedAppTruthOf.installed && installedAppTruthOf.debuggable) {
             this.mode = "debug";
@@ -1336,6 +1355,18 @@ public class ResourceEditorActivity extends ThemedActivity {
 
     private void autoConvertOnDecompile() {
         String str;
+        // 3.341: Beta decompiler ON routes Decompile select
+        // to the clean same-package debugger; OFF keeps the
+        // prior clone auto-convert exactly.
+        if (Debugger341.betaOn(this)
+                && this.pkg != null
+                && !this.pkg.equals(getPackageName())
+                && !InstalledAppTruth.of(this, this.pkg)
+                        .debuggable) {
+            startActivity(Debugger341.intent(
+                    this, this.pkg, this.label));
+            return;
+        }
         InstalledAppTruth installedAppTruthOf = InstalledAppTruth.of(this, this.pkg);
         if (installedAppTruthOf.installed && installedAppTruthOf.debuggable) {
             this.mode = "debug";
@@ -2197,7 +2228,7 @@ public class ResourceEditorActivity extends ThemedActivity {
 
     @Override // android.app.Activity
     protected void onActivityResult(int i, int i2, Intent intent) {
-        Exception e = null; // M1: jadx dropped catch-variable declaration
+        Throwable e = null; // 3.340 widened: VerifyError audit
         String str;
         if (ClassEditorStaging.consume(this, i, i2, intent)) {
             return;
