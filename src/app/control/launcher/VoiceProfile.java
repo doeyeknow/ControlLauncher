@@ -1,109 +1,104 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import java.util.List;
+import org.apache.commons.io.IOUtils;
+import org.apache.commons.lang3.CharUtils;
+import org.bouncycastle.crypto.params.Ed448PrivateKeyParameters;
 
-/**
- * A per-contact TTS voice profile for walkie-talkie low-data mode:
- * which installed system voice to read that person's messages in,
- * plus pitch and rate. This is a SYNTHETIC profile — a recognizable
- * stand-in chosen on this phone — never the person's real voice and
- * never a voice clone. The profile is deliberately small and plain
- * so it can live on the contact record in profile.json and travel
- * with the encrypted profile export; a voice NAME that isn't
- * installed on the phone reading it falls back to the system
- * default voice (see resolve), so an imported profile never breaks
- * speech on a phone with different voices installed.
- *
- * Pure Java, no Android and no org.json (the harness runs the exact
- * shipping code on a plain JVM, where android.jar's org.json stubs
- * throw). The JSON shape is flat and hand-parsed, in the AppListCodec
- * style: {"voice":"en-US-language#...","pitch":1.0,"rate":1.0}.
- */
 public final class VoiceProfile {
-    public static final float MIN_PITCH = 0.5f;
-    public static final float MAX_PITCH = 2.0f;
-    public static final float MIN_RATE = 0.5f;
-    public static final float MAX_RATE = 2.0f;
     public static final float DEFAULT_PITCH = 1.0f;
     public static final float DEFAULT_RATE = 1.0f;
-
-    /** "" means "the system default voice" — always valid. */
-    public final String voiceName;
+    public static final float MAX_PITCH = 2.0f;
+    public static final float MAX_RATE = 2.0f;
+    public static final float MIN_PITCH = 0.5f;
+    public static final float MIN_RATE = 0.5f;
     public final float pitch;
     public final float rate;
+    public final String voiceName;
 
-    public VoiceProfile(String voiceName, float pitch, float rate) {
-        this.voiceName = voiceName == null ? "" : voiceName;
-        this.pitch = clamp(pitch, MIN_PITCH, MAX_PITCH, DEFAULT_PITCH);
-        this.rate = clamp(rate, MIN_RATE, MAX_RATE, DEFAULT_RATE);
+    public VoiceProfile(String str, float f, float f2) {
+        this.voiceName = str == null ? "" : str;
+        this.pitch = clamp(f, 0.5f, 2.0f, 1.0f);
+        this.rate = clamp(f2, 0.5f, 2.0f, 1.0f);
     }
 
     public static VoiceProfile defaults() {
-        return new VoiceProfile("", DEFAULT_PITCH, DEFAULT_RATE);
+        return new VoiceProfile("", 1.0f, 1.0f);
     }
 
-    private static float clamp(float v, float lo, float hi, float fallback) {
-        if (Float.isNaN(v) || Float.isInfinite(v)) return fallback;
-        if (v < lo) return lo;
-        if (v > hi) return hi;
-        return v;
+    private static float clamp(float f, float f2, float f3, float f4) {
+        if (Float.isNaN(f) || Float.isInfinite(f)) {
+            return f4;
+        }
+        if (f < f2) {
+            return f2;
+        }
+        return f > f3 ? f3 : f;
     }
-
-    // ---- JSON ----
 
     public String toJson() {
-        return "{\"voice\":\"" + escape(voiceName) + "\",\"pitch\":"
-                + Float.toString(pitch) + ",\"rate\":" + Float.toString(rate) + "}";
+        return "{\"voice\":\"" + escape(this.voiceName) + "\",\"pitch\":" + Float.toString(this.pitch) + ",\"rate\":" + Float.toString(this.rate) + "}";
     }
 
-    /**
-     * Tolerant parse: null, empty, malformed, or wrong-typed input
-     * yields the default profile (never throws, never null). Missing
-     * fields fall back to their defaults; unknown fields are ignored;
-     * out-of-range numbers are clamped by the constructor.
-     */
-    public static VoiceProfile parse(String json) {
-        if (json == null) return defaults();
-        String s = json.trim();
-        if (s.isEmpty() || !s.startsWith("{") || !s.endsWith("}")) return defaults();
-        String voice = extractString(s, "voice");
-        Float pitch = extractNumber(s, "pitch");
-        Float rate = extractNumber(s, "rate");
-        return new VoiceProfile(
-                voice == null ? "" : voice,
-                pitch == null ? DEFAULT_PITCH : pitch,
-                rate == null ? DEFAULT_RATE : rate);
+    public static VoiceProfile parse(String str) {
+        if (str == null) {
+            return defaults();
+        }
+        String strTrim = str.trim();
+        if (strTrim.isEmpty() || !strTrim.startsWith("{") || !strTrim.endsWith("}")) {
+            return defaults();
+        }
+        String strExtractString = extractString(strTrim, WalkieMode.STORE_VOICE);
+        Float fExtractNumber = extractNumber(strTrim, "pitch");
+        Float fExtractNumber2 = extractNumber(strTrim, "rate");
+        if (strExtractString == null) {
+            strExtractString = "";
+        }
+        return new VoiceProfile(strExtractString, fExtractNumber == null ? 1.0f : fExtractNumber.floatValue(), fExtractNumber2 != null ? fExtractNumber2.floatValue() : 1.0f);
     }
 
-    /** The voice name to actually use: the stored name when it is
-     *  installed on this phone, else "" (system default). A null or
-     *  empty available list means "unknown" — the stored name is
-     *  returned as-is and the speaker falls back at speak time. */
-    public String resolve(List<String> available) {
-        if (voiceName.isEmpty()) return "";
-        if (available == null || available.isEmpty()) return voiceName;
-        return available.contains(voiceName) ? voiceName : "";
+    public String resolve(List<String> list) {
+        if (this.voiceName.isEmpty()) {
+            return "";
+        }
+        if (list == null || list.isEmpty()) {
+            return this.voiceName;
+        }
+        return list.contains(this.voiceName) ? this.voiceName : "";
     }
 
-    // ---- minimal JSON field extraction (flat object, this shape only) ----
-
-    static String escape(String s) {
+    static String escape(String str) {
         StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            switch (c) {
-                case '"': sb.append("\\\""); break;
-                case '\\': sb.append("\\\\"); break;
-                case '\n': sb.append("\\n"); break;
-                case '\r': sb.append("\\r"); break;
-                case '\t': sb.append("\\t"); break;
-                case '\b': sb.append("\\b"); break;
-                case '\f': sb.append("\\f"); break;
+        for (int i = 0; i < str.length(); i++) {
+            char cCharAt = str.charAt(i);
+            switch (cCharAt) {
+                case '\b':
+                    sb.append("\\b");
+                    break;
+                case '\t':
+                    sb.append("\\t");
+                    break;
+                case '\n':
+                    sb.append("\\n");
+                    break;
+                case '\f':
+                    sb.append("\\f");
+                    break;
+                case '\r':
+                    sb.append("\\r");
+                    break;
+                case '\"':
+                    sb.append("\\\"");
+                    break;
+                case '\\':
+                    sb.append("\\\\");
+                    break;
                 default:
-                    if (c < 0x20) {
-                        sb.append(String.format("\\u%04x", (int) c));
+                    if (cCharAt < ' ') {
+                        sb.append(String.format("\\u%04x", Integer.valueOf(cCharAt)));
                     } else {
-                        sb.append(c);
+                        sb.append(cCharAt);
                     }
                     break;
             }
@@ -111,114 +106,136 @@ public final class VoiceProfile {
         return sb.toString();
     }
 
-    /** Extracts a string field's unescaped value, or null when the
-     *  field is absent, not a string, or malformed. */
-    static String extractString(String json, String key) {
-        int at = findKey(json, key);
-        if (at < 0) return null;
-        int i = skipWs(json, at);
-        if (i >= json.length() || json.charAt(i) != '"') return null;
+    static String extractString(String str, String str2) {
+        int iSkipWs;
+        int i;
+        int iFindKey = findKey(str, str2);
+        if (iFindKey < 0 || (iSkipWs = skipWs(str, iFindKey)) >= str.length() || str.charAt(iSkipWs) != '\"') {
+            return null;
+        }
         StringBuilder sb = new StringBuilder();
-        i++;
-        while (i < json.length()) {
-            char c = json.charAt(i);
-            if (c == '"') return sb.toString();
-            if (c == '\\' && i + 1 < json.length()) {
-                char e = json.charAt(i + 1);
-                switch (e) {
-                    case '"': sb.append('"'); i += 2; continue;
-                    case '\\': sb.append('\\'); i += 2; continue;
-                    case '/': sb.append('/'); i += 2; continue;
-                    case 'n': sb.append('\n'); i += 2; continue;
-                    case 'r': sb.append('\r'); i += 2; continue;
-                    case 't': sb.append('\t'); i += 2; continue;
-                    case 'b': sb.append('\b'); i += 2; continue;
-                    case 'f': sb.append('\f'); i += 2; continue;
+        int i2 = iSkipWs + 1;
+        while (i2 < str.length()) {
+            char cCharAt = str.charAt(i2);
+            if (cCharAt == '\"') {
+                return sb.toString();
+            }
+            if (cCharAt == '\\' && (i = i2 + 1) < str.length()) {
+                switch (str.charAt(i)) {
+                    case '\"':
+                        sb.append('\"');
+                        i2 += 2;
+                        break;
+                    case '/':
+                        sb.append(IOUtils.DIR_SEPARATOR_UNIX);
+                        i2 += 2;
+                        break;
+                    case '\\':
+                        sb.append(IOUtils.DIR_SEPARATOR_WINDOWS);
+                        i2 += 2;
+                        break;
+                    case 'b':
+                        sb.append('\b');
+                        i2 += 2;
+                        break;
+                    case 'f':
+                        sb.append('\f');
+                        i2 += 2;
+                        break;
+                    case 'n':
+                        sb.append('\n');
+                        i2 += 2;
+                        break;
+                    case Ed448PrivateKeyParameters.SIGNATURE_SIZE /* 114 */:
+                        sb.append(CharUtils.CR);
+                        i2 += 2;
+                        break;
+                    case 't':
+                        sb.append('\t');
+                        i2 += 2;
+                        break;
                     case 'u':
-                        if (i + 5 < json.length()) {
+                        if (i2 + 5 < str.length()) {
+                            int i3 = i2 + 2;
+                            i2 += 6;
                             try {
-                                int cp = Integer.parseInt(json.substring(i + 2, i + 6), 16);
-                                sb.append((char) cp);
-                                i += 6;
-                                continue;
-                            } catch (Exception ignored) {
+                                sb.append((char) Integer.parseInt(str.substring(i3, i2), 16));
+                                break;
+                            } catch (Exception e) {
                             }
                         }
                         return null;
-                    default: return null;
+                    default:
+                        return null;
                 }
+            } else {
+                if (cCharAt < ' ') {
+                    return null;
+                }
+                sb.append(cCharAt);
+                i2++;
             }
-            if (c < 0x20) return null;
-            sb.append(c);
-            i++;
         }
         return null;
     }
 
-    /** Extracts a numeric field's value, or null when absent, not a
-     *  number, or malformed. */
-    static Float extractNumber(String json, String key) {
-        int at = findKey(json, key);
-        if (at < 0) return null;
-        int i = skipWs(json, at);
-        int start = i;
-        while (i < json.length()) {
-            char c = json.charAt(i);
-            if ((c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.'
-                    || c == 'e' || c == 'E') {
-                i++;
-            } else {
-                break;
-            }
+    static Float extractNumber(String str, String str2) {
+        char cCharAt;
+        int iFindKey = findKey(str, str2);
+        if (iFindKey < 0) {
+            return null;
         }
-        if (i == start) return null;
+        int iSkipWs = skipWs(str, iFindKey);
+        int i = iSkipWs;
+        while (i < str.length() && (((cCharAt = str.charAt(i)) >= '0' && cCharAt <= '9') || cCharAt == '-' || cCharAt == '+' || cCharAt == '.' || cCharAt == 'e' || cCharAt == 'E')) {
+            i++;
+        }
+        if (i == iSkipWs) {
+            return null;
+        }
         try {
-            return Float.parseFloat(json.substring(start, i));
+            return Float.valueOf(Float.parseFloat(str.substring(iSkipWs, i)));
         } catch (Exception e) {
             return null;
         }
     }
 
-    /** Index just past `"key":` in a flat object, or -1. */
-    private static int findKey(String json, String key) {
-        String needle = "\"" + key + "\"";
-        int idx = 0;
+    private static int findKey(String str, String str2) {
+        String str3 = "\"" + str2 + "\"";
+        int length = 0;
         while (true) {
-            int at = json.indexOf(needle, idx);
-            if (at < 0) return -1;
-            int i = skipWs(json, at + needle.length());
-            if (i < json.length() && json.charAt(i) == ':') return i + 1;
-            idx = at + needle.length();
+            int iIndexOf = str.indexOf(str3, length);
+            if (iIndexOf < 0) {
+                return -1;
+            }
+            int iSkipWs = skipWs(str, str3.length() + iIndexOf);
+            if (iSkipWs < str.length() && str.charAt(iSkipWs) == ':') {
+                return iSkipWs + 1;
+            }
+            length = iIndexOf + str3.length();
         }
     }
 
-    private static int skipWs(String s, int i) {
-        while (i < s.length()) {
-            char c = s.charAt(i);
-            if (c == ' ' || c == '\t' || c == '\n' || c == '\r') i++;
-            else break;
+    private static int skipWs(String str, int i) {
+        char cCharAt;
+        while (i < str.length() && ((cCharAt = str.charAt(i)) == ' ' || cCharAt == '\t' || cCharAt == '\n' || cCharAt == '\r')) {
+            i++;
         }
         return i;
     }
 
-    @Override
-    public boolean equals(Object o) {
-        if (!(o instanceof VoiceProfile)) return false;
-        VoiceProfile v = (VoiceProfile) o;
-        return voiceName.equals(v.voiceName)
-                && Float.compare(pitch, v.pitch) == 0
-                && Float.compare(rate, v.rate) == 0;
+    public boolean equals(Object obj) {
+        if (!(obj instanceof VoiceProfile)) {
+            return false;
+        }
+        VoiceProfile voiceProfile = (VoiceProfile) obj;
+        return this.voiceName.equals(voiceProfile.voiceName) && Float.compare(this.pitch, voiceProfile.pitch) == 0 && Float.compare(this.rate, voiceProfile.rate) == 0;
     }
 
-    @Override
     public int hashCode() {
-        int h = voiceName.hashCode();
-        h = 31 * h + Float.floatToIntBits(pitch);
-        h = 31 * h + Float.floatToIntBits(rate);
-        return h;
+        return (((this.voiceName.hashCode() * 31) + Float.floatToIntBits(this.pitch)) * 31) + Float.floatToIntBits(this.rate);
     }
 
-    @Override
     public String toString() {
         return toJson();
     }

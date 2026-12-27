@@ -1,140 +1,117 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
-/**
- * Parses Vosk recognizer output — the JSON the engine returns for a
- * finished utterance — into a verdict the walkie UI can act on.
- * Vosk result shapes (vosk 0.3.45):
- *
- *   final:   {"text": "hello world", "result": [{"conf": 0.98,
- *             "end": 1.2, "start": 0.9, "word": "hello"}, ...]}
- *   partial: {"partial": "hel"}
- *   empty:   {"text": ""}
- *
- * Pure Java, no org.json (the harness runs the exact shipping code
- * on a plain JVM). Parsing is tolerant: anything that isn't a
- * readable result JSON is FAILED, never a crash and never a
- * silent empty send — the caller shows the failure reason.
- */
+import java.util.ArrayList;
+
 public final class VoskResult {
+    public final boolean hasWords;
+    public final float meanConf;
+    public final Status status;
+    public final String text;
+
     public enum Status {
-        /** Text was recognized (possibly low confidence — see meanConf). */
         OK,
-        /** The engine ran but heard no speech (empty text). */
         EMPTY,
-        /** The result JSON was missing or unreadable. */
         FAILED
     }
 
-    public final Status status;
-    /** Recognized text; "" unless status is OK. */
-    public final String text;
-    /** Mean per-word confidence, 0..1; 0 when no word confidences
-     *  were reported. The UI warns when this is low. */
-    public final float meanConf;
-    /** True when the result carried word-level detail. */
-    public final boolean hasWords;
-
-    private VoskResult(Status status, String text, float meanConf, boolean hasWords) {
+    private VoskResult(Status status, String str, float f, boolean z) {
         this.status = status;
-        this.text = text;
-        this.meanConf = meanConf;
-        this.hasWords = hasWords;
+        this.text = str;
+        this.meanConf = f;
+        this.hasWords = z;
     }
 
-    /**
-     * Summarizes a getFinalResult()/getResult() JSON string. Null,
-     * empty, non-object, or text-less JSON is FAILED; a present but
-     * blank "text" is EMPTY; anything else is OK with the text.
-     */
-    public static VoskResult summarize(String finalJson) {
-        if (finalJson == null) return failed();
-        String s = finalJson.trim();
-        if (s.isEmpty() || !s.startsWith("{") || !s.endsWith("}")) return failed();
-        String text = VoiceProfile.extractString(s, "text");
-        if (text == null) return failed();
-        String trimmed = text.trim();
-        if (trimmed.isEmpty()) {
-            return new VoskResult(Status.EMPTY, "", 0f, false);
+    public static VoskResult summarize(String str) {
+        if (str == null) {
+            return failed();
         }
-        float mean = 0f;
-        boolean words = false;
-        float[] confs = extractConfs(s);
-        if (confs != null && confs.length > 0) {
-            float sum = 0f;
-            for (float c : confs) sum += c;
-            mean = sum / confs.length;
-            words = true;
+        String strTrim = str.trim();
+        if (strTrim.isEmpty() || !strTrim.startsWith("{") || !strTrim.endsWith("}")) {
+            return failed();
         }
-        return new VoskResult(Status.OK, trimmed, clamp01(mean), words);
+        String strExtractString = VoiceProfile.extractString(strTrim, "text");
+        if (strExtractString == null) {
+            return failed();
+        }
+        String strTrim2 = strExtractString.trim();
+        boolean zIsEmpty = strTrim2.isEmpty();
+        boolean z = false;
+        z = false;
+        float length = SkyCycle.ICE_SOLID_C;
+        if (zIsEmpty) {
+            return new VoskResult(Status.EMPTY, "", SkyCycle.ICE_SOLID_C, false);
+        }
+        float[] fArrExtractConfs = extractConfs(strTrim);
+        if (fArrExtractConfs != null && fArrExtractConfs.length > 0) {
+            for (float f : fArrExtractConfs) {
+                length += f;
+            }
+            length /= fArrExtractConfs.length;
+            z = true;
+        }
+        return new VoskResult(Status.OK, strTrim2, clamp01(length), z);
     }
 
-    /** Extracts the "partial" field of a getPartialResult() JSON
-     *  string; "" when absent or unreadable. Partials are display
-     *  only — they are never sent. */
-    public static String partialText(String partialJson) {
-        if (partialJson == null) return "";
-        String s = partialJson.trim();
-        if (s.isEmpty() || !s.startsWith("{")) return "";
-        String p = VoiceProfile.extractString(s, "partial");
-        return p == null ? "" : p;
+    public static String partialText(String str) {
+        String strExtractString;
+        if (str == null) {
+            return "";
+        }
+        String strTrim = str.trim();
+        return (strTrim.isEmpty() || !strTrim.startsWith("{") || (strExtractString = VoiceProfile.extractString(strTrim, "partial")) == null) ? "" : strExtractString;
     }
 
     private static VoskResult failed() {
-        return new VoskResult(Status.FAILED, "", 0f, false);
+        return new VoskResult(Status.FAILED, "", SkyCycle.ICE_SOLID_C, false);
     }
 
-    private static float clamp01(float v) {
-        if (Float.isNaN(v) || Float.isInfinite(v)) return 0f;
-        if (v < 0f) return 0f;
-        if (v > 1f) return 1f;
-        return v;
-    }
-
-    /**
-     * All "conf" numbers inside the "result" array, or null when
-     * there is no result array. Numbers outside the array (there
-     * are none in Vosk's shape, but a hostile string could carry
-     * them) are ignored: extraction is scoped to the brackets.
-     */
-    static float[] extractConfs(String json) {
-        int res = json.indexOf("\"result\"");
-        if (res < 0) return null;
-        int open = json.indexOf('[', res);
-        if (open < 0) return null;
-        int close = json.indexOf(']', open);
-        if (close < 0) return null;
-        String array = json.substring(open, close);
-        java.util.ArrayList<Float> out = new java.util.ArrayList<>();
-        int idx = 0;
-        while (true) {
-            int at = array.indexOf("\"conf\"", idx);
-            if (at < 0) break;
-            int i = at + 6;
-            while (i < array.length()
-                    && (array.charAt(i) == ' ' || array.charAt(i) == '\t'
-                    || array.charAt(i) == ':')) {
-                i++;
-            }
-            int start = i;
-            while (i < array.length()) {
-                char c = array.charAt(i);
-                if ((c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.'
-                        || c == 'e' || c == 'E') {
-                    i++;
-                } else {
-                    break;
-                }
-            }
-            if (i > start) {
-                try {
-                    out.add(Float.parseFloat(array.substring(start, i)));
-                } catch (Exception ignored) {
-                }
-            }
-            idx = at + 6;
+    private static float clamp01(float f) {
+        if (Float.isNaN(f) || Float.isInfinite(f) || f < SkyCycle.ICE_SOLID_C) {
+            return SkyCycle.ICE_SOLID_C;
         }
-        float[] r = new float[out.size()];
-        for (int i = 0; i < out.size(); i++) r[i] = out.get(i);
-        return r;
+        if (f > 1.0f) {
+            return 1.0f;
+        }
+        return f;
+    }
+
+    static float[] extractConfs(String str) {
+        int iIndexOf;
+        int iIndexOf2;
+        char cCharAt;
+        int iIndexOf3 = str.indexOf("\"result\"");
+        if (iIndexOf3 < 0 || (iIndexOf = str.indexOf(91, iIndexOf3)) < 0 || (iIndexOf2 = str.indexOf(93, iIndexOf)) < 0) {
+            return null;
+        }
+        String strSubstring = str.substring(iIndexOf, iIndexOf2);
+        ArrayList arrayList = new ArrayList();
+        int i = 0;
+        while (true) {
+            int iIndexOf4 = strSubstring.indexOf("\"conf\"", i);
+            if (iIndexOf4 < 0) {
+                break;
+            }
+            i = iIndexOf4 + 6;
+            int i2 = i;
+            while (i2 < strSubstring.length() && (strSubstring.charAt(i2) == ' ' || strSubstring.charAt(i2) == '\t' || strSubstring.charAt(i2) == ':')) {
+                i2++;
+            }
+            int i3 = i2;
+            while (i3 < strSubstring.length() && (((cCharAt = strSubstring.charAt(i3)) >= '0' && cCharAt <= '9') || cCharAt == '-' || cCharAt == '+' || cCharAt == '.' || cCharAt == 'e' || cCharAt == 'E')) {
+                i3++;
+            }
+            if (i3 > i2) {
+                try {
+                    arrayList.add(Float.valueOf(Float.parseFloat(strSubstring.substring(i2, i3))));
+                } catch (Exception e) {
+                }
+            }
+        }
+        float[] fArr = new float[arrayList.size()];
+        for (int i4 = 0; i4 < arrayList.size(); i4++) {
+            fArr[i4] = ((Float) arrayList.get(i4)).floatValue();
+        }
+        return fArr;
     }
 }

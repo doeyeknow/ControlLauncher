@@ -1,403 +1,358 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
+import org.apache.commons.lang3.StringUtils;
 
-/**
- * The codec's word table (v1.29): a base section built from the
- * dictionary file, plus a learned section the app grows itself.
- *
- * <p>BASE: the words live in a {@link DictFile} blob; lookup is
- * a binary search over a sorted permutation index (sorted by
- * lowercase word, ties broken by position, so the FIRST
- * occurrence of a duplicated lowercase form always wins — the
- * same first-wins rule the v1.28 HashMap had). Words decode
- * from the blob one at a time, so a 370,000-word dictionary
- * costs megabytes, not tens of megabytes.
- *
- * <p>LEARNED: words the app saw in sent or received text that
- * are not in the base list. Each gets a stable index at or
- * above LEARNED_BASE, assigned in first-seen order, never
- * reused, never renumbered — append-only forever, so a code
- * learned once keeps meaning the same word. The learned
- * section is capped (MAX_LEARNED); at the cap the app stops
- * learning and keeps working.
- *
- * <p>GRADUATION (the rule the later merge build relies on):
- * when a word exists in BOTH sections, the encoder prefers the
- * BASE code, and the decoder accepts codes from EITHER section.
- * A learned word that later merges into the base file keeps
- * decoding under its old learned code, while new messages use
- * the base code.
- *
- * <p>TEACHING: a phone adopts a taught (word, index) mapping
- * from the sender — the sender's code is authoritative. If the
- * word already had a different local code, the old code stays
- * decodable as an ALIAS (messages already in flight still
- * decode), while future sends use the adopted code. If the
- * taught index already meant a different word here, that word
- * loses its learned code (it re-learns with a fresh index on
- * its next sighting) — one index never means two words.
- *
- * <p>All methods are synchronized: the table is shared by the
- * send, receive, and background-build threads, and the swap
- * of the active table in WordDict hands over a fully built
- * table, learned state carried over via a snapshot.
- *
- * <p>Pure Java, no Android types: the harness proves lookup,
- * learning, adoption, aliases, and the graduation rule with
- * the exact shipping code.
- */
 public final class WordTable {
-
-    /** Learned indices start here — far above any plausible
-     *  base list, so base growth never collides with them. */
-    public static final int LEARNED_BASE = 5_000_000;
-    /** Cap on learned entries. */
-    public static final int MAX_LEARNED = 50_000;
-
-    private final DictFile.Parsed base;
-    /** Base indices sorted by (lowercase word, index). */
-    private final int[] sorted;
-
-    private final Map<String, Integer> learnedByWord = new HashMap<>();
-    private final Map<Integer, String> learnedByIndex = new HashMap<>();
-    /** Old local codes kept decodable after an adoption. */
-    private final Map<Integer, String> learnedAliases = new HashMap<>();
-    private int nextLearned = LEARNED_BASE;
+    public static final int LEARNED_BASE = 5000000;
+    public static final int MAX_LEARNED = 50000;
     private boolean atCap;
+    private final DictFile.Parsed base;
+    private final int[] sorted;
+    private final Map<String, Integer> learnedByWord = new HashMap();
+    private final Map<Integer, String> learnedByIndex = new HashMap();
+    private final Map<Integer, String> learnedAliases = new HashMap();
+    private int nextLearned = LEARNED_BASE;
 
-    /** Builds a table over a parsed dictionary blob. */
-    public WordTable(DictFile.Parsed base) {
-        if (base == null) throw new IllegalArgumentException("null base");
-        this.base = base;
-        Integer[] order = new Integer[base.count()];
-        final String[] lower = new String[base.count()];
-        for (int i = 0; i < base.count(); i++) {
-            order[i] = i;
-            lower[i] = base.wordAt(i).toLowerCase(Locale.ROOT);
+    public WordTable(DictFile.Parsed parsed) {
+        if (parsed == null) {
+            throw new IllegalArgumentException("null base");
         }
-        Arrays.sort(order, new Comparator<Integer>() {
-            @Override public int compare(Integer a, Integer b) {
-                int c = lower[a].compareTo(lower[b]);
-                return c != 0 ? c : Integer.compare(a, b);
+        this.base = parsed;
+        int iCount = parsed.count();
+        Integer[] numArr = new Integer[iCount];
+        final String[] strArr = new String[parsed.count()];
+        for (int i = 0; i < parsed.count(); i++) {
+            numArr[i] = Integer.valueOf(i);
+            strArr[i] = parsed.wordAt(i).toLowerCase(Locale.ROOT);
+        }
+        Arrays.sort(numArr, new Comparator<Integer>() { // from class: app.control.launcher.WordTable.1
+            @Override // java.util.Comparator
+            public int compare(Integer num, Integer num2) {
+                int iCompareTo = strArr[num.intValue()].compareTo(strArr[num2.intValue()]);
+                return iCompareTo != 0 ? iCompareTo : Integer.compare(num.intValue(), num2.intValue());
             }
         });
-        sorted = new int[base.count()];
-        for (int i = 0; i < order.length; i++) sorted[i] = order[i];
+        this.sorted = new int[parsed.count()];
+        for (int i2 = 0; i2 < iCount; i2++) {
+            this.sorted[i2] = numArr[i2].intValue();
+        }
     }
 
-    /** Builds a table from an in-memory word array (the
-     *  built-in v1 list): the array goes through the same
-     *  DictFile build the downloaded file does, so both paths
-     *  share one representation. */
-    public static WordTable fromWords(String[] words) {
+    public static WordTable fromWords(String[] strArr) {
         StringBuilder sb = new StringBuilder();
-        for (String w : words) sb.append(w).append('\n');
-        byte[] blob = DictFile.build(
-                sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        DictFile.Parsed p = blob == null ? null : DictFile.parse(blob);
-        if (p == null) throw new IllegalStateException("builtin list rejected");
-        return new WordTable(p);
+        for (String str : strArr) {
+            sb.append(str).append('\n');
+        }
+        byte[] bArrBuild = DictFile.build(sb.toString().getBytes(StandardCharsets.UTF_8));
+        DictFile.Parsed parsed = bArrBuild == null ? null : DictFile.parse(bArrBuild);
+        if (parsed == null) {
+            throw new IllegalStateException("builtin list rejected");
+        }
+        return new WordTable(parsed);
     }
 
     public synchronized int baseCount() {
-        return base.count();
+        return this.base.count();
     }
 
-    /** The stored form of a base entry, or null out of range. */
-    public synchronized String baseWordAt(int index) {
-        return base.wordAt(index);
+    public synchronized String baseWordAt(int i) {
+        return this.base.wordAt(i);
     }
 
-    /** The base index of a lowercase word, or null. First
-     *  occurrence wins among duplicate lowercase forms. */
-    public synchronized Integer baseIndex(String lower) {
-        if (lower == null || lower.isEmpty()) return null;
-        int lo = 0;
-        int hi = sorted.length - 1;
-        int found = -1;
-        while (lo <= hi) {
-            int mid = (lo + hi) >>> 1;
-            String key = base.wordAt(sorted[mid]).toLowerCase(Locale.ROOT);
-            int c = key.compareTo(lower);
-            if (c < 0) lo = mid + 1;
-            else if (c > 0) hi = mid - 1;
-            else {
-                found = mid;
-                hi = mid - 1; // keep searching left for the first
+    public synchronized Integer baseIndex(String str) {
+        if (str != null) {
+            if (!str.isEmpty()) {
+                int length = this.sorted.length - 1;
+                int i = 0;
+                int i2 = -1;
+                while (i <= length) {
+                    int i3 = (i + length) >>> 1;
+                    int iCompareTo = this.base.wordAt(this.sorted[i3]).toLowerCase(Locale.ROOT).compareTo(str);
+                    if (iCompareTo < 0) {
+                        i = i3 + 1;
+                    } else if (iCompareTo > 0) {
+                        length = i3 - 1;
+                    } else {
+                        length = i3 - 1;
+                        i2 = i3;
+                    }
+                }
+                return i2 >= 0 ? Integer.valueOf(this.sorted[i2]) : null;
             }
         }
-        return found < 0 ? null : sorted[found];
+        return null;
     }
 
-    /** The stored form for any code index: base, learned, or
-     *  alias — or null when the index means nothing here. */
-    public synchronized String wordAt(int index) {
-        if (index >= 0 && index < base.count()) return base.wordAt(index);
-        String w = learnedByIndex.get(index);
-        if (w != null) return w;
-        return learnedAliases.get(index);
+    public synchronized String wordAt(int i) {
+        if (i >= 0) {
+            if (i < this.base.count()) {
+                return this.base.wordAt(i);
+            }
+        }
+        String str = this.learnedByIndex.get(Integer.valueOf(i));
+        if (str != null) {
+            return str;
+        }
+        return this.learnedAliases.get(Integer.valueOf(i));
     }
 
-    /** The learned index of a lowercase word, or null. */
-    public synchronized Integer learnedIndex(String lower) {
-        return learnedByWord.get(lower);
+    public synchronized Integer learnedIndex(String str) {
+        return this.learnedByWord.get(str);
     }
 
     public synchronized int learnedCount() {
-        return learnedByWord.size();
+        return this.learnedByWord.size();
     }
 
-    /** Learned words in first-learned (index) order — the
-     *  order proposals go out in, so the oldest learned word
-     *  is proposed first. Aliases are not included: they are
-     *  decoding history, not words this phone learned. */
     public synchronized List<String> learnedWordsByIndex() {
-        List<Integer> idx = new ArrayList<>(learnedByIndex.keySet());
-        idx.sort(null);
-        List<String> out = new ArrayList<>(idx.size());
-        for (int i : idx) out.add(learnedByIndex.get(i));
-        return out;
+        ArrayList arrayList;
+        ArrayList arrayList2 = new ArrayList(this.learnedByIndex.keySet());
+        arrayList2.sort(null);
+        arrayList = new ArrayList(arrayList2.size());
+        Iterator it = arrayList2.iterator();
+        while (it.hasNext()) {
+            arrayList.add(this.learnedByIndex.get(Integer.valueOf(((Integer) it.next()).intValue())));
+        }
+        return arrayList;
     }
 
     public synchronized boolean atCap() {
-        return atCap;
+        return this.atCap;
     }
 
-    /** Learns a word in its stored (lowercase) form, returning
-     *  its learned index — the existing one when already
-     *  learned, -1 when the word is in the base list, is not
-     *  a learnable shape, or the cap is reached. */
-    public synchronized int learn(String storedLower) {
-        if (storedLower == null || !learnableShape(storedLower)) return -1;
-        if (baseIndex(storedLower) != null) return -1;
-        Integer had = learnedByWord.get(storedLower);
-        if (had != null) return had;
-        if (learnedByWord.size() >= MAX_LEARNED) {
-            atCap = true;
-            return -1;
-        }
-        int idx = nextLearned++;
-        learnedByWord.put(storedLower, idx);
-        learnedByIndex.put(idx, storedLower);
-        return idx;
-    }
-
-    /** Adopts a taught (word, index) mapping: the sender's
-     *  code is authoritative. Returns true when the table
-     *  changed. A word already in the base list is never
-     *  recorded as learned (graduation: the base code wins
-     *  for encoding) — but the taught code is kept as an
-     *  alias, so it still decodes. A displaced local code
-     *  stays decodable as an alias; a displaced word loses
-     *  its code and re-learns later. */
-    public synchronized boolean adopt(String storedLower, int index) {
-        if (storedLower == null || !learnableShape(storedLower)) return false;
-        if (index < LEARNED_BASE || index >= LEARNED_BASE + MAX_LEARNED) return false;
-        if (baseIndex(storedLower) != null) {
-            // Graduated word: the sender's code must still
-            // decode, so alias it — unless the index holds
-            // a live learned code for another word, which a
-            // graduated teach must never displace.
-            if (learnedByIndex.containsKey(index)) return false;
-            String had = learnedAliases.get(index);
-            if (storedLower.equals(had)) return false;
-            learnedAliases.put(index, storedLower);
-            if (index >= nextLearned) nextLearned = index + 1;
-            return true;
-        }
-        Integer had = learnedByWord.get(storedLower);
-        if (had != null && had == index) return false;
-        String displaced = learnedByIndex.get(index);
-        if (displaced != null && !displaced.equals(storedLower)) {
-            learnedByWord.remove(displaced);
-        }
-        if (had != null) {
-            learnedByIndex.remove(had);
-            learnedAliases.put(had, storedLower);
-        }
-        learnedByWord.put(storedLower, index);
-        learnedByIndex.put(index, storedLower);
-        if (index >= nextLearned) nextLearned = index + 1;
-        return true;
-    }
-
-    /** Learns every learnable unknown word in plain text,
-     *  returning how many were newly learned. Callers pass
-     *  ONLY plain sent text or cleanly decoded received text
-     *  — never an undecoded payload, whose code fragments
-     *  would poison the table. */
-    public synchronized int learnFromText(String text) {
-        if (text == null || text.isEmpty()) return 0;
-        int added = 0;
-        int n = text.length();
-        int i = 0;
-        while (i < n) {
-            char c = text.charAt(i);
-            if (WordDict.isWordChar(c)) {
-                int j = i + 1;
-                while (j < n && WordDict.isWordChar(text.charAt(j))) j++;
-                String word = text.substring(i, j);
-                if (WordDict.hasLetter(word) && learnableForm(word)) {
-                    String lower = word.toLowerCase(Locale.ROOT);
-                    if (learnedByWord.get(lower) == null
-                            && baseIndex(lower) == null
-                            && learn(lower) >= LEARNED_BASE) added++;
+    public synchronized int learn(String str) {
+        if (str != null) {
+            if (learnableShape(str)) {
+                if (baseIndex(str) != null) {
+                    return -1;
                 }
-                i = j;
-            } else {
-                i++;
+                Integer num = this.learnedByWord.get(str);
+                if (num != null) {
+                    return num.intValue();
+                }
+                if (this.learnedByWord.size() >= 50000) {
+                    this.atCap = true;
+                    return -1;
+                }
+                int i = this.nextLearned;
+                this.nextLearned = i + 1;
+                this.learnedByWord.put(str, Integer.valueOf(i));
+                this.learnedByIndex.put(Integer.valueOf(i), str);
+                return i;
             }
         }
-        return added;
+        return -1;
     }
 
-    /** A word form worth learning: 2..64 chars, all-lowercase
-     *  or Capitalized. ALL-CAPS runs and single letters are
-     *  skipped — they would never encode under the codec's
-     *  capitalization rule, so learning them only spends
-     *  codes. */
-    static boolean learnableForm(String word) {
-        if (word.length() < 2 || word.length() > DictFile.MAX_WORD_CHARS) return false;
-        if (WordDict.isAllLower(word)) return true;
-        return WordDict.isCapitalized(word);
+    public synchronized boolean adopt(String str, int i) {
+        if (str != null) {
+            if (learnableShape(str)) {
+                if (i >= 5000000 && i < 5050000) {
+                    if (baseIndex(str) != null) {
+                        if (this.learnedByIndex.containsKey(Integer.valueOf(i))) {
+                            return false;
+                        }
+                        if (str.equals(this.learnedAliases.get(Integer.valueOf(i)))) {
+                            return false;
+                        }
+                        this.learnedAliases.put(Integer.valueOf(i), str);
+                        if (i >= this.nextLearned) {
+                            this.nextLearned = i + 1;
+                        }
+                        return true;
+                    }
+                    Integer num = this.learnedByWord.get(str);
+                    if (num != null && num.intValue() == i) {
+                        return false;
+                    }
+                    String str2 = this.learnedByIndex.get(Integer.valueOf(i));
+                    if (str2 != null && !str2.equals(str)) {
+                        this.learnedByWord.remove(str2);
+                    }
+                    if (num != null) {
+                        this.learnedByIndex.remove(num);
+                        this.learnedAliases.put(num, str);
+                    }
+                    this.learnedByWord.put(str, Integer.valueOf(i));
+                    this.learnedByIndex.put(Integer.valueOf(i), str);
+                    if (i >= this.nextLearned) {
+                        this.nextLearned = i + 1;
+                    }
+                    return true;
+                }
+                return false;
+            }
+        }
+        return false;
     }
 
-    /** The stored shape of a learned word: lowercase,
-     *  letters plus apostrophe, 2..64 chars. */
-    static boolean learnableShape(String stored) {
-        if (stored.length() < 2 || stored.length() > DictFile.MAX_WORD_CHARS) return false;
-        for (int i = 0; i < stored.length(); i++) {
-            char c = stored.charAt(i);
-            if (c != '\'' && !Character.isLetter(c)) return false;
-            if (Character.isLetter(c) && !Character.isLowerCase(c)) return false;
+    public synchronized int learnFromText(String str) {
+        int i = 0;
+        if (str != null) {
+            if (!str.isEmpty()) {
+                int length = str.length();
+                int i2 = 0;
+                while (i < length) {
+                    if (WordDict.isWordChar(str.charAt(i))) {
+                        int i3 = i + 1;
+                        while (i3 < length && WordDict.isWordChar(str.charAt(i3))) {
+                            i3++;
+                        }
+                        String strSubstring = str.substring(i, i3);
+                        if (WordDict.hasLetter(strSubstring) && learnableForm(strSubstring)) {
+                            String lowerCase = strSubstring.toLowerCase(Locale.ROOT);
+                            if (this.learnedByWord.get(lowerCase) == null && baseIndex(lowerCase) == null && learn(lowerCase) >= 5000000) {
+                                i2++;
+                            }
+                        }
+                        i = i3;
+                    } else {
+                        i++;
+                    }
+                }
+                return i2;
+            }
+        }
+        return 0;
+    }
+
+    static boolean learnableForm(String str) {
+        if (str.length() < 2 || str.length() > 64) {
+            return false;
+        }
+        if (WordDict.isAllLower(str)) {
+            return true;
+        }
+        return WordDict.isCapitalized(str);
+    }
+
+    static boolean learnableShape(String str) {
+        if (str.length() < 2 || str.length() > 64) {
+            return false;
+        }
+        for (int i = 0; i < str.length(); i++) {
+            char cCharAt = str.charAt(i);
+            if (cCharAt != '\'' && !Character.isLetter(cCharAt)) {
+                return false;
+            }
+            if (Character.isLetter(cCharAt) && !Character.isLowerCase(cCharAt)) {
+                return false;
+            }
         }
         return true;
     }
 
-    // ---- learned persistence ----
-
-    /** Serializes the learned section: one "index word" line
-     *  per entry, sorted by index. Aliases are NOT persisted
-     *  — they exist only to decode messages already in flight,
-     *  and re-teaching recreates anything still needed. */
     public synchronized String serializeLearned() {
-        List<Integer> idx = new ArrayList<>(learnedByIndex.keySet());
-        idx.sort(null);
-        StringBuilder sb = new StringBuilder();
-        for (int i : idx) {
-            sb.append(i).append(' ').append(learnedByIndex.get(i)).append('\n');
+        StringBuilder sb;
+        ArrayList arrayList = new ArrayList(this.learnedByIndex.keySet());
+        arrayList.sort(null);
+        sb = new StringBuilder();
+        Iterator it = arrayList.iterator();
+        while (it.hasNext()) {
+            int iIntValue = ((Integer) it.next()).intValue();
+            sb.append(iIntValue).append(' ').append(this.learnedByIndex.get(Integer.valueOf(iIntValue))).append('\n');
         }
         return sb.toString();
     }
 
-    /** Loads a serialized learned section, defensively:
-     *  malformed lines, out-of-range indices, unshaped words,
-     *  duplicates, and anything past the cap are skipped.
-     *  Returns the number of entries loaded. */
-    public synchronized int loadLearned(String text) {
-        if (text == null || text.isEmpty()) return 0;
-        int loaded = 0;
-        Set<String> seenWords = new HashSet<>();
-        Set<Integer> seenIdx = new HashSet<>();
-        for (String line : text.split("\n")) {
-            String t = line.trim();
-            if (t.isEmpty()) continue;
-            int sp = t.indexOf(' ');
-            if (sp <= 0) continue;
-            int idx;
-            try {
-                idx = Integer.parseInt(t.substring(0, sp));
-            } catch (Exception e) {
-                continue;
-            }
-            String word = t.substring(sp + 1).trim();
-            if (idx < LEARNED_BASE || idx >= LEARNED_BASE + MAX_LEARNED) continue;
-            if (!learnableShape(word)) continue;
-            if (!seenWords.add(word) || !seenIdx.add(idx)) continue;
-            if (baseIndex(word) != null) {
-                // Graduated into the base list: the base
-                // code wins for encoding, but the old
-                // learned code stays decodable as an alias
-                // for in-flight messages.
-                if (!learnedByIndex.containsKey(idx)
-                        && !learnedAliases.containsKey(idx)) {
-                    learnedAliases.put(idx, word);
-                    if (idx >= nextLearned) nextLearned = idx + 1;
+    public synchronized int loadLearned(String str) {
+        int iIndexOf;
+        if (str != null) {
+            if (!str.isEmpty()) {
+                HashSet hashSet = new HashSet();
+                HashSet hashSet2 = new HashSet();
+                int i = 0;
+                for (String str2 : str.split(StringUtils.LF)) {
+                    String strTrim = str2.trim();
+                    if (!strTrim.isEmpty() && (iIndexOf = strTrim.indexOf(32)) > 0) {
+                        try {
+                            int i2 = Integer.parseInt(strTrim.substring(0, iIndexOf));
+                            String strTrim2 = strTrim.substring(iIndexOf + 1).trim();
+                            if (i2 >= 5000000 && i2 < 5050000 && learnableShape(strTrim2) && hashSet.add(strTrim2) && hashSet2.add(Integer.valueOf(i2))) {
+                                if (baseIndex(strTrim2) != null) {
+                                    if (!this.learnedByIndex.containsKey(Integer.valueOf(i2)) && !this.learnedAliases.containsKey(Integer.valueOf(i2))) {
+                                        this.learnedAliases.put(Integer.valueOf(i2), strTrim2);
+                                        if (i2 >= this.nextLearned) {
+                                            this.nextLearned = i2 + 1;
+                                        }
+                                    }
+                                } else {
+                                    if (this.learnedByWord.size() >= 50000) {
+                                        this.atCap = true;
+                                        break;
+                                    }
+                                    this.learnedByWord.put(strTrim2, Integer.valueOf(i2));
+                                    this.learnedByIndex.put(Integer.valueOf(i2), strTrim2);
+                                    if (i2 >= this.nextLearned) {
+                                        this.nextLearned = i2 + 1;
+                                    }
+                                    i++;
+                                }
+                            }
+                        } catch (Exception e) {
+                        }
+                    }
                 }
-                continue;
+                return i;
             }
-            if (learnedByWord.size() >= MAX_LEARNED) {
-                atCap = true;
-                break;
-            }
-            learnedByWord.put(word, idx);
-            learnedByIndex.put(idx, word);
-            if (idx >= nextLearned) nextLearned = idx + 1;
-            loaded++;
         }
-        return loaded;
+        return 0;
     }
 
-    /** A snapshot of the learned state, for carrying it over
-     *  a base-table swap. */
     public static final class LearnedState {
-        final Map<String, Integer> byWord;
-        final Map<Integer, String> byIndex;
         final Map<Integer, String> aliases;
-        final int next;
+        final Map<Integer, String> byIndex;
+        final Map<String, Integer> byWord;
         final boolean capped;
+        final int next;
 
-        LearnedState(Map<String, Integer> byWord, Map<Integer, String> byIndex,
-                     Map<Integer, String> aliases, int next, boolean capped) {
-            this.byWord = byWord;
-            this.byIndex = byIndex;
-            this.aliases = aliases;
-            this.next = next;
-            this.capped = capped;
+        LearnedState(Map<String, Integer> map, Map<Integer, String> map2, Map<Integer, String> map3, int i, boolean z) {
+            this.byWord = map;
+            this.byIndex = map2;
+            this.aliases = map3;
+            this.next = i;
+            this.capped = z;
         }
     }
 
     public synchronized LearnedState snapshotLearned() {
-        return new LearnedState(new HashMap<>(learnedByWord),
-                new HashMap<>(learnedByIndex),
-                new HashMap<>(learnedAliases), nextLearned, atCap);
+        return new LearnedState(new HashMap(this.learnedByWord), new HashMap(this.learnedByIndex), new HashMap(this.learnedAliases), this.nextLearned, this.atCap);
     }
 
-    /** Restores learned state onto this table (a fresh base
-     *  build). Entries whose word graduated into the new base
-     *  stop being learned — the base code wins from here on
-     *  — but their old codes are kept as aliases, so
-     *  in-flight messages coded with them still decode. */
-    public synchronized void restoreLearned(LearnedState s) {
-        if (s == null) return;
-        learnedByWord.clear();
-        learnedByIndex.clear();
-        learnedAliases.clear();
-        for (Map.Entry<String, Integer> e : s.byWord.entrySet()) {
-            if (baseIndex(e.getKey()) != null) {
-                if (!learnedByIndex.containsKey(e.getValue())) {
-                    learnedAliases.put(e.getValue(), e.getKey());
+    public synchronized void restoreLearned(LearnedState learnedState) {
+        if (learnedState == null) {
+            return;
+        }
+        this.learnedByWord.clear();
+        this.learnedByIndex.clear();
+        this.learnedAliases.clear();
+        for (Map.Entry<String, Integer> entry : learnedState.byWord.entrySet()) {
+            if (baseIndex(entry.getKey()) != null) {
+                if (!this.learnedByIndex.containsKey(entry.getValue())) {
+                    this.learnedAliases.put(entry.getValue(), entry.getKey());
                 }
-                continue;
+            } else {
+                this.learnedByWord.put(entry.getKey(), entry.getValue());
+                this.learnedByIndex.put(entry.getValue(), entry.getKey());
             }
-            learnedByWord.put(e.getKey(), e.getValue());
-            learnedByIndex.put(e.getValue(), e.getKey());
         }
-        for (Map.Entry<Integer, String> e : s.aliases.entrySet()) {
-            if (learnedByIndex.containsKey(e.getKey())) continue;
-            if (learnedAliases.containsKey(e.getKey())) continue;
-            learnedAliases.put(e.getKey(), e.getValue());
+        for (Map.Entry<Integer, String> entry2 : learnedState.aliases.entrySet()) {
+            if (!this.learnedByIndex.containsKey(entry2.getKey()) && !this.learnedAliases.containsKey(entry2.getKey())) {
+                this.learnedAliases.put(entry2.getKey(), entry2.getValue());
+            }
         }
-        nextLearned = s.next;
-        atCap = s.capped;
+        this.nextLearned = learnedState.next;
+        this.atCap = learnedState.capped;
     }
 }
