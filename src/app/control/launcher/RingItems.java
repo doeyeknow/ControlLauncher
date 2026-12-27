@@ -1,157 +1,251 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.drawable.Drawable;
-
+import android.os.Environment;
+import java.io.File;
+import java.util.ArrayList;
 import java.util.List;
 
-/**
- * The sub-ring model (v1.9): what a leaf on a sub-ring looks like,
- * what choosing it does, and the source the menu asks for a ring's
- * contents. MainActivity implements {@link Source} — it owns the
- * pages and the routing, so every leaf action runs the same code
- * path as doing it from the sheet, the tuner, or the list.
- */
 public final class RingItems {
+    public static final int APPS_ALL = 2;
+    public static final int APPS_CHOICE = 0;
+    public static final int APPS_OPEN = 1;
 
-    private RingItems() {}
+    public interface Source {
+        List<Item> appsItemsFor(int i);
 
-    /** One leaf on a sub-ring. Exactly one visual form applies, in
-     *  this order: an app icon (direct or lazily resolved —
-     *  {@link #resolveIcon()}), a number chip ({@code numberText}),
-     *  or a line glyph ({@code glyph}). App icons resolve lazily so
-     *  building a ring of dozens of apps never touches
-     *  PackageManager on the UI thread; only the visible page's
-     *  icons load, through InstalledApps' in-memory cache. */
+        String emptyHint(int i);
+
+        List<Item> itemsFor(int i);
+
+        void onLeafAction(Action action);
+    }
+
+    private RingItems() {
+    }
+
+    public static List<Item> filesItems(Context context) {
+        ArrayList arrayList = new ArrayList();
+        arrayList.add(Item.glyph("Files", 17, Action.openIntent(filesIntent(context, null))));
+        File externalStoragePublicDirectory = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+        arrayList.add(Item.glyph("Downloads", 29, Action.openIntent(filesIntent(context, externalStoragePublicDirectory.getAbsolutePath()))));
+        arrayList.add(Item.glyph("Torrents", 7, Action.openIntent(filesIntent(context, new File(externalStoragePublicDirectory, "Control Torrents").getAbsolutePath()))));
+        File externalStorageDirectory = Environment.getExternalStorageDirectory();
+        if (externalStorageDirectory != null) {
+            arrayList.add(Item.glyph("Shared storage", 23, Action.openIntent(filesIntent(context, externalStorageDirectory.getAbsolutePath()))));
+        }
+        arrayList.add(Item.glyph("Device root", 28, Action.openIntent(filesIntent(context, SharePayload.PAGE_PATH))));
+        return arrayList;
+    }
+
+    private static Intent filesIntent(Context context, String str) {
+        Intent intent = new Intent(context, (Class<?>) FileManagerActivity.class);
+        if (str != null) {
+            intent.putExtra(FileManagerActivity.EXTRA_PATH, str);
+        }
+        return intent;
+    }
+
     public static final class Item {
-        public final String label;
-        public final int glyph;          // PageGlyphs id, or -1
-        public final String numberText;  // e.g. a channel number, or null
-        public final int numberColor;    // 0 = default ink
         public final Action action;
-        private final Drawable icon;     // direct artwork, or null
-        private final IconSource lazyIcon;
-        private Drawable resolvedIcon;
+        public int closeTaskId = -1;
+        public String detail;
+        public boolean divider;
+        public final int glyph;
+        private final Drawable icon;
         private boolean iconResolved;
+        public final String label;
+        private final IconSource lazyIcon;
+        public boolean lockBadge;
+        // 3.332: contact initials icon (photo
+        // wins when resolveIcon() != null).
+        public String initials;
+        public String lockKey;
+        public final int numberColor;
+        public final String numberText;
+        private Drawable resolvedIcon;
 
-        /** Supplies an icon on first draw. */
         public interface IconSource {
             Drawable get();
         }
 
-        private Item(String label, int glyph, Drawable icon, IconSource lazyIcon,
-                     String numberText, int numberColor, Action action) {
-            this.label = label;
-            this.glyph = glyph;
-            this.icon = icon;
-            this.lazyIcon = lazyIcon;
-            this.numberText = numberText;
-            this.numberColor = numberColor;
+        private Item(String str, int i, Drawable drawable, IconSource iconSource, String str2, int i2, Action action) {
+            this.label = str;
+            this.glyph = i;
+            this.icon = drawable;
+            this.lazyIcon = iconSource;
+            this.numberText = str2;
+            this.numberColor = i2;
             this.action = action;
         }
 
-        /** The leaf's icon, resolving the lazy source once. Null
-         *  when the leaf has no icon form. */
         public Drawable resolveIcon() {
-            if (icon != null) return icon;
-            if (lazyIcon == null) return null;
-            if (!iconResolved) {
-                iconResolved = true;
+            if (this.icon != null) {
+                return this.icon;
+            }
+            if (this.lazyIcon == null) {
+                return null;
+            }
+            if (!this.iconResolved) {
+                this.iconResolved = true;
                 try {
-                    resolvedIcon = lazyIcon.get();
+                    this.resolvedIcon = this.lazyIcon.get();
                 } catch (Exception e) {
-                    resolvedIcon = null;
+                    this.resolvedIcon = null;
                 }
             }
-            return resolvedIcon;
+            return this.resolvedIcon;
         }
 
-        public static Item glyph(String label, int glyph, Action action) {
-            return new Item(label, glyph, null, null, null, 0, action);
+        public static Item glyph(String str, int i, Action action) {
+            return new Item(str, i, null, null, null, 0, action);
         }
 
-        public static Item app(String label, Drawable icon, Action action) {
-            return new Item(label, -1, icon, null, null, 0, action);
+        public static Item app(String str, Drawable drawable, Action action) {
+            return new Item(str, -1, drawable, null, null, 0, action);
         }
 
-        public static Item appLazy(String label, IconSource icon, Action action) {
-            return new Item(label, -1, null, icon, null, 0, action);
+        public static Item appLazy(String str, IconSource iconSource, Action action) {
+            return new Item(str, -1, null, iconSource, null, 0, action);
         }
 
-        public static Item number(String label, String numberText,
-                                  int numberColor, Action action) {
-            return new Item(label, -1, null, null, numberText, numberColor, action);
+        public static Item contact(String str, String initials, IconSource iconSource, Action action) {
+            Item item = new Item(str, -1, null, iconSource, null, 0, action);
+            item.initials = initials;
+            return item;
+        }
+
+        public static Item number(String str, String str2, int i, Action action) {
+            return new Item(str, -1, null, null, str2, i, action);
         }
     }
 
-    /** What choosing a leaf does. Payloads are plain data — the
-     *  source's activity performs the action. */
     public static final class Action {
-        public static final int LAUNCH_APP = 0;       // text = package
-        public static final int OPEN_INTENT = 1;      // intent
-        public static final int TUNE_CHANNEL = 2;     // number = channel
-        public static final int OPEN_URL = 3;         // text = url
-        public static final int OPEN_CONVO = 4;       // text = channelId
-        public static final int HOME_ROLE = 5;        // no payload
-        public static final int NOTIF_SETTINGS = 6;   // no payload
-        public static final int OPEN_CAMERA = 7;      // text = camera id
-
-        public final int kind;
-        public final String text;
-        public final int number;
+        public static final int CLOSE_ALL_APPS = 11;
+        public static final int CLOSE_APP = 18;
+        public static final int CONTACT_SUBMENU = 19;
+        public static final int GO_HOME = 8;
+        public static final int HOME_ROLE = 5;
+        public static final int LAUNCH_APP = 0;
+        public static final int NOTIF_SETTINGS = 6;
+        public static final int OPEN_CAMERA = 7;
+        public static final int OPEN_CONTACT = 12;
+        public static final int OPEN_CONVO = 4;
+        public static final int OPEN_INTENT = 1;
+        public static final int OPEN_SYSTEM_CONTACT = 13;
+        public static final int OPEN_URL = 3;
+        public static final int REQUEST_CONTACTS_PERMISSION = 14;
+        public static final int RUNNABLE = 17;
+        public static final int SHOW_ALL_APPS = 10;
+        public static final int SHOW_MESSAGES_PANEL = 15;
+        public static final int SHOW_OPEN_APPS = 9;
+        public static final int TOGGLE_LOCK_APP = 16;
+        public static final int TUNE_CHANNEL = 2;
+        public final SystemContacts.Contact contact;
         public final Intent intent;
+        public final int kind;
+        public final int number;
+        public final Runnable runnable;
+        public final String text;
 
-        private Action(int kind, String text, int number, Intent intent) {
-            this.kind = kind;
-            this.text = text;
-            this.number = number;
-            this.intent = intent;
+        private Action(int i, String str, int i2, Intent intent) {
+            this(i, str, i2, intent, null, null);
         }
 
-        public static Action launchApp(String pkg) {
-            return new Action(LAUNCH_APP, pkg, 0, null);
+        private Action(int i, String str, int i2, Intent intent, Runnable runnable) {
+            this(i, str, i2, intent, runnable, null);
+        }
+
+        private Action(int i, String str, int i2, Intent intent, Runnable runnable, SystemContacts.Contact contact) {
+            this.kind = i;
+            this.text = str;
+            this.number = i2;
+            this.intent = intent;
+            this.runnable = runnable;
+            this.contact = contact;
+        }
+
+        public static Action contactSubmenu(SystemContacts.Contact contact) {
+            return new Action(19, null, 0, null, null, contact);
+        }
+
+        public static Action runnable(Runnable runnable) {
+            return new Action(17, null, 0, null, runnable);
+        }
+
+        public static Action launchApp(String str) {
+            return new Action(0, str, 0, null);
         }
 
         public static Action openIntent(Intent intent) {
-            return new Action(OPEN_INTENT, null, 0, intent);
+            return new Action(1, null, 0, intent);
         }
 
-        public static Action tuneChannel(int number) {
-            return new Action(TUNE_CHANNEL, null, number, null);
+        public static Action tuneChannel(int i) {
+            return new Action(2, null, i, null);
         }
 
-        public static Action openUrl(String url) {
-            return new Action(OPEN_URL, url, 0, null);
+        public static Action openUrl(String str) {
+            return new Action(3, str, 0, null);
         }
 
-        public static Action openConvo(String channelId) {
-            return new Action(OPEN_CONVO, channelId, 0, null);
+        public static Action openConvo(String str) {
+            return new Action(4, str, 0, null);
         }
 
         public static Action homeRole() {
-            return new Action(HOME_ROLE, null, 0, null);
+            return new Action(5, null, 0, null);
         }
 
         public static Action notifSettings() {
-            return new Action(NOTIF_SETTINGS, null, 0, null);
+            return new Action(6, null, 0, null);
         }
 
-        public static Action openCamera(String cameraId) {
-            return new Action(OPEN_CAMERA, cameraId, 0, null);
+        public static Action showOpenApps() {
+            return new Action(9, null, 0, null);
         }
-    }
 
-    /**
-     * Contents + actions for sub-rings. {@link #itemsFor} runs on
-     * the UI thread and must return fast: cached or cheap local
-     * data only, never a PackageManager query. Returning null
-     * means "still loading" — the menu shows a loading state and
-     * the source calls back into the menu's refresh once the data
-     * lands. An empty list is a genuinely empty ring.
-     */
-    public interface Source {
-        List<Item> itemsFor(int parentItem);
-        String emptyHint(int parentItem);
-        void onLeafAction(Action action);
+        public static Action showAllApps() {
+            return new Action(10, null, 0, null);
+        }
+
+        public static Action closeAllApps() {
+            return new Action(11, null, 0, null);
+        }
+
+        public static Action goHome() {
+            return new Action(8, null, 0, null);
+        }
+
+        public static Action openCamera(String str) {
+            return new Action(7, str, 0, null);
+        }
+
+        public static Action openContact(int i) {
+            return new Action(12, null, i, null);
+        }
+
+        public static Action openSystemContact(String str) {
+            return new Action(13, str, -1, null);
+        }
+
+        public static Action requestContactsPermission() {
+            return new Action(14, null, 0, null);
+        }
+
+        public static Action toggleLockApp(String str) {
+            return new Action(16, str, 0, null);
+        }
+
+        public static Action closeApp(String str) {
+            return new Action(18, str, 0, null);
+        }
+
+        public static Action showMessagesPanel() {
+            return new Action(15, null, 0, null);
+        }
     }
 }
