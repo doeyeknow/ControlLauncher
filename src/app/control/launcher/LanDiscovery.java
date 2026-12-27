@@ -1,92 +1,94 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
-
-import org.json.JSONObject;
 
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
-import java.util.Set;
+import org.json.JSONObject;
 
-/**
- * Finds walkie-talkie hosts on the same Wi-Fi network (router/hotspot,
- * no internet needed) by UDP broadcast. The host announces itself; a
- * joiner listens, then connects with the ordinary mesh socket engine —
- * same protocol, different road in.
- */
 public class LanDiscovery {
+    private static final String MAGIC = "CONTROL-WALKIE/1";
+    static final int UDP_PORT = 8990;
+    private DatagramSocket announceSocket;
+    private volatile boolean announcing;
+    private DatagramSocket listenSocket;
+    private volatile boolean listening;
 
     public interface FoundListener {
-        void onFound(String hostName, InetAddress address);
+        void onFound(String str, InetAddress inetAddress);
     }
 
-    static final int UDP_PORT = 8990;
-    private static final String MAGIC = "CONTROL-WALKIE/1";
-
-    private volatile boolean announcing;
-    private volatile boolean listening;
-    private DatagramSocket announceSocket;
-    private DatagramSocket listenSocket;
-
-    public void startAnnouncing(String hostName) {
-        announcing = true;
-        new Thread(() -> {
-            try {
-                announceSocket = new DatagramSocket();
-                announceSocket.setBroadcast(true);
-                JSONObject o = new JSONObject();
-                o.put("magic", MAGIC);
-                o.put("name", hostName);
-                o.put("tcp", MeshNet.PORT);
-                byte[] data = o.toString().getBytes(StandardCharsets.UTF_8);
-                InetAddress broadcast = InetAddress.getByName("255.255.255.255");
-                while (announcing) {
-                    DatagramPacket p = new DatagramPacket(data, data.length, broadcast, UDP_PORT);
-                    announceSocket.send(p);
-                    Thread.sleep(2000);
-                }
-            } catch (Exception e) {
-                // interface went away; stay silent — state is shown elsewhere
+    public void startAnnouncing(final String str) {
+        this.announcing = true;
+        new Thread(new Runnable() { // from class: app.control.launcher.LanDiscovery$$ExternalSyntheticLambda0
+            @Override // java.lang.Runnable
+            public final void run() {
+                LanDiscovery.this.lambda$startAnnouncing$0(str);
             }
         }, "lan-announce").start();
     }
 
-    public void startListening(FoundListener listener) {
-        listening = true;
-        new Thread(() -> {
-            Set<String> seen = new HashSet<>();
-            try {
-                listenSocket = new DatagramSocket(UDP_PORT);
-                listenSocket.setBroadcast(true);
-                byte[] buf = new byte[1024];
-                while (listening) {
-                    DatagramPacket p = new DatagramPacket(buf, buf.length);
-                    listenSocket.receive(p);
-                    String text = new String(p.getData(), 0, p.getLength(),
-                            StandardCharsets.UTF_8);
-                    try {
-                        JSONObject o = new JSONObject(text);
-                        if (MAGIC.equals(o.optString("magic"))) {
-                            String addr = p.getAddress().getHostAddress();
-                            if (seen.add(addr)) {
-                                listener.onFound(o.optString("name", "Host"),
-                                        p.getAddress());
-                            }
-                        }
-                    } catch (Exception ignored) {
-                    }
-                }
-            } catch (Exception e) {
-                // socket closed on stop
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$startAnnouncing$0(String str) {
+        try {
+            this.announceSocket = new DatagramSocket();
+            this.announceSocket.setBroadcast(true);
+            JSONObject jSONObject = new JSONObject();
+            jSONObject.put("magic", MAGIC);
+            jSONObject.put(FinderChrome.SORT_NAME, str);
+            jSONObject.put("tcp", 8989);
+            byte[] bytes = jSONObject.toString().getBytes(StandardCharsets.UTF_8);
+            InetAddress byName = InetAddress.getByName("255.255.255.255");
+            while (this.announcing) {
+                this.announceSocket.send(new DatagramPacket(bytes, bytes.length, byName, UDP_PORT));
+                Thread.sleep(CamProxy.ANNOUNCE_INTERVAL_MS);
+            }
+        } catch (Exception e) {
+        }
+    }
+
+    public void startListening(final FoundListener foundListener) {
+        this.listening = true;
+        new Thread(new Runnable() { // from class: app.control.launcher.LanDiscovery$$ExternalSyntheticLambda1
+            @Override // java.lang.Runnable
+            public final void run() {
+                LanDiscovery.this.lambda$startListening$1(foundListener);
             }
         }, "lan-listen").start();
     }
 
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$startListening$1(FoundListener foundListener) {
+        HashSet hashSet = new HashSet();
+        try {
+            this.listenSocket = new DatagramSocket(UDP_PORT);
+            this.listenSocket.setBroadcast(true);
+            byte[] bArr = new byte[1024];
+            while (this.listening) {
+                DatagramPacket datagramPacket = new DatagramPacket(bArr, 1024);
+                this.listenSocket.receive(datagramPacket);
+                try {
+                    JSONObject jSONObject = new JSONObject(new String(datagramPacket.getData(), 0, datagramPacket.getLength(), StandardCharsets.UTF_8));
+                    if (MAGIC.equals(jSONObject.optString("magic")) && hashSet.add(datagramPacket.getAddress().getHostAddress())) {
+                        foundListener.onFound(jSONObject.optString(FinderChrome.SORT_NAME, "Host"), datagramPacket.getAddress());
+                    }
+                } catch (Exception e) {
+                }
+            }
+        } catch (Exception e2) {
+        }
+    }
+
     public void stop() {
-        announcing = false;
-        listening = false;
-        if (announceSocket != null) announceSocket.close();
-        if (listenSocket != null) listenSocket.close();
+        this.announcing = false;
+        this.listening = false;
+        if (this.announceSocket != null) {
+            this.announceSocket.close();
+        }
+        if (this.listenSocket != null) {
+            this.listenSocket.close();
+        }
     }
 }

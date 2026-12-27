@@ -1,6 +1,6 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
-import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
 import android.nfc.NdefMessage;
@@ -17,366 +17,482 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
-
-import org.json.JSONObject;
-
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import org.apache.commons.compress.archivers.tar.TarConstants;
+import org.json.JSONObject;
 
-/**
- * Import. Accepts: an encrypted profile file (passphrase mode, or key
- * mode unlocked by a scanned/tapped/pasted key), or a QR that carries a
- * whole small profile. Key mode verifies the file's SHA-256 fingerprint
- * against the key payload before decrypting.
- */
 public class ImportActivity extends ThemedActivity {
+    private static final int REQ_PICK_FILE = 7301;
+    private static final int REQ_SCAN = 7302;
+    private LinearLayout keyBox;
+    private LinearLayout passphraseBox;
+    private EditText passphraseField;
+    private EditText pasteField;
+    private JSONObject pendingEnvelope;
+    private String pendingKeyPayload;
+    private TextView status;
 
-    @Override
+    @Override // app.control.launcher.ThemedActivity
     protected boolean recreateOnThemeChange() {
-        // Theme change: a rebuild would lose the in-progress import (passphrase/key state); the new theme
-        // applies the next time this screen opens.
         return false;
     }
 
-    private static final int REQ_PICK_FILE = 7301;
-    private static final int REQ_SCAN = 7302;
-
-    private TextView status;
-    private LinearLayout passphraseBox;
-    private EditText passphraseField;
-    private LinearLayout keyBox;
-    private EditText pasteField;
-
-    private JSONObject pendingEnvelope;
-    private String pendingKeyPayload;
-
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(Ui.BG);
-        LinearLayout root = Ui.column(this);
-        int pad = Ui.dp(this, 20);
-        root.setPadding(pad, Ui.dp(this, 20), pad, Ui.dp(this, 24));
-        scroll.addView(root);
-        setContentView(scroll);
-
-        root.addView(Ui.screenTitle(this, "Import profile"));
-        root.addView(Ui.body(this,
-                "Bring a profile from another phone. Importing replaces this "
-                + "phone's current profile — including its identity key: "
-                + "after import, this phone IS the imported identity, and "
-                + "its chat and walkie memberships come with it. There is "
-                + "no sign-in to redo, because there is no account."));
-
-        status = Ui.text(this, "", 14, Ui.ACCENT);
-        root.addView(status, Ui.wrap(0, 10, 0, 0, this));
-
-        Button pick = Ui.button(this, "Pick the encrypted profile file", true);
-        pick.setOnClickListener(v -> {
-            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-            i.addCategory(Intent.CATEGORY_OPENABLE);
-            i.setType("*/*");
-            startActivityForResult(i, REQ_PICK_FILE);
+    @Override // app.control.launcher.ThemedActivity, android.app.Activity
+    protected void onCreate(Bundle bundle) {
+        super.onCreate(bundle);
+        ScrollView scrollView = new ScrollView(this);
+        scrollView.setBackgroundColor(Ui.BG);
+        LinearLayout linearLayoutColumn = Ui.column(this);
+        int iDp = Ui.dp(this, 20.0f);
+        linearLayoutColumn.setPadding(iDp, Ui.dp(this, 20.0f), iDp, Ui.dp(this, 24.0f));
+        scrollView.addView(linearLayoutColumn);
+        setContentView(scrollView);
+        linearLayoutColumn.addView(Ui.screenTitle(this, "Import profile"));
+        linearLayoutColumn.addView(Ui.body(this, "Bring a profile from another phone. Importing replaces this phone's current profile — including its identity key: after import, this phone IS the imported identity, and its chat and walkie memberships come with it. There is no sign-in to redo, because there is no account."));
+        this.status = Ui.text(this, "", 14.0f, Ui.ACCENT);
+        linearLayoutColumn.addView(this.status, Ui.wrap(0, 10, 0, 0, this));
+        Button button = Ui.button(this, "Pick the encrypted profile file", true);
+        button.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.ImportActivity$$ExternalSyntheticLambda4
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                ImportActivity.this.lambda$onCreate$0(view);
+            }
         });
-        root.addView(pick, Ui.wrap(0, 14, 0, 0, this));
-
-        Button scan = Ui.button(this, "Scan a QR code", false);
-        scan.setOnClickListener(v ->
-                startActivityForResult(new Intent(this, ScanActivity.class), REQ_SCAN));
-        root.addView(scan, Ui.wrap(0, 8, 0, 0, this));
-
-        Button nfc = Ui.button(this, "Read the key from an NFC tag", false);
-        nfc.setOnClickListener(v -> armNfcRead());
-        root.addView(nfc, Ui.wrap(0, 8, 0, 0, this));
-
-        // Passphrase prompt (shown when a passphrase file is picked)
-        passphraseBox = Ui.column(this);
-        passphraseBox.setVisibility(View.GONE);
-        passphraseBox.addView(Ui.section(this, "Passphrase"));
-        passphraseField = new EditText(this);
-        passphraseField.setHint("Passphrase for this file");
-        passphraseField.setTextColor(Ui.TEXT);
-        passphraseField.setHintTextColor(Ui.DIM);
-        passphraseField.setTextSize(16);
-        passphraseField.setSingleLine(true);
-        passphraseField.setInputType(android.text.InputType.TYPE_CLASS_TEXT
-                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        passphraseField.setBackgroundColor(Ui.SURFACE);
-        passphraseField.setPadding(Ui.dp(this, 12), Ui.dp(this, 10),
-                Ui.dp(this, 12), Ui.dp(this, 10));
-        passphraseBox.addView(passphraseField);
-        Button decryptPw = Ui.button(this, "Decrypt and import", true);
-        decryptPw.setOnClickListener(v -> {
-            char[] pw = passphraseField.getText().toString().toCharArray();
-            if (pw.length == 0 || pendingEnvelope == null) return;
-            status.setText("Decrypting…");
-            new Thread(() -> {
-                try {
-                    String plain = ProfileCrypto.decryptWithPassphrase(pendingEnvelope, pw);
-                    runOnUiThread(() -> install(plain));
-                } catch (Exception e) {
-                    runOnUiThread(() -> status.setText(
-                            "That passphrase didn't work for this file."));
-                }
-            }).start();
+        linearLayoutColumn.addView(button, Ui.wrap(0, 14, 0, 0, this));
+        Button button2 = Ui.button(this, "Scan a QR code", false);
+        button2.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.ImportActivity$$ExternalSyntheticLambda5
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                ImportActivity.this.lambda$onCreate$1(view);
+            }
         });
-        passphraseBox.addView(decryptPw, Ui.wrap(0, 8, 0, 0, this));
-        root.addView(passphraseBox);
-
-        // Key unlock (shown when a key-mode file is picked, or a key arrives first)
-        keyBox = Ui.column(this);
-        keyBox.setVisibility(View.GONE);
-        keyBox.addView(Ui.section(this, "Unlock with the key"));
-        keyBox.addView(Ui.body(this,
-                "Scan the transfer QR, read the NFC tag, or paste the key "
-                + "payload here. The key checks the file's fingerprint "
-                + "before anything is decrypted."));
-        pasteField = new EditText(this);
-        pasteField.setHint("Paste key payload");
-        pasteField.setTextColor(Ui.TEXT);
-        pasteField.setHintTextColor(Ui.DIM);
-        pasteField.setTextSize(14);
-        pasteField.setBackgroundColor(Ui.SURFACE);
-        pasteField.setPadding(Ui.dp(this, 12), Ui.dp(this, 10),
-                Ui.dp(this, 12), Ui.dp(this, 10));
-        keyBox.addView(pasteField, Ui.wrap(0, 8, 0, 0, this));
-        Button usePaste = Ui.button(this, "Use pasted key", true);
-        usePaste.setOnClickListener(v -> onKeyPayload(pasteField.getText().toString().trim()));
-        keyBox.addView(usePaste, Ui.wrap(0, 8, 0, 0, this));
-        Button scanKey = Ui.button(this, "Scan the key QR", false);
-        scanKey.setOnClickListener(v ->
-                startActivityForResult(new Intent(this, ScanActivity.class), REQ_SCAN));
-        keyBox.addView(scanKey, Ui.wrap(0, 8, 0, 0, this));
-        Button nfcKey = Ui.button(this, "Read the key from an NFC tag", false);
-        nfcKey.setOnClickListener(v -> armNfcRead());
-        keyBox.addView(nfcKey, Ui.wrap(0, 8, 0, 0, this));
-        root.addView(keyBox);
+        linearLayoutColumn.addView(button2, Ui.wrap(0, 8, 0, 0, this));
+        Button button3 = Ui.button(this, "Read the key from an NFC tag", false);
+        button3.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.ImportActivity$$ExternalSyntheticLambda6
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                ImportActivity.this.lambda$onCreate$2(view);
+            }
+        });
+        linearLayoutColumn.addView(button3, Ui.wrap(0, 8, 0, 0, this));
+        this.passphraseBox = Ui.column(this);
+        this.passphraseBox.setVisibility(8);
+        this.passphraseBox.addView(Ui.section(this, "Passphrase"));
+        this.passphraseField = new EditText(this);
+        this.passphraseField.setHint("Passphrase for this file");
+        this.passphraseField.setTextColor(Ui.TEXT);
+        this.passphraseField.setHintTextColor(Ui.DIM);
+        this.passphraseField.setTextSize(16.0f);
+        this.passphraseField.setSingleLine(true);
+        this.passphraseField.setInputType(129);
+        this.passphraseField.setBackgroundColor(Ui.SURFACE);
+        this.passphraseField.setPadding(Ui.dp(this, 12.0f), Ui.dp(this, 10.0f), Ui.dp(this, 12.0f), Ui.dp(this, 10.0f));
+        this.passphraseBox.addView(this.passphraseField);
+        Button button4 = Ui.button(this, "Decrypt and import", true);
+        button4.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.ImportActivity$$ExternalSyntheticLambda7
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                ImportActivity.this.lambda$onCreate$6(view);
+            }
+        });
+        this.passphraseBox.addView(button4, Ui.wrap(0, 8, 0, 0, this));
+        linearLayoutColumn.addView(this.passphraseBox);
+        this.keyBox = Ui.column(this);
+        this.keyBox.setVisibility(8);
+        this.keyBox.addView(Ui.section(this, "Unlock with the key"));
+        this.keyBox.addView(Ui.body(this, "Scan the transfer QR, read the NFC tag, or paste the key payload here. The key checks the file's fingerprint before anything is decrypted."));
+        this.pasteField = new EditText(this);
+        this.pasteField.setHint("Paste key payload");
+        this.pasteField.setTextColor(Ui.TEXT);
+        this.pasteField.setHintTextColor(Ui.DIM);
+        this.pasteField.setTextSize(14.0f);
+        this.pasteField.setBackgroundColor(Ui.SURFACE);
+        this.pasteField.setPadding(Ui.dp(this, 12.0f), Ui.dp(this, 10.0f), Ui.dp(this, 12.0f), Ui.dp(this, 10.0f));
+        this.keyBox.addView(this.pasteField, Ui.wrap(0, 8, 0, 0, this));
+        Button button5 = Ui.button(this, "Use pasted key", true);
+        button5.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.ImportActivity$$ExternalSyntheticLambda8
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                ImportActivity.this.lambda$onCreate$7(view);
+            }
+        });
+        this.keyBox.addView(button5, Ui.wrap(0, 8, 0, 0, this));
+        Button button6 = Ui.button(this, "Scan the key QR", false);
+        button6.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.ImportActivity$$ExternalSyntheticLambda9
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                ImportActivity.this.lambda$onCreate$8(view);
+            }
+        });
+        this.keyBox.addView(button6, Ui.wrap(0, 8, 0, 0, this));
+        Button button7 = Ui.button(this, "Read the key from an NFC tag", false);
+        button7.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.ImportActivity$$ExternalSyntheticLambda10
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                ImportActivity.this.lambda$onCreate$9(view);
+            }
+        });
+        this.keyBox.addView(button7, Ui.wrap(0, 8, 0, 0, this));
+        linearLayoutColumn.addView(this.keyBox);
     }
 
-    // ---- inputs ----
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$0(View view) {
+        Intent intent = new Intent("android.intent.action.OPEN_DOCUMENT");
+        intent.addCategory("android.intent.category.OPENABLE");
+        intent.setType("*/*");
+        startActivityForResult(intent, REQ_PICK_FILE);
+    }
 
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (resultCode != RESULT_OK || data == null) return;
-        if (requestCode == REQ_SCAN) {
-            String text = data.getStringExtra(ScanActivity.RESULT_TEXT);
-            if (text != null) onScanned(text);
-        } else if (requestCode == REQ_PICK_FILE && data.getData() != null) {
-            readPickedFile(data.getData());
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$1(View view) {
+        startActivityForResult(new Intent(this, (Class<?>) ScanActivity.class), REQ_SCAN);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$2(View view) {
+        armNfcRead();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$6(View view) {
+        final char[] charArray = this.passphraseField.getText().toString().toCharArray();
+        if (charArray.length == 0 || this.pendingEnvelope == null) {
+            return;
         }
-    }
-
-    private void readPickedFile(Uri uri) {
-        new Thread(() -> {
-            try {
-                String text;
-                try (InputStream in = getContentResolver().openInputStream(uri);
-                     BufferedReader r = new BufferedReader(
-                             new InputStreamReader(in, StandardCharsets.UTF_8))) {
-                    StringBuilder sb = new StringBuilder();
-                    char[] buf = new char[8192];
-                    int n;
-                    while ((n = r.read(buf)) > 0) sb.append(buf, 0, n);
-                    text = sb.toString();
-                }
-                JSONObject o = new JSONObject(text);
-                runOnUiThread(() -> onEnvelope(o));
-            } catch (Exception e) {
-                runOnUiThread(() -> status.setText(
-                        "That file isn't a Control profile export."));
+        this.status.setText("Decrypting…");
+        new Thread(new Runnable() { // from class: app.control.launcher.ImportActivity$$ExternalSyntheticLambda18
+            @Override // java.lang.Runnable
+            public final void run() {
+                ImportActivity.this.lambda$onCreate$5(charArray);
             }
         }).start();
     }
 
-    private void onScanned(String text) {
-        // Keys travel by sound since v1.8 — a key QR scanned here no
-        // longer joins or files anything. Name what it was and point
-        // at the screen that listens for it; only profiles still
-        // arrive by QR (below).
-        if (ChannelInvite.isInvite(text)) {
-            status.setText("That's a channel invite, and invites travel by "
-                    + "sound now — ask the other phone to play the join "
-                    + "sound and listen from the Walkie page (Listen for "
-                    + "invite). This screen only takes profile codes.");
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$5(char[] cArr) {
+        try {
+            final String strDecryptWithPassphrase = ProfileCrypto.decryptWithPassphrase(this.pendingEnvelope, cArr);
+            runOnUiThread(new Runnable() { // from class: app.control.launcher.ImportActivity$$ExternalSyntheticLambda11
+                @Override // java.lang.Runnable
+                public final void run() {
+                    ImportActivity.this.lambda$onScanned$13(strDecryptWithPassphrase);
+                }
+            });
+        } catch (Exception e) {
+            runOnUiThread(new Runnable() { // from class: app.control.launcher.ImportActivity$$ExternalSyntheticLambda12
+                @Override // java.lang.Runnable
+                public final void run() {
+                    ImportActivity.this.lambda$onCreate$4();
+                }
+            });
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$4() {
+        this.status.setText("That passphrase didn't work for this file.");
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$7(View view) {
+        onKeyPayload(this.pasteField.getText().toString().trim());
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$8(View view) {
+        startActivityForResult(new Intent(this, (Class<?>) ScanActivity.class), REQ_SCAN);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$9(View view) {
+        armNfcRead();
+    }
+
+    @Override // android.app.Activity
+    protected void onActivityResult(int i, int i2, Intent intent) {
+        super.onActivityResult(i, i2, intent);
+        if (i2 != -1 || intent == null) {
             return;
         }
-        if (ContactCard.parse(text) != null) {
-            status.setText("That's a contact card, and cards travel by "
-                    + "sound now — ask the other phone to play it and listen "
-                    + "from Contacts (Listen for a card). This screen only "
-                    + "takes profile codes.");
+        if (i == REQ_SCAN) {
+            String stringExtra = intent.getStringExtra(ScanActivity.RESULT_TEXT);
+            if (stringExtra != null) {
+                onScanned(stringExtra);
+                return;
+            }
             return;
         }
-        if (ChatPage.parseChatKey(text) != null) {
-            status.setText("That's a chat key, and keys travel by sound "
-                    + "now — ask the other phone to play it and listen from "
-                    + "Chat (Listen). This screen only takes profile codes.");
+        if (i == REQ_PICK_FILE && intent.getData() != null) {
+            readPickedFile(intent.getData());
+        }
+    }
+
+    private void readPickedFile(final Uri uri) {
+        new Thread(new Runnable() { // from class: app.control.launcher.ImportActivity$$ExternalSyntheticLambda15
+            @Override // java.lang.Runnable
+            public final void run() {
+                ImportActivity.this.lambda$readPickedFile$12(uri);
+            }
+        }).start();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX WARN: Code duplicated, block: B:32:0x004f A[EXC_TOP_SPLITTER, SYNTHETIC] */
+    public /* synthetic */ void lambda$readPickedFile$12(Uri uri) {
+        try (InputStream inputStreamOpenInputStream = getContentResolver().openInputStream(uri);
+                BufferedReader bufferedReader = new BufferedReader(
+                        new InputStreamReader(inputStreamOpenInputStream, StandardCharsets.UTF_8))) {
+            StringBuilder sb = new StringBuilder();
+            char[] cArr = new char[8192];
+            int i;
+            while ((i = bufferedReader.read(cArr)) > 0) {
+                sb.append(cArr, 0, i);
+            }
+            final JSONObject jSONObject = new JSONObject(sb.toString());
+            runOnUiThread(new Runnable() { // from class: app.control.launcher.ImportActivity$$ExternalSyntheticLambda19
+                @Override // java.lang.Runnable
+                public final void run() {
+                    ImportActivity.this.lambda$readPickedFile$10(jSONObject);
+                }
+            });
+        } catch (Exception e) {
+            runOnUiThread(new Runnable() { // from class: app.control.launcher.ImportActivity$$ExternalSyntheticLambda20
+                @Override // java.lang.Runnable
+                public final void run() {
+                    ImportActivity.this.lambda$readPickedFile$11();
+                }
+            });
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$readPickedFile$11() {
+        this.status.setText("That file isn't a Control profile export.");
+    }
+
+    private void onScanned(String str) {
+        if (ChannelInvite.isInvite(str)) {
+            this.status.setText("That's a channel invite, and invites travel by sound now — ask the other phone to play the join sound and listen from the Walkie page (Listen for invite). This screen only takes profile codes.");
+            return;
+        }
+        if (ContactCard.parse(str) != null) {
+            this.status.setText("That's a contact card, and cards travel by sound now — ask the other phone to play it and listen from Contacts (Listen for a card). This screen only takes profile codes.");
+            return;
+        }
+        if (ChatPage.parseChatKey(str) != null) {
+            this.status.setText("That's a chat key, and keys travel by sound now — ask the other phone to play it and listen from Chat (Listen). This screen only takes profile codes.");
             return;
         }
         try {
-            JSONObject o = new JSONObject(text);
-            if (ProfileCrypto.isQrFullPayload(o)) {
-                status.setText("Decrypting…");
-                new Thread(() -> {
-                    try {
-                        String plain = ProfileCrypto.decryptQrPayload(o);
-                        runOnUiThread(() -> install(plain));
-                    } catch (Exception e) {
-                        runOnUiThread(() -> status.setText(
-                                "That QR didn't decrypt — is it a Control profile QR?"));
+            final JSONObject jSONObject = new JSONObject(str);
+            if (ProfileCrypto.isQrFullPayload(jSONObject)) {
+                this.status.setText("Decrypting…");
+                new Thread(new Runnable() { // from class: app.control.launcher.ImportActivity$$ExternalSyntheticLambda14
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        ImportActivity.this.lambda$onScanned$15(jSONObject);
                     }
                 }).start();
-            } else if (ProfileCrypto.isKeyPayload(o)) {
-                onKeyPayload(text);
-            } else if (ProfileCrypto.isEnvelope(o)) {
-                onEnvelope(o);
+            } else if (ProfileCrypto.isKeyPayload(jSONObject)) {
+                onKeyPayload(str);
+            } else if (!ProfileCrypto.isEnvelope(jSONObject)) {
+                this.status.setText("That QR isn't a Control profile code.");
             } else {
-                status.setText("That QR isn't a Control profile code.");
+                lambda$readPickedFile$10(jSONObject);
             }
         } catch (Exception e) {
-            status.setText("That QR isn't a Control profile code.");
+            this.status.setText("That QR isn't a Control profile code.");
         }
     }
 
-    private void onEnvelope(JSONObject env) {
-        if (!ProfileCrypto.isEnvelope(env)) {
-            status.setText("That file isn't an encrypted Control export.");
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onScanned$15(JSONObject jSONObject) {
+        try {
+            final String strDecryptQrPayload = ProfileCrypto.decryptQrPayload(jSONObject);
+            runOnUiThread(new Runnable() { // from class: app.control.launcher.ImportActivity$$ExternalSyntheticLambda1
+                @Override // java.lang.Runnable
+                public final void run() {
+                    ImportActivity.this.lambda$onScanned$13(strDecryptQrPayload);
+                }
+            });
+        } catch (Exception e) {
+            runOnUiThread(new Runnable() { // from class: app.control.launcher.ImportActivity$$ExternalSyntheticLambda2
+                @Override // java.lang.Runnable
+                public final void run() {
+                    ImportActivity.this.lambda$onScanned$14();
+                }
+            });
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onScanned$14() {
+        this.status.setText("That QR didn't decrypt — is it a Control profile QR?");
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX INFO: renamed from: onEnvelope, reason: merged with bridge method [inline-methods] */
+    public void lambda$readPickedFile$10(JSONObject jSONObject) {
+        if (!ProfileCrypto.isEnvelope(jSONObject)) {
+            this.status.setText("That file isn't an encrypted Control export.");
             return;
         }
-        pendingEnvelope = env;
-        String mode = env.optString("mode", "");
-        passphraseBox.setVisibility("passphrase".equals(mode) ? View.VISIBLE : View.GONE);
-        keyBox.setVisibility("key".equals(mode) ? View.VISIBLE : View.GONE);
-        if ("passphrase".equals(mode)) {
-            status.setText("File loaded. Enter its passphrase.");
-        } else if ("key".equals(mode)) {
-            status.setText("File loaded. It needs its key — scan, tap, or paste it.");
-            if (pendingKeyPayload != null) onKeyPayload(pendingKeyPayload);
-        } else {
-            status.setText("Unknown export mode in that file.");
+        this.pendingEnvelope = jSONObject;
+        String strOptString = jSONObject.optString("mode", "");
+        this.passphraseBox.setVisibility("passphrase".equals(strOptString) ? 0 : 8);
+        this.keyBox.setVisibility("key".equals(strOptString) ? 0 : 8);
+        if ("passphrase".equals(strOptString)) {
+            this.status.setText("File loaded. Enter its passphrase.");
+            return;
         }
+        if ("key".equals(strOptString)) {
+            this.status.setText("File loaded. It needs its key — scan, tap, or paste it.");
+            if (this.pendingKeyPayload != null) {
+                onKeyPayload(this.pendingKeyPayload);
+                return;
+            }
+            return;
+        }
+        this.status.setText("Unknown export mode in that file.");
     }
 
-    private void onKeyPayload(String text) {
+    private void onKeyPayload(String str) {
         try {
-            JSONObject payload = new JSONObject(text);
-            if (!ProfileCrypto.isKeyPayload(payload)) {
-                status.setText("That isn't a Control key.");
+            JSONObject jSONObject = new JSONObject(str);
+            if (!ProfileCrypto.isKeyPayload(jSONObject)) {
+                this.status.setText("That isn't a Control key.");
                 return;
             }
-            pendingKeyPayload = text;
-            if (pendingEnvelope == null) {
-                keyBox.setVisibility(View.VISIBLE);
-                status.setText("Key received. Now pick the encrypted profile file.");
-                return;
-            }
-            String expected = payload.getString("h");
-            String actual = ProfileCrypto.ciphertextHash(pendingEnvelope);
-            if (!expected.equals(actual)) {
-                status.setText("This key doesn't match the file (fingerprint "
-                        + "mismatch) — nothing was imported.");
-                return;
-            }
-            byte[] keyBytes = Base64.decode(payload.getString("k"), Base64.DEFAULT);
-            status.setText("Fingerprint matches. Decrypting…");
-            new Thread(() -> {
-                try {
-                    String plain = ProfileCrypto.decryptWithKey(pendingEnvelope, keyBytes);
-                    runOnUiThread(() -> install(plain));
-                } catch (Exception e) {
-                    runOnUiThread(() -> status.setText("Decryption failed."));
+            this.pendingKeyPayload = str;
+            if (this.pendingEnvelope == null) {
+                this.keyBox.setVisibility(0);
+                this.status.setText("Key received. Now pick the encrypted profile file.");
+            } else {
+                if (!jSONObject.getString("h").equals(ProfileCrypto.ciphertextHash(this.pendingEnvelope))) {
+                    this.status.setText("This key doesn't match the file (fingerprint mismatch) — nothing was imported.");
+                    return;
                 }
-            }).start();
+                final byte[] bArrDecode = Base64.decode(jSONObject.getString("k"), 0);
+                this.status.setText("Fingerprint matches. Decrypting…");
+                new Thread(new Runnable() { // from class: app.control.launcher.ImportActivity$$ExternalSyntheticLambda13
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        ImportActivity.this.lambda$onKeyPayload$18(bArrDecode);
+                    }
+                }).start();
+            }
         } catch (Exception e) {
-            status.setText("That isn't a Control key.");
+            this.status.setText("That isn't a Control key.");
         }
     }
 
-    // ---- NFC ----
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onKeyPayload$18(byte[] bArr) {
+        try {
+            final String strDecryptWithKey = ProfileCrypto.decryptWithKey(this.pendingEnvelope, bArr);
+            runOnUiThread(new Runnable() { // from class: app.control.launcher.ImportActivity$$ExternalSyntheticLambda16
+                @Override // java.lang.Runnable
+                public final void run() {
+                    ImportActivity.this.lambda$onScanned$13(strDecryptWithKey);
+                }
+            });
+        } catch (Exception e) {
+            runOnUiThread(new Runnable() { // from class: app.control.launcher.ImportActivity$$ExternalSyntheticLambda17
+                @Override // java.lang.Runnable
+                public final void run() {
+                    ImportActivity.this.lambda$onKeyPayload$17();
+                }
+            });
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onKeyPayload$17() {
+        this.status.setText("Decryption failed.");
+    }
 
     private void armNfcRead() {
-        NfcAdapter adapter = NfcAdapter.getDefaultAdapter(this);
-        if (adapter == null) {
-            status.setText("This phone has no NFC.");
-            return;
-        }
-        if (!adapter.isEnabled()) {
-            status.setText("NFC is off — turn it on in system settings.");
-            return;
-        }
-        status.setText("Hold the tag against the back of the phone…");
-        adapter.enableReaderMode(this, tag -> {
-            String text = null;
-            try {
-                Ndef ndef = Ndef.get(tag);
-                if (ndef != null) {
-                    ndef.connect();
-                    NdefMessage msg = ndef.getNdefMessage();
-                    ndef.close();
-                    if (msg != null && msg.getRecords().length > 0) {
-                        text = textFromRecord(msg.getRecords()[0]);
-                    }
+        NfcAdapter defaultAdapter = NfcAdapter.getDefaultAdapter(this);
+        if (defaultAdapter == null) {
+            this.status.setText("This phone has no NFC.");
+        } else if (!defaultAdapter.isEnabled()) {
+            this.status.setText("NFC is off — turn it on in system settings.");
+        } else {
+            this.status.setText("Hold the tag against the back of the phone…");
+            defaultAdapter.enableReaderMode(this, new NfcAdapter.ReaderCallback() { // from class: app.control.launcher.ImportActivity$$ExternalSyntheticLambda3
+                @Override // android.nfc.NfcAdapter.ReaderCallback
+                public final void onTagDiscovered(Tag tag) {
+                    ImportActivity.this.lambda$armNfcRead$20(tag);
                 }
-            } catch (Exception ignored) {
-            }
-            final String payload = text;
-            runOnUiThread(() -> {
-                if (payload != null) onKeyPayload(payload);
-                else status.setText("Couldn't read a key from that tag.");
-            });
-        }, NfcAdapter.FLAG_READER_NFC_A | NfcAdapter.FLAG_READER_NFC_B
-                | NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK, null);
+            }, TarConstants.PREFIXLEN_XSTAR, null);
+        }
     }
 
-    private static String textFromRecord(NdefRecord record) {
-        byte[] payload = record.getPayload();
-        if (payload.length == 0) return null;
-        // RTD_TEXT: first byte = status (bit 7 UTF-8 flag, low 6 bits = language length)
-        int langLen = payload[0] & 0x3F;
-        boolean utf16 = (payload[0] & 0x80) != 0;
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$armNfcRead$20(Tag tag) {
+        String strTextFromRecord = null;
         try {
-            return new String(payload, 1 + langLen, payload.length - 1 - langLen,
-                    utf16 ? StandardCharsets.UTF_16 : StandardCharsets.UTF_8);
+            Ndef ndef = Ndef.get(tag);
+            if (ndef != null) {
+                ndef.connect();
+                NdefMessage ndefMessage = ndef.getNdefMessage();
+                ndef.close();
+                if (ndefMessage != null && ndefMessage.getRecords().length > 0) {
+                    strTextFromRecord = textFromRecord(ndefMessage.getRecords()[0]);
+                }
+            }
+        } catch (Exception e) {
+        }
+        final String strTextFromRecordCapture = strTextFromRecord; // M2: capture copy; assigned in the try above
+        runOnUiThread(new Runnable() { // from class: app.control.launcher.ImportActivity$$ExternalSyntheticLambda0
+            @Override // java.lang.Runnable
+            public final void run() {
+                ImportActivity.this.lambda$armNfcRead$19(strTextFromRecordCapture);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$armNfcRead$19(String str) {
+        if (str == null) {
+            this.status.setText("Couldn't read a key from that tag.");
+        } else {
+            onKeyPayload(str);
+        }
+    }
+
+    private static String textFromRecord(NdefRecord ndefRecord) {
+        byte[] payload = ndefRecord.getPayload();
+        if (payload.length == 0) {
+            return null;
+        }
+        int i = payload[0] & 63;
+        try {
+            return new String(payload, i + 1, (payload.length - 1) - i, (payload[0] & 128) != 0 ? StandardCharsets.UTF_16 : StandardCharsets.UTF_8);
         } catch (Exception e) {
             return null;
         }
     }
 
-    // ---- install ----
-
-    private void install(String plainJson) {
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX INFO: renamed from: install, reason: merged with bridge method [inline-methods] and merged with bridge method [inline-methods] and merged with bridge method [inline-methods] */
+    public void lambda$onScanned$13(String str) {
         try {
-            JSONObject profile = new JSONObject(plainJson);
-            String error = Profile.install(this, profile);
-            if (error != null) {
-                status.setText(error);
+            String strInstall = Profile.install(this, new JSONObject(str));
+            if (strInstall != null) {
+                this.status.setText(strInstall);
                 return;
             }
-            // The identity key DID travel — it is inside the profile,
-            // by design: after import, this phone IS the imported
-            // identity (chat and walkie memberships come with it).
-            // Clear any stale "registered" flag so the key registers
-            // fresh with the relay under its own name.
-            Prefs.get(this).edit()
-                    .remove(Prefs.KEY_RELAY_REGISTERED)
-                    .remove(Prefs.KEY_RELAY_REG_ATTEMPT)
-                    .putBoolean(Prefs.KEY_FIRSTRUN_DONE, true)
-                    .apply();
-            Toast.makeText(this,
-                    "Profile imported — this phone now carries that "
-                            + "profile's identity key.",
-                    Toast.LENGTH_LONG).show();
-            // Setup (v1.15) starts this activity for a result and
-            // advances on RESULT_OK. Standalone callers ignore
-            // the result, so this changes nothing for them.
-            setResult(RESULT_OK);
+            Prefs.get(this).edit().remove(Prefs.KEY_RELAY_REGISTERED).remove(Prefs.KEY_RELAY_REG_ATTEMPT).putBoolean(Prefs.KEY_FIRSTRUN_DONE, true).apply();
+            Toast.makeText(this, "Profile imported — this phone now carries that profile's identity key.", 1).show();
+            setResult(-1);
             finish();
         } catch (Exception e) {
-            status.setText("The decrypted file wasn't a valid profile.");
+            this.status.setText("The decrypted file wasn't a valid profile.");
         }
     }
 }

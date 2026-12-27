@@ -1,3 +1,4 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import android.content.Context;
@@ -7,278 +8,257 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.VpnService;
 import android.util.Log;
+import java.text.SimpleDateFormat;
+import java.util.ArrayDeque;
+import java.util.Date;
+import java.util.Iterator;
+import java.util.Locale;
+import org.apache.commons.lang3.StringUtils;
 
-/**
- * Mesh internet coordination helpers (v1.10): toggle prefs, the
- * online check, the VPN-slot rules, and the intents/broadcasts
- * shared by the Connections UI, the coordinator service, and the
- * NAT service.
- *
- * THE VPN-SLOT RULES (one slot, two services — stated precisely):
- *  - Starting NAT while the filter is on PARKS the filter: the
- *    filter service is stopped, KEY_FILTER_PARKED is set, and NAT
- *    runs with blocklist enforcement included. Ad blocking is
- *    never silently dropped.
- *  - Stopping NAT RESTORES the filter if it was parked — but only
- *    when VPN consent is already granted (VpnService.prepare()
- *    returns null). If consent was revoked, the filter stays off
- *    and the audit log says so honestly.
- *  - Turning the filter on while NAT runs stops NAT first WITHOUT
- *    restoring (the filter start that follows takes the slot).
- *  - If the system revokes the NAT VPN, NAT_ON clears and the
- *    parked filter is restored by the same rule.
- *  - reconcile() is the backstop: any entry point that runs while
- *    NAT is not running restores a parked filter.
- */
 public final class MeshInternet {
-
-    private static final String TAG = "MeshInternet";
-
-    // Broadcast: the coordinator's state changed; extras carry the
-    // state string, gateway name, and client count.
-    public static final String ACTION_MESH_STATE_CHANGED =
-            "app.control.launcher.MESH_STATE_CHANGED";
-    public static final String EXTRA_STATE = "mesh_state";
-    public static final String EXTRA_GATEWAY_NAME = "mesh_gateway_name";
-    public static final String EXTRA_CLIENTS = "mesh_clients";
-
-    // Broadcast: P2P peer list for the "Find nearby phones" dialog.
-    // Extra EXTRA_PEERS holds String[] of "name|address".
+    public static final String ACTION_CONNECT_PEER = "app.control.launcher.MESH_CONNECT_PEER";
+    public static final String ACTION_DISCOVER_PEERS = "app.control.launcher.MESH_DISCOVER_PEERS";
+    public static final String ACTION_GATEWAY_FAILED = "app.control.launcher.MESH_GATEWAY_FAILED";
+    public static final String ACTION_MESH_STATE_CHANGED = "app.control.launcher.MESH_STATE_CHANGED";
     public static final String ACTION_PEERS = "app.control.launcher.MESH_PEERS";
-    public static final String EXTRA_PEERS = "mesh_peers";
-
-    // Service actions (MeshInternetService).
     public static final String ACTION_RECONCILE = "app.control.launcher.MESH_RECONCILE";
-    public static final String ACTION_DISCOVER_PEERS =
-            "app.control.launcher.MESH_DISCOVER_PEERS";
-    public static final String ACTION_CONNECT_PEER =
-            "app.control.launcher.MESH_CONNECT_PEER";
-    public static final String EXTRA_PEER_ADDR = "mesh_peer_addr";
-    // The NAT service reports a gateway that failed, so the
-    // coordinator backs off it for a while instead of flapping.
-    public static final String ACTION_GATEWAY_FAILED =
-            "app.control.launcher.MESH_GATEWAY_FAILED";
+    public static final String EXTRA_CLIENTS = "mesh_clients";
+    public static final String EXTRA_GATEWAY_NAME = "mesh_gateway_name";
     public static final String EXTRA_GW_PUB = "mesh_gw_pub";
-
-    // States (also the UI's vocabulary).
-    public static final String STATE_OFF = "off";
+    public static final String EXTRA_PEERS = "mesh_peers";
+    public static final String EXTRA_PEER_ADDR = "mesh_peer_addr";
+    public static final String EXTRA_STATE = "mesh_state";
     public static final String STATE_IDLE = "idle";
+    public static final String STATE_NEEDS_CONSENT = "needs_consent";
+    public static final String STATE_NO_PERMISSION = "no_permission";
+    public static final String STATE_OFF = "off";
+    public static final String STATE_SEARCHING = "searching";
     public static final String STATE_SHARING = "sharing";
     public static final String STATE_SHARING_NO_INTERNET = "sharing_no_internet";
     public static final String STATE_USING = "using";
-    public static final String STATE_SEARCHING = "searching";
-    public static final String STATE_NEEDS_CONSENT = "needs_consent";
-    public static final String STATE_NO_PERMISSION = "no_permission";
-
-    /** Latest coordinator state (written by the service). */
-    public static volatile String state = STATE_OFF;
+    public static final String STATE_WIFI_OFF = "wifi_off";
+    private static final String TAG = "MeshInternet";
+    public static volatile String state = "off";
     public static volatile String gatewayName = null;
     public static volatile int clientCount = 0;
     public static volatile boolean serviceAlive = false;
+    private static final ArrayDeque<String> DIAG = new ArrayDeque<>();
+    private static String lastDiagLine = "";
 
-    private MeshInternet() {}
-
-    // ---- toggles ----
-
-    /** "Share mobile data with the mesh" — DEFAULT OFF. */
-    public static boolean shareOn(Context c) {
-        return Prefs.get(c).getBoolean(Prefs.KEY_MESH_SHARE, false);
+    public static boolean hasValidatedInternet(Context context) {
+        return MeshHotspotGuard.hasValidatedInternet(context);
     }
 
-    /** "Use mesh internet when offline" — DEFAULT ON. */
-    public static boolean useOn(Context c) {
-        return Prefs.get(c).getBoolean(Prefs.KEY_MESH_USE, true);
+    public static boolean shareOn(Context context) {
+        return MeshHotspotGuard.shareOn(context);
     }
 
-    public static boolean natOn(Context c) {
-        return Prefs.get(c).getBoolean(Prefs.KEY_MESH_NAT_ON, false);
+    public static synchronized void diag(Context context, String str) {
+        if (str != null) {
+            if (!str.equals(lastDiagLine)) {
+                lastDiagLine = str;
+                DIAG.addLast(new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date()) + StringUtils.SPACE + str);
+                while (DIAG.size() > 14) {
+                    DIAG.removeFirst();
+                }
+                if (context != null) {
+                    OwnLog.log(context, "Mesh internet", str);
+                    broadcastState(context);
+                }
+            }
+        }
     }
 
-    public static void setShare(Context c, boolean on) {
-        Prefs.get(c).edit().putBoolean(Prefs.KEY_MESH_SHARE, on).apply();
+    public static synchronized String diagText() {
+        if (DIAG.isEmpty()) {
+            return "No mesh stages recorded yet — open this on both phones; each names its stage here.";
+        }
+        StringBuilder sb = new StringBuilder();
+        Iterator<String> it = DIAG.iterator();
+        while (it.hasNext()) {
+            sb.append(it.next()).append('\n');
+        }
+        return sb.toString().trim();
     }
 
-    public static void setUse(Context c, boolean on) {
-        Prefs.get(c).edit().putBoolean(Prefs.KEY_MESH_USE, on).apply();
+    private MeshInternet() {
     }
 
-    // ---- connectivity ----
+    public static boolean useOn(Context context) {
+        return Prefs.get(context).getBoolean(Prefs.KEY_MESH_USE, true);
+    }
 
-    /** True when the active network is validated (real internet),
-     *  on any transport. */
-    public static boolean hasValidatedInternet(Context c) {
+    public static boolean natOn(Context context) {
+        return Prefs.get(context).getBoolean(Prefs.KEY_MESH_NAT_ON, false);
+    }
+
+    public static void setUse(Context context, boolean z) {
+        Prefs.get(context).edit().putBoolean(Prefs.KEY_MESH_USE, z).apply();
+    }
+
+    public static String transportType(Context context) {
+        Network activeNetwork;
+        NetworkCapabilities networkCapabilities;
         try {
-            ConnectivityManager cm =
-                    (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
-            if (cm == null) return false;
-            Network net = cm.getActiveNetwork();
-            if (net == null) return false;
-            NetworkCapabilities caps = cm.getNetworkCapabilities(net);
-            return caps != null
-                    && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+            ConnectivityManager connectivityManager = (ConnectivityManager) context.getSystemService("connectivity");
+            if (connectivityManager == null || (activeNetwork = connectivityManager.getActiveNetwork()) == null || (networkCapabilities = connectivityManager.getNetworkCapabilities(activeNetwork)) == null) {
+                return "other";
+            }
+            if (networkCapabilities.hasTransport(0)) {
+                return "cellular";
+            }
+            return networkCapabilities.hasTransport(1) ? "wifi" : "other";
+        } catch (Exception e) {
+            return "other";
+        }
+    }
+
+    public static boolean vpnConsentGranted(Context context) {
+        try {
+            return VpnService.prepare(context) == null;
         } catch (Exception e) {
             return false;
         }
     }
 
-    /** "cellular", "wifi", or "other" for the active network. */
-    public static String transportType(Context c) {
-        try {
-            ConnectivityManager cm =
-                    (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
-            if (cm == null) return "other";
-            Network net = cm.getActiveNetwork();
-            if (net == null) return "other";
-            NetworkCapabilities caps = cm.getNetworkCapabilities(net);
-            if (caps == null) return "other";
-            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return "cellular";
-            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return "wifi";
-            return "other";
-        } catch (Exception e) {
-            return "other";
+    public static void reconcile(Context context, boolean z) {
+        if (!natOn(context) && Prefs.get(context).getBoolean(Prefs.KEY_FILTER_PARKED, false)) {
+            restoreParkedFilter(context);
         }
-    }
-
-    /** True when VPN consent is already granted (no prompt needed). */
-    public static boolean vpnConsentGranted(Context c) {
-        try {
-            return VpnService.prepare(c) == null;
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    // ---- service lifecycle ----
-
-    /** Starts the coordinator if either toggle demands it, and asks
-     *  it to reconcile. Safe to call from anywhere, any time. */
-    public static void reconcile(Context c, boolean poke) {
-        // Backstop: a parked filter with NAT not running is restored
-        // here, covering the system-kill path where no service runs.
-        if (!natOn(c) && Prefs.get(c).getBoolean(Prefs.KEY_FILTER_PARKED, false)) {
-            restoreParkedFilter(c);
-        }
-        if (!shareOn(c) && !useOn(c)) {
+        if (PowerSaver.isActive(context)) {
+            try {
+                if (natOn(context)) {
+                    stopNat(context, true);
+                }
+            } catch (Throwable th) {
+            }
             if (serviceAlive) {
-                Intent stop = new Intent(c, MeshInternetService.class);
-                stop.setAction(ACTION_RECONCILE);
-                c.startService(stop); // the service stops itself
+                Intent intent = new Intent(context, (Class<?>) MeshInternetService.class);
+                intent.setAction(ACTION_RECONCILE);
+                try {
+                    context.startService(intent);
+                    return;
+                } catch (Throwable th2) {
+                    return;
+                }
             }
             return;
         }
-        Intent i = new Intent(c, MeshInternetService.class);
-        i.setAction(ACTION_RECONCILE);
+        if (!shareOn(context) && !useOn(context)) {
+            if (serviceAlive) {
+                Intent intent2 = new Intent(context, (Class<?>) MeshInternetService.class);
+                intent2.setAction(ACTION_RECONCILE);
+                context.startService(intent2);
+                return;
+            }
+            return;
+        }
+        Intent intent3 = new Intent(context, (Class<?>) MeshInternetService.class);
+        intent3.setAction(ACTION_RECONCILE);
         try {
-            c.startForegroundService(i);
+            context.startForegroundService(intent3);
         } catch (Exception e) {
             Log.w(TAG, "reconcile start failed: " + e.getMessage());
         }
     }
 
-    public static void broadcastState(Context c) {
-        Intent b = new Intent(ACTION_MESH_STATE_CHANGED);
-        b.putExtra(EXTRA_STATE, state);
-        b.putExtra(EXTRA_GATEWAY_NAME, gatewayName);
-        b.putExtra(EXTRA_CLIENTS, clientCount);
-        c.sendBroadcast(b);
+    public static void broadcastState(Context context) {
+        Intent intent = new Intent(ACTION_MESH_STATE_CHANGED);
+        intent.putExtra(EXTRA_STATE, state);
+        intent.putExtra(EXTRA_GATEWAY_NAME, gatewayName);
+        intent.putExtra(EXTRA_CLIENTS, clientCount);
+        context.sendBroadcast(intent);
     }
 
-    // ---- VPN-slot rules ----
-
-    /** Starts NAT through the given gateway, parking the filter
-     *  first when it is on. */
-    public static void startNat(Context c, String gwAddr, int gwPort,
-                                String gwPubB64, String gwName) {
-        boolean filterOn = Prefs.get(c).getBoolean(Prefs.KEY_FILTER_ON, false);
-        if (filterOn) {
-            Prefs.get(c).edit().putBoolean(Prefs.KEY_FILTER_PARKED, true).apply();
-            Intent stop = new Intent(c, DnsVpnService.class);
-            stop.setAction(DnsVpnService.ACTION_STOP);
-            c.startService(stop);
+    public static void startNat(Context context, String str, int i, String str2, String str3) {
+        if (PowerSaver.isActive(context)) {
+            return;
         }
-        Prefs.get(c).edit().putBoolean(Prefs.KEY_MESH_NAT_ON, true).apply();
-        Prefs.get(c).edit().putString(Prefs.KEY_MESH_LAST_GW_NAME, gwName).apply();
-        Intent start = new Intent(c, NatVpnService.class);
-        start.setAction(NatVpnService.ACTION_START);
-        start.putExtra(NatVpnService.EXTRA_GW_ADDR, gwAddr);
-        start.putExtra(NatVpnService.EXTRA_GW_PORT, gwPort);
-        start.putExtra(NatVpnService.EXTRA_GW_PUB, gwPubB64);
-        start.putExtra(NatVpnService.EXTRA_GW_NAME, gwName);
+        if (Prefs.get(context).getBoolean(Prefs.KEY_FILTER_ON, false)) {
+            Prefs.get(context).edit().putBoolean(Prefs.KEY_FILTER_PARKED, true).apply();
+            Intent intent = new Intent(context, (Class<?>) DnsVpnService.class);
+            intent.setAction(DnsVpnService.ACTION_STOP);
+            context.startService(intent);
+        }
+        Prefs.get(context).edit().putBoolean(Prefs.KEY_MESH_NAT_ON, true).apply();
+        Prefs.get(context).edit().putString(Prefs.KEY_MESH_LAST_GW_NAME, str3).apply();
+        Intent intent2 = new Intent(context, (Class<?>) NatVpnService.class);
+        intent2.setAction(NatVpnService.ACTION_START);
+        intent2.putExtra(NatVpnService.EXTRA_GW_ADDR, str);
+        intent2.putExtra(NatVpnService.EXTRA_GW_PORT, i);
+        intent2.putExtra("mesh_gw_pub", str2);
+        intent2.putExtra(NatVpnService.EXTRA_GW_NAME, str3);
         try {
-            c.startForegroundService(start);
+            context.startForegroundService(intent2);
         } catch (Exception e) {
             Log.w(TAG, "startNat failed: " + e.getMessage());
-            onNatFailed(c);
+            onNatFailed(context);
         }
     }
 
-    /** Stops NAT. When restore is true, a parked filter is
-     *  restarted (consent permitting); when false, the parked flag
-     *  is simply cleared — the caller is starting the filter
-     *  itself. */
-    public static void stopNat(Context c, boolean restore) {
-        if (!natOn(c)
-                && !Prefs.get(c).getBoolean(Prefs.KEY_FILTER_PARKED, false)) {
+    public static void stopNat(Context context, boolean z) {
+        if (!natOn(context) && !Prefs.get(context).getBoolean(Prefs.KEY_FILTER_PARKED, false)) {
             return;
         }
-        Prefs.get(c).edit().putBoolean(Prefs.KEY_MESH_NAT_ON, false).apply();
-        Intent stop = new Intent(c, NatVpnService.class);
-        stop.setAction(NatVpnService.ACTION_STOP);
-        c.startService(stop);
-        if (Prefs.get(c).getBoolean(Prefs.KEY_FILTER_PARKED, false)) {
-            Prefs.get(c).edit().putBoolean(Prefs.KEY_FILTER_PARKED, false).apply();
-            if (restore) {
-                startFilterIfConsented(c);
+        Prefs.get(context).edit().putBoolean(Prefs.KEY_MESH_NAT_ON, false).apply();
+        Intent intent = new Intent(context, (Class<?>) NatVpnService.class);
+        intent.setAction(NatVpnService.ACTION_STOP);
+        context.startService(intent);
+        if (Prefs.get(context).getBoolean(Prefs.KEY_FILTER_PARKED, false)) {
+            Prefs.get(context).edit().putBoolean(Prefs.KEY_FILTER_PARKED, false).apply();
+            if (z) {
+                startFilterIfConsented(context);
             }
         }
-        broadcastState(c);
+        broadcastState(context);
     }
 
-    /** NAT failed to start or died: clear the flag, restore a
-     *  parked filter, tell the UI. */
-    public static void onNatFailed(Context c) {
-        onNatFailed(c, null);
+    public static void onNatFailed(Context context) {
+        onNatFailed(context, null);
     }
 
-    /** Same, plus telling the coordinator which gateway failed so
-     *  it backs off that gateway for a while. */
-    public static void onNatFailed(Context c, String gwPubB64) {
-        Prefs.get(c).edit().putBoolean(Prefs.KEY_MESH_NAT_ON, false).apply();
-        if (Prefs.get(c).getBoolean(Prefs.KEY_FILTER_PARKED, false)) {
-            Prefs.get(c).edit().putBoolean(Prefs.KEY_FILTER_PARKED, false).apply();
-            startFilterIfConsented(c);
+    public static void onNatFailed(Context context, String str) {
+        Prefs.get(context).edit().putBoolean(Prefs.KEY_MESH_NAT_ON, false).apply();
+        if (Prefs.get(context).getBoolean(Prefs.KEY_FILTER_PARKED, false)) {
+            Prefs.get(context).edit().putBoolean(Prefs.KEY_FILTER_PARKED, false).apply();
+            startFilterIfConsented(context);
         }
-        if (gwPubB64 != null && serviceAlive) {
-            Intent failed = new Intent(c, MeshInternetService.class);
-            failed.setAction(ACTION_GATEWAY_FAILED);
-            failed.putExtra(EXTRA_GW_PUB, gwPubB64);
-            c.startService(failed);
+        if (str != null && serviceAlive) {
+            Intent intent = new Intent(context, (Class<?>) MeshInternetService.class);
+            intent.setAction(ACTION_GATEWAY_FAILED);
+            intent.putExtra("mesh_gw_pub", str);
+            context.startService(intent);
         }
-        broadcastState(c);
+        broadcastState(context);
     }
 
-    /** The system revoked the NAT VPN: same as a failure. */
-    public static void onNatRevoked(Context c) {
-        onNatFailed(c);
+    public static void onNatRevoked(Context context) {
+        onNatFailed(context);
     }
 
-    public static void restoreParkedFilter(Context c) {
-        if (!Prefs.get(c).getBoolean(Prefs.KEY_FILTER_PARKED, false)) return;
-        Prefs.get(c).edit().putBoolean(Prefs.KEY_FILTER_PARKED, false).apply();
-        startFilterIfConsented(c);
+    public static void restoreParkedFilter(Context context) {
+        if (Prefs.get(context).getBoolean(Prefs.KEY_FILTER_PARKED, false)) {
+            Prefs.get(context).edit().putBoolean(Prefs.KEY_FILTER_PARKED, false).apply();
+            startFilterIfConsented(context);
+        }
     }
 
-    private static void startFilterIfConsented(Context c) {
-        if (!vpnConsentGranted(c)) {
-            OwnLog.log(c, "Mesh internet",
-                    "Ad filter was parked for mesh internet but VPN permission "
-                            + "is gone — the filter stays off until you turn it on.");
+    private static void startFilterIfConsented(Context context) {
+        if (VpnRemove280.isRemoved(context)) {
             return;
         }
-        Intent start = new Intent(c, DnsVpnService.class);
-        start.setAction(DnsVpnService.ACTION_START);
+        if (PsiphonShare.vpnActive(context) && PsiphonShare.psiphonPackage(context) != null) {
+            diag(context, "Filter restore skipped: Psiphon VPN is active and Android allows one VPN at a time — starting Control's filter would kill Psiphon.");
+            return;
+        }
+        if (!vpnConsentGranted(context)) {
+            OwnLog.log(context, "Mesh internet", "Ad filter was parked for mesh internet but VPN permission is gone — the filter stays off until you turn it on.");
+            return;
+        }
+        Intent intent = new Intent(context, (Class<?>) DnsVpnService.class);
+        intent.setAction(DnsVpnService.ACTION_START);
         try {
-            c.startForegroundService(start);
+            context.startForegroundService(intent);
         } catch (Exception e) {
             Log.w(TAG, "filter restore failed: " + e.getMessage());
         }

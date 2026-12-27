@@ -1,11 +1,7 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import android.util.Base64;
-import android.util.Log;
-
-import org.json.JSONArray;
-import org.json.JSONObject;
-
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -14,666 +10,656 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
-
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
+import org.bouncycastle.asn1.eac.EACTags;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
-/**
- * The walkie-talkie group network over Wi-Fi Direct.
- *
- * Topology, honestly: a Wi-Fi Direct group is a star. One device is the
- * group owner (GO) and runs the relay socket; every member connects to
- * it; the GO forwards each talk spurt to everyone else. That gives
- * "everyone in range of the group hears everyone" — and it is also the
- * limit: a member out of the owner's radio range is out of the group.
- * Multi-hop relay beyond the owner is the documented next step, not
- * something this class pretends to do.
- *
- * Wire format: [type:1][length:2][payload]. Types: H hello, W welcome,
- * S spurt start, V voice chunk, E spurt end, T text, M member list,
- * X error. The GO arbitrates the floor: while one member talks, voice
- * from anyone else is dropped at the relay — real half-duplex.
- *
- * Keyed channels: voice payloads are AES-256-GCM encrypted with a key
- * derived (SHA-256) from a shared passphrase. The hello carries a key
- * check value so a wrong passphrase is refused at the door.
- */
 public class MeshNet {
-
-    public interface Listener {
-        void onState(String state);
-        void onMembers(List<String> names);
-        /** null name = floor free. meta is the bridging
-         *  provenance (v1.24) when the spurt arrived relayed
-         *  through a gateway, null for a direct spurt; mid
-         *  is the spurt's sender-minted message id ("" when
-         *  the sender predates it). */
-        void onTalker(String name, BridgeRule.Relayed meta, String mid);
-        /** meta is the bridging provenance (v1.24) when the
-         *  text arrived relayed through a gateway, null for
-         *  a direct text; mid is the text's sender-minted
-         *  message id ("" when the sender predates it).
-         *  wordNote (v1.28) is non-null when the text arrived
-         *  word-coded with a dictionary this build cannot
-         *  decode: the text is then the raw coded payload,
-         *  shown as sent, and the note says why. wire
-         *  (v1.32) is the payload exactly as received and
-         *  coded says whether it arrived coded — the
-         *  long-press view shows the real wire form. */
-        void onText(String from, String text, boolean lowData,
-                    BridgeRule.Relayed meta, String mid, String wordNote,
-                    String wire, boolean coded);
-        void onVoice(byte[] pcm);         // a decoded chunk to play
-        void onSpurtEnd();                // play the roger beep
-        void onChannel(String channelId, String channelName); // from the host's welcome
-    }
-
-    private static final String TAG = "MeshNet";
     static final int PORT = 8989;
-
+    private static final String TAG = "MeshNet";
+    private final String channelId;
+    private final String channelName;
+    private String floorOwner;
+    private int ivCounter;
+    private final byte[] key;
     private final Listener listener;
     private final String myName;
-    private final byte[] key;             // null = open channel
-    private final String channelId;       // the walkie-talkie channel this session serves
-    private final String channelName;
     private volatile boolean running;
-
-    // Host side
+    private Conn selfAsClient;
     private ServerSocket server;
-    private final List<Conn> clients = new CopyOnWriteArrayList<>();
-    private Conn selfAsClient;            // host also plays received audio via listener directly
-    private String floorOwner;            // connection label holding the floor
-
-    // Client side
     private Conn uplink;
+    private final List<Conn> clients = new CopyOnWriteArrayList();
+    private final byte[] sessionSalt = makeSalt();
 
-    private int ivCounter;
+    public interface Listener {
+        void onChannel(String str, String str2);
 
-    public MeshNet(String myName, String passphrase, String channelId,
-                   String channelName, Listener listener) {
-        this.myName = myName;
+        void onMembers(List<String> list);
+
+        void onSpurtEnd();
+
+        void onState(String str);
+
+        void onTalker(String str, BridgeRule.Relayed relayed, String str2);
+
+        void onText(String str, String str2, boolean z, BridgeRule.Relayed relayed, String str3, String str4, String str5, boolean z2);
+
+        void onVoice(byte[] bArr);
+    }
+
+    public MeshNet(String str, String str2, String str3, String str4, Listener listener) {
+        this.myName = str;
         this.listener = listener;
-        this.key = (passphrase == null || passphrase.isEmpty())
-                ? null : sha256(passphrase.getBytes(StandardCharsets.UTF_8));
-        this.channelId = channelId == null ? "" : channelId;
-        this.channelName = channelName == null ? "" : channelName;
+        this.key = (str2 == null || str2.isEmpty()) ? null : sha256(str2.getBytes(StandardCharsets.UTF_8));
+        this.channelId = str3 == null ? "" : str3;
+        this.channelName = str4 == null ? "" : str4;
     }
 
     public String channelId() {
-        return channelId;
+        return this.channelId;
     }
 
     public boolean isKeyed() {
-        return key != null;
+        return this.key != null;
     }
 
-    private String keyCheck() {
-        if (key == null) return "";
-        byte[] material = new byte[key.length + 12];
-        System.arraycopy(key, 0, material, 0, key.length);
-        System.arraycopy("control-mesh".getBytes(StandardCharsets.UTF_8), 0,
-                material, key.length, 12);
-        return Base64.encodeToString(sha256(material), Base64.NO_WRAP);
+    /* JADX INFO: Access modifiers changed from: private */
+    public String keyCheck() {
+        if (this.key == null) {
+            return "";
+        }
+        byte[] bArr = new byte[this.key.length + 12];
+        System.arraycopy(this.key, 0, bArr, 0, this.key.length);
+        System.arraycopy("control-mesh".getBytes(StandardCharsets.UTF_8), 0, bArr, this.key.length, 12);
+        return Base64.encodeToString(sha256(bArr), 2);
     }
-
-    // ---- host ----
 
     public void startHost() {
-        running = true;
-        new Thread(() -> {
-            try {
-                server = new ServerSocket(PORT);
-                listener.onState("Hosting — waiting for people to join");
-                while (running) {
-                    Socket s = server.accept();
-                    Conn conn = new Conn(s, true);
-                    clients.add(conn);
-                    conn.startReader();
-                }
-            } catch (IOException e) {
-                if (running) listener.onState("Hosting failed: " + e.getMessage());
+        this.running = true;
+        new Thread(new Runnable() { // from class: app.control.launcher.MeshNet$$ExternalSyntheticLambda0
+            @Override // java.lang.Runnable
+            public final void run() {
+                MeshNet.this.lambda$startHost$0();
             }
         }, "mesh-server").start();
     }
 
-    // ---- client ----
-
-    public void connectToHost(InetAddress hostAddress) {
-        running = true;
-        new Thread(() -> {
-            Exception last = null;
-            for (int attempt = 0; attempt < 12 && running; attempt++) {
-                try {
-                    Socket s = new Socket(hostAddress, PORT);
-                    uplink = new Conn(s, false);
-                    uplink.sendHello();
-                    uplink.startReader();
-                    listener.onState("Connected");
-                    return;
-                } catch (Exception e) {
-                    last = e;
-                    try {
-                        Thread.sleep(500);
-                    } catch (InterruptedException ignored) {
-                    }
-                }
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$startHost$0() {
+        try {
+            this.server = new ServerSocket(PORT);
+            this.listener.onState("Hosting — waiting for people to join");
+            while (this.running) {
+                Conn conn = new Conn(this.server.accept(), true);
+                this.clients.add(conn);
+                conn.startReader();
             }
-            listener.onState("Could not reach the channel host"
-                    + (last != null ? ": " + last.getMessage() : ""));
+        } catch (IOException e) {
+            if (this.running) {
+                this.listener.onState("Hosting failed: " + e.getMessage());
+            }
+        }
+    }
+
+    public void connectToHost(final InetAddress inetAddress) {
+        this.running = true;
+        new Thread(new Runnable() { // from class: app.control.launcher.MeshNet$$ExternalSyntheticLambda1
+            @Override // java.lang.Runnable
+            public final void run() {
+                MeshNet.this.lambda$connectToHost$1(inetAddress);
+            }
         }, "mesh-connect").start();
     }
 
-    // ---- talking ----
-
-    /** Sends spurt-start, then frames via sendVoice, then spurt-end.
-     *  mid is the spurt's message id, minted by the caller:
-     *  it is the origin identity gateways derive the bridge
-     *  id from (v1.24), and the caller's own relay post uses
-     *  the same id, so a gatewayed copy dedups against the
-     *  originator's own post instead of doubling it. An empty
-     *  mid is minted here, defensively — the packet always
-     *  carries one. */
-    public void beginSpurt(String mid) {
-        broadcastOrSend(new Packet('S', jsonName(mid)));
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$connectToHost$1(InetAddress inetAddress) {
+        Exception e = null;
+        for (int i = 0; i < 12 && this.running; i++) {
+            try {
+                this.uplink = new Conn(new Socket(inetAddress, PORT), false);
+                this.uplink.sendHello();
+                this.uplink.startReader();
+                this.listener.onState("Connected");
+                return;
+            } catch (Exception e2) {
+                e = e2;
+                try {
+                    Thread.sleep(500L);
+                } catch (InterruptedException e3) {
+                }
+            }
+        }
+        this.listener.onState("Could not reach the channel host" + (e != null ? ": " + e.getMessage() : ""));
     }
 
-    /** Spurt-start for a BRIDGED burst (v1.24): the packet
-     *  names the ORIGINAL sender and carries the bridging
-     *  provenance, so receivers show who really spoke and
-     *  the loop rules can follow the message. Old receivers
-     *  read only the name and ignore the extra keys. */
-    public void beginSpurtAs(String name, BridgeRule.Relayed meta) {
+    public void beginSpurt(String str) {
+        broadcastOrSend(new Packet('S', jsonName(str)));
+    }
+
+    public void beginSpurtAs(String str, BridgeRule.Relayed relayed) {
         try {
-            JSONObject o = new JSONObject();
-            o.put("name", name);
-            o.put("channel", channelId);
-            BridgeRule.putRelayKeys(o, meta);
-            broadcastOrSend(new Packet('S',
-                    o.toString().getBytes(StandardCharsets.UTF_8)));
-        } catch (Exception ignored) {
+            JSONObject jSONObject = new JSONObject();
+            jSONObject.put(FinderChrome.SORT_NAME, str);
+            jSONObject.put(AudioKeyListenActivity.EXPECT_CHANNEL, this.channelId);
+            BridgeRule.putRelayKeys(jSONObject, relayed);
+            broadcastOrSend(new Packet('S', jSONObject.toString().getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception e) {
         }
     }
 
-    public void sendVoice(byte[] pcm) {
-        byte[] payload = pcm;
-        if (key != null) {
-            payload = encrypt(pcm);
-            if (payload == null) return;
+    public void sendVoice(byte[] bArr) {
+        if (this.key == null || (bArr = encrypt(bArr)) != null) {
+            broadcastOrSend(new Packet('V', bArr));
         }
-        broadcastOrSend(new Packet('V', payload));
     }
 
     public void endSpurt() {
         broadcastOrSend(new Packet('E', new byte[0]));
     }
 
-    public SentText sendText(String text) {
-        return sendText(text, false);
+    public SentText sendText(String str) {
+        return sendText(str, false);
     }
 
-    /** v1.11: low-data texts carry an "ld" flag in the text
-     *  packet so the receiver knows to read them aloud. Old
-     *  receivers ignore the unknown key and show the text
-     *  as usual; the flag is omitted for ordinary texts.
-     *  The host relays text packets verbatim, so the flag
-     *  rides along untouched. */
-    /** Sends a text, returning what was actually put on the
-     *  wire (v1.24/v1.32): the message id minted for it —
-     *  the caller stamps the matching thread entry with the
-     *  derived bridge id, so a gatewayed copy of its own
-     *  text dedups instead of landing twice — plus the
-     *  exact coded wire form, so the entry records the real
-     *  coded form for the long-press view. */
-    /** Puts the text into a 'D' packet, word-coded on the
-     *  "w" key with no marker (v1.32: every message coded,
-     *  the packet type is the self-identifying shape). The
-     *  returned wire form is the exact payload sent. */
-    static String putText(JSONObject o, String text) throws Exception {
-        return putText(o, text, null);
+    static String putText(JSONObject jSONObject, String str) throws Exception {
+        return putText(jSONObject, str, null);
     }
 
-    /** Scope-aware (v1.29): the teach block rides as "wdt"
-     *  when the scope has words to learn. A null scope
-     *  means no teaching (base codes only). */
-    static String putText(JSONObject o, String text, String scope) throws Exception {
-        WordDict.Encoded e = DictStore.encodeForScope(scope, text);
-        String wire = e == null
-                ? WordDict.escapeOnly(text == null ? "" : text) : e.wire;
-        o.put("w", wire);
-        if (e != null && e.teach != null && !e.teach.isEmpty()) {
-            o.put("wdt", e.teach);
-        }
-        return wire;
-    }
-
-    public SentText sendText(String text, boolean lowData) {
-        String mid = java.util.UUID.randomUUID().toString();
-        String wire = "";
-        try {
-            JSONObject o = new JSONObject();
-            o.put("from", myName);
-            wire = putText(o, text, channelId);
-            o.put("channel", channelId);
-            // v1.24: the message id is the origin identity
-            // gateways derive the bridge id from. Old
-            // receivers ignore the unknown key.
-            o.put("mid", mid);
-            if (lowData) o.put("ld", true);
-            broadcastOrSend(new Packet('D', o.toString().getBytes(StandardCharsets.UTF_8)));
-        } catch (Exception ignored) {
-        }
-        return new SentText(mid, wire, text);
-    }
-
-    /** A BRIDGED text (v1.24): the packet names the ORIGINAL
-     *  sender and carries the bridging provenance, so
-     *  receivers show who really wrote it and the loop rules
-     *  can follow the message. The host relays 'D' packets
-     *  verbatim, so the provenance rides along untouched. */
-    public void sendTextAs(String from, String text, boolean lowData,
-                           BridgeRule.Relayed meta) {
-        try {
-            JSONObject o = new JSONObject();
-            o.put("from", from);
-            putText(o, text, channelId);
-            o.put("channel", channelId);
-            if (lowData) o.put("ld", true);
-            BridgeRule.putRelayKeys(o, meta);
-            broadcastOrSend(new Packet('D', o.toString().getBytes(StandardCharsets.UTF_8)));
-        } catch (Exception ignored) {
-        }
-    }
-
-    private byte[] jsonName(String mid) {
-        try {
-            JSONObject o = new JSONObject();
-            o.put("name", myName);
-            o.put("channel", channelId);
-            o.put("mid", mid == null || mid.isEmpty()
-                    ? java.util.UUID.randomUUID().toString() : mid);
-            return o.toString().getBytes(StandardCharsets.UTF_8);
-        } catch (Exception e) {
-            return myName.getBytes(StandardCharsets.UTF_8);
-        }
-    }
-
-    /** Host: relay to members (with floor rules). Client: send to host. */
-    private void broadcastOrSend(Packet p) {
-        if (uplink != null) {
-            uplink.send(p);
-        } else {
-            // I am the host (or standalone). My own spurt claims the floor.
-            synchronized (this) {
-                if (p.type == 'S') floorOwner = "self";
-                if (p.type == 'E') floorOwner = null;
+    static String putText(JSONObject jSONObject, String str, String str2) throws Exception {
+        String strEscapeOnly;
+        WordDict.Encoded encodedEncodeForScope = DictStore.encodeForScope(str2, str);
+        if (encodedEncodeForScope == null) {
+            if (str == null) {
+                str = "";
             }
-            for (Conn c : clients) c.send(p);
-            if (p.type == 'S') listener.onTalker(myName, null, "");
-            if (p.type == 'E') listener.onTalker(null, null, "");
+            strEscapeOnly = WordDict.escapeOnly(str);
+        } else {
+            strEscapeOnly = encodedEncodeForScope.wire;
+        }
+        jSONObject.put("w", strEscapeOnly);
+        if (encodedEncodeForScope != null && encodedEncodeForScope.teach != null && !encodedEncodeForScope.teach.isEmpty()) {
+            jSONObject.put("wdt", encodedEncodeForScope.teach);
+        }
+        return strEscapeOnly;
+    }
+
+    public SentText sendText(String str, boolean z) {
+        String string = UUID.randomUUID().toString();
+        String strPutText = "";
+        try {
+            JSONObject jSONObject = new JSONObject();
+            jSONObject.put("from", this.myName);
+            strPutText = putText(jSONObject, str, this.channelId);
+            jSONObject.put(AudioKeyListenActivity.EXPECT_CHANNEL, this.channelId);
+            jSONObject.put("mid", string);
+            if (z) {
+                jSONObject.put("ld", true);
+            }
+            broadcastOrSend(new Packet('D', jSONObject.toString().getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+        }
+        return new SentText(string, strPutText, str);
+    }
+
+    public void sendTextAs(String str, String str2, boolean z, BridgeRule.Relayed relayed) {
+        try {
+            JSONObject jSONObject = new JSONObject();
+            jSONObject.put("from", str);
+            putText(jSONObject, str2, this.channelId);
+            jSONObject.put(AudioKeyListenActivity.EXPECT_CHANNEL, this.channelId);
+            if (z) {
+                jSONObject.put("ld", true);
+            }
+            BridgeRule.putRelayKeys(jSONObject, relayed);
+            broadcastOrSend(new Packet('D', jSONObject.toString().getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+        }
+    }
+
+    private byte[] jsonName(String str) {
+        try {
+            JSONObject jSONObject = new JSONObject();
+            jSONObject.put(FinderChrome.SORT_NAME, this.myName);
+            jSONObject.put(AudioKeyListenActivity.EXPECT_CHANNEL, this.channelId);
+            if (str == null || str.isEmpty()) {
+                str = UUID.randomUUID().toString();
+            }
+            jSONObject.put("mid", str);
+            return jSONObject.toString().getBytes(StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return this.myName.getBytes(StandardCharsets.UTF_8);
+        }
+    }
+
+    private void broadcastOrSend(Packet packet) {
+        if (MeshRouter.onMeshSend(this, packet)) {
+            if (this.uplink != null) {
+                this.uplink.send(packet);
+                return;
+            }
+            synchronized (this) {
+                if (packet.type == 'S') {
+                    this.floorOwner = "self";
+                }
+                if (packet.type == 'E') {
+                    this.floorOwner = null;
+                }
+            }
+            Iterator<Conn> it = this.clients.iterator();
+            while (it.hasNext()) {
+                it.next().send(packet);
+            }
+            if (packet.type == 'S') {
+                this.listener.onTalker(this.myName, null, "");
+            }
+            if (packet.type == 'E') {
+                this.listener.onTalker(null, null, "");
+            }
         }
     }
 
     public synchronized boolean floorFree() {
-        return floorOwner == null;
+        return this.floorOwner == null;
     }
 
     public void shutdown() {
-        running = false;
+        this.running = false;
         try {
-            if (server != null) server.close();
-        } catch (IOException ignored) {
+            if (this.server != null) {
+                this.server.close();
+            }
+        } catch (IOException e) {
         }
-        for (Conn c : clients) c.close();
-        clients.clear();
-        if (uplink != null) uplink.close();
-        uplink = null;
+        Iterator<Conn> it = this.clients.iterator();
+        while (it.hasNext()) {
+            it.next().close();
+        }
+        this.clients.clear();
+        if (this.uplink != null) {
+            this.uplink.close();
+        }
+        this.uplink = null;
     }
 
-    // ---- connection handling ----
-
-    private class Conn {
-        final Socket socket;
-        final boolean inbound;      // true on the host side
-        final DataOutputStream out;
-        String name = "Someone";
+    /* JADX INFO: Access modifiers changed from: private */
+    class Conn {
         boolean greeted;
+        final boolean inbound;
+        String name = "Someone";
+        final DataOutputStream out;
+        final Socket socket;
 
-        Conn(Socket s, boolean inbound) throws IOException {
-            this.socket = s;
-            this.inbound = inbound;
-            this.out = new DataOutputStream(s.getOutputStream());
+        Conn(Socket socket, boolean z) throws IOException {
+            this.socket = socket;
+            this.inbound = z;
+            this.out = new DataOutputStream(socket.getOutputStream());
         }
 
         void sendHello() {
             try {
-                JSONObject o = new JSONObject();
-                o.put("name", myName);
-                o.put("keycheck", keyCheck());
-                send(new Packet('H', o.toString().getBytes(StandardCharsets.UTF_8)));
-            } catch (Exception ignored) {
+                JSONObject jSONObject = new JSONObject();
+                jSONObject.put(FinderChrome.SORT_NAME, MeshNet.this.myName);
+                jSONObject.put("keycheck", MeshNet.this.keyCheck());
+                send(new Packet('H', jSONObject.toString().getBytes(StandardCharsets.UTF_8)));
+            } catch (Exception e) {
             }
         }
 
-        synchronized void send(Packet p) {
+        synchronized void send(Packet packet) {
             try {
-                out.writeByte(p.type);
-                out.writeShort(p.payload.length);
-                out.write(p.payload);
-                out.flush();
+                this.out.writeByte(packet.type);
+                this.out.writeShort(packet.payload.length);
+                this.out.write(packet.payload);
+                this.out.flush();
             } catch (IOException e) {
                 close();
             }
         }
 
         void startReader() {
-            new Thread(() -> {
-                try {
-                    DataInputStream in = new DataInputStream(socket.getInputStream());
-                    while (running) {
-                        int type = in.readByte();
-                        int len = in.readUnsignedShort();
-                        byte[] payload = new byte[len];
-                        in.readFully(payload);
-                        handle(new Packet((char) type, payload), this);
-                    }
-                } catch (IOException e) {
-                    // dropped
-                } finally {
-                    close();
-                    if (inbound) {
-                        clients.remove(this);
-                        broadcastMembers();
-                        synchronized (MeshNet.this) {
-                            if (name.equals(floorOwner)) floorOwner = null;
-                        }
-                    }
+            new Thread(new Runnable() { // from class: app.control.launcher.MeshNet$Conn$$ExternalSyntheticLambda0
+                @Override // java.lang.Runnable
+                public final void run() {
+                    Conn.this.lambda$startReader$0();
                 }
             }, "mesh-conn").start();
         }
 
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$startReader$0() {
+            try {
+                DataInputStream dataInputStream = new DataInputStream(this.socket.getInputStream());
+                while (MeshNet.this.running) {
+                    byte b = dataInputStream.readByte();
+                    byte[] bArr = new byte[dataInputStream.readUnsignedShort()];
+                    dataInputStream.readFully(bArr);
+                    MeshNet.this.handle(new Packet((char) b, bArr), this);
+                }
+                close();
+                if (this.inbound) {
+                    MeshNet.this.clients.remove(this);
+                    MeshNet.this.broadcastMembers();
+                    synchronized (MeshNet.this) {
+                        if (this.name.equals(MeshNet.this.floorOwner)) {
+                            MeshNet.this.floorOwner = null;
+                        }
+                    }
+                }
+            } catch (IOException e) {
+                close();
+                if (this.inbound) {
+                    MeshNet.this.clients.remove(this);
+                    MeshNet.this.broadcastMembers();
+                    synchronized (MeshNet.this) {
+                        if (this.name.equals(MeshNet.this.floorOwner)) {
+                            MeshNet.this.floorOwner = null;
+                        }
+                    }
+                }
+            } catch (Throwable th) {
+                close();
+                if (this.inbound) {
+                    MeshNet.this.clients.remove(this);
+                    MeshNet.this.broadcastMembers();
+                    synchronized (MeshNet.this) {
+                        if (this.name.equals(MeshNet.this.floorOwner)) {
+                            MeshNet.this.floorOwner = null;
+                        }
+                    }
+                }
+                throw th;
+            }
+        }
+
         void close() {
             try {
-                socket.close();
-            } catch (IOException ignored) {
+                this.socket.close();
+            } catch (IOException e) {
             }
         }
     }
 
-    private void handle(Packet p, Conn from) {
-        boolean iAmHost = uplink == null;
-        switch (p.type) {
-            case 'H': {
-                if (!iAmHost || !from.inbound) return;
-                try {
-                    JSONObject o = new JSONObject(new String(p.payload, StandardCharsets.UTF_8));
-                    String theirCheck = o.optString("keycheck", "");
-                    if (key != null && !keyCheck().equals(theirCheck)) {
-                        from.send(new Packet('X',
-                                "Wrong channel key".getBytes(StandardCharsets.UTF_8)));
-                        from.close();
-                        return;
-                    }
-                    if (key == null && !theirCheck.isEmpty()) {
-                        from.send(new Packet('X',
-                                "This channel is open; your key doesn't apply"
-                                        .getBytes(StandardCharsets.UTF_8)));
-                        from.close();
-                        return;
-                    }
-                    from.name = o.optString("name", "Someone");
-                    from.greeted = true;
-                    // Welcome: tell the joiner which channel this group serves.
-                    try {
-                        JSONObject w = new JSONObject();
-                        w.put("channelId", channelId);
-                        w.put("channelName", channelName);
-                        w.put("keyed", key != null);
-                        from.send(new Packet('W',
-                                w.toString().getBytes(StandardCharsets.UTF_8)));
-                    } catch (Exception ignored) {
-                    }
-                    broadcastMembers();
-                } catch (Exception ignored) {
-                }
-                break;
-            }
-            case 'S': {
-                if (iAmHost) {
-                    synchronized (this) {
-                        if (floorOwner == null) {
-                            floorOwner = from.name;
-                            relay(p, from);
-                            for (Conn c : clients) {
-                                if (c != from) { /* S also relayed below */ }
+    /* JADX INFO: Access modifiers changed from: private */
+    public void handle(Packet packet, Conn conn) {
+        if (MeshRouter.onMeshPacket(this, packet, conn)) {
+            boolean z = this.uplink == null;
+            switch (packet.type) {
+                case EACTags.APPLICATION_IMAGE /* 68 */:
+                    handleText(packet, conn, z, true);
+                    return;
+                case EACTags.DISPLAY_IMAGE /* 69 */:
+                    if (z) {
+                        synchronized (this) {
+                            if (!conn.name.equals(this.floorOwner)) {
+                                return;
                             }
-                            listener.onTalker(from.name, spurtMeta(p), spurtMid(p));
+                            this.floorOwner = null;
+                            relay(packet, conn);
                         }
-                        // floor busy: swallow their spurt entirely
                     }
-                } else {
+                    this.listener.onTalker(null, null, "");
+                    this.listener.onSpurtEnd();
+                    return;
+                case 'H':
+                    if (!z || !conn.inbound) {
+                        return;
+                    }
                     try {
-                        JSONObject o = new JSONObject(new String(p.payload, StandardCharsets.UTF_8));
-                        listener.onTalker(o.optString("name", "Someone"),
-                                BridgeRule.relayedFromJson(o, "name"),
-                                o.optString("mid", ""));
-                    } catch (Exception e) {
-                        listener.onTalker("Someone", null, "");
+                        JSONObject jSONObject = new JSONObject(new String(packet.payload, StandardCharsets.UTF_8));
+                        String strOptString = jSONObject.optString("keycheck", "");
+                        if (this.key != null && !keyCheck().equals(strOptString)) {
+                            conn.send(new Packet('X', "Wrong channel key".getBytes(StandardCharsets.UTF_8)));
+                            conn.close();
+                            return;
+                        }
+                        if (this.key == null && !strOptString.isEmpty()) {
+                            conn.send(new Packet('X', "This channel is open; your key doesn't apply".getBytes(StandardCharsets.UTF_8)));
+                            conn.close();
+                            return;
+                        }
+                        conn.name = jSONObject.optString(FinderChrome.SORT_NAME, "Someone");
+                        conn.greeted = true;
+                        try {
+                            JSONObject jSONObject2 = new JSONObject();
+                            jSONObject2.put("channelId", this.channelId);
+                            jSONObject2.put("channelName", this.channelName);
+                            jSONObject2.put("keyed", this.key != null);
+                            conn.send(new Packet('W', jSONObject2.toString().getBytes(StandardCharsets.UTF_8)));
+                            break;
+                        } catch (Exception e) {
+                        }
+                        broadcastMembers();
+                        return;
+                    } catch (Exception e2) {
+                        return;
                     }
-                }
-                break;
-            }
-            case 'V': {
-                if (iAmHost) {
-                    synchronized (this) {
-                        if (!from.name.equals(floorOwner)) return; // off-floor: drop
+                case EACTags.INTEGRATED_CIRCUIT_MANUFACTURER_ID /* 77 */:
+                    try {
+                        JSONArray jSONArrayOptJSONArray = new JSONObject(new String(packet.payload, StandardCharsets.UTF_8)).optJSONArray("members");
+                        ArrayList arrayList = new ArrayList();
+                        if (jSONArrayOptJSONArray != null) {
+                            for (int i = 0; i < jSONArrayOptJSONArray.length(); i++) {
+                                arrayList.add(jSONArrayOptJSONArray.optString(i));
+                            }
+                        }
+                        this.listener.onMembers(arrayList);
+                        return;
+                    } catch (Exception e3) {
+                        return;
                     }
-                    relay(p, from);
-                }
-                byte[] pcm = p.payload;
-                if (key != null) {
-                    pcm = decrypt(pcm);
-                    if (pcm == null) return;
-                }
-                listener.onVoice(pcm);
-                break;
-            }
-            case 'E': {
-                if (iAmHost) {
-                    synchronized (this) {
-                        if (from.name.equals(floorOwner)) floorOwner = null;
-                        else return;
+                case 'S':
+                    if (z) {
+                        synchronized (this) {
+                            if (this.floorOwner == null) {
+                                this.floorOwner = conn.name;
+                                relay(packet, conn);
+                                for (Conn conn2 : this.clients) {
+                                }
+                                this.listener.onTalker(conn.name, spurtMeta(packet), spurtMid(packet));
+                            }
+                            // M2: jadx's break here exited the switch, making the
+                            // return below unreachable (same end state, but illegal).
+                        }
+                        return;
                     }
-                    relay(p, from);
-                }
-                listener.onTalker(null, null, "");
-                listener.onSpurtEnd();
-                break;
-            }
-            case 'W': {
-                try {
-                    JSONObject o = new JSONObject(new String(p.payload, StandardCharsets.UTF_8));
-                    listener.onChannel(o.optString("channelId", ""),
-                            o.optString("channelName", ""));
-                } catch (Exception ignored) {
-                }
-                break;
-            }
-            case 'T': // legacy: plain or "wd"-marked text
-                handleText(p, from, iAmHost, false);
-                break;
-            case 'D': // v1.32: coded text, self-identifying
-                handleText(p, from, iAmHost, true);
-                break;
-            case 'M': {
-                try {
-                    JSONObject o = new JSONObject(new String(p.payload, StandardCharsets.UTF_8));
-                    JSONArray arr = o.optJSONArray("members");
-                    List<String> names = new ArrayList<>();
-                    if (arr != null) {
-                        for (int i = 0; i < arr.length(); i++) names.add(arr.optString(i));
+                    try {
+                        JSONObject jSONObject3 = new JSONObject(new String(packet.payload, StandardCharsets.UTF_8));
+                        this.listener.onTalker(jSONObject3.optString(FinderChrome.SORT_NAME, "Someone"), BridgeRule.relayedFromJson(jSONObject3, FinderChrome.SORT_NAME), jSONObject3.optString("mid", ""));
+                        return;
+                    } catch (Exception e4) {
+                        this.listener.onTalker("Someone", null, "");
+                        return;
                     }
-                    listener.onMembers(names);
-                } catch (Exception ignored) {
-                }
-                break;
+                case 'T':
+                    handleText(packet, conn, z, false);
+                    return;
+                case 'V':
+                    if (z) {
+                        synchronized (this) {
+                            if (!conn.name.equals(this.floorOwner)) {
+                                return;
+                            } else {
+                                relay(packet, conn);
+                            }
+                        }
+                    }
+                    byte[] bArrDecrypt = packet.payload;
+                    if (this.key == null || (bArrDecrypt = decrypt(bArrDecrypt)) != null) {
+                        this.listener.onVoice(bArrDecrypt);
+                        return;
+                    }
+                    return;
+                case 'W':
+                    try {
+                        JSONObject jSONObject4 = new JSONObject(new String(packet.payload, StandardCharsets.UTF_8));
+                        this.listener.onChannel(jSONObject4.optString("channelId", ""), jSONObject4.optString("channelName", ""));
+                        return;
+                    } catch (Exception e5) {
+                        return;
+                    }
+                case WalkieLayout.DISPLAY_DP /* 88 */:
+                    this.listener.onState("Host refused: " + new String(packet.payload, StandardCharsets.UTF_8));
+                    return;
+                default:
+                    return;
             }
-            case 'X': {
-                listener.onState("Host refused: "
-                        + new String(p.payload, StandardCharsets.UTF_8));
-                break;
-            }
-            default:
-                break;
         }
     }
 
-    /** A text packet: 'T' is the legacy shape (plain text
-     *  or a "wd"-marked coded payload on the "text" key);
-     *  'D' is the v1.32 shape (the coded payload on the "w"
-     *  key, strict-decoded). The host relays either
-     *  verbatim before decoding, so bridged provenance
-     *  rides along untouched. */
-    private void handleText(Packet p, Conn from, boolean iAmHost, boolean codedShape) {
-        if (iAmHost) relay(p, from);
+    private void handleText(Packet packet, Conn conn, boolean z, boolean z2) {
+        WordDict.Result resultDecodeMarked;
+        boolean z3;
+        String str;
+        if (z) {
+            relay(packet, conn);
+        }
         try {
-            JSONObject o = new JSONObject(new String(p.payload, StandardCharsets.UTF_8));
-            String ch = o.optString("channel", "");
-            if (!ch.isEmpty() && !ch.equals(channelId)) return; // another channel's traffic
-            String teach = o.has("wdt") ? o.optString("wdt", "") : null;
-            WordDict.Result decoded;
-            String wire;
-            boolean coded;
-            if (codedShape) {
-                wire = o.optString("w", "");
-                decoded = WordDict.decodeCoded(wire, teach);
-                coded = true;
-            } else {
-                wire = o.optString("text", "");
-                int wd = o.optInt("wd", 0);
-                decoded = WordDict.decodeMarked(wire, wd, teach);
-                coded = wd > 0;
+            JSONObject jSONObject = new JSONObject(new String(packet.payload, StandardCharsets.UTF_8));
+            String strOptString = jSONObject.optString(AudioKeyListenActivity.EXPECT_CHANNEL, "");
+            if (strOptString.isEmpty() || strOptString.equals(this.channelId)) {
+                String strOptString2 = jSONObject.has("wdt") ? jSONObject.optString("wdt", "") : null;
+                boolean z4 = true;
+                if (z2) {
+                    String strOptString3 = jSONObject.optString("w", "");
+                    resultDecodeMarked = WordDict.decodeCoded(strOptString3, strOptString2);
+                    z3 = true;
+                    str = strOptString3;
+                } else {
+                    String strOptString4 = jSONObject.optString("text", "");
+                    int iOptInt = jSONObject.optInt("wd", 0);
+                    resultDecodeMarked = WordDict.decodeMarked(strOptString4, iOptInt, strOptString2);
+                    if (iOptInt <= 0) {
+                        z4 = false;
+                    }
+                    z3 = z4;
+                    str = strOptString4;
+                }
+                DictStore.noteReceived(this.channelId, resultDecodeMarked);
+                this.listener.onText(jSONObject.optString("from", "Someone"), resultDecodeMarked.text, jSONObject.optBoolean("ld", false), BridgeRule.relayedFromJson(jSONObject, "from"), jSONObject.optString("mid", ""), resultDecodeMarked.note, str, z3);
             }
-            DictStore.noteReceived(channelId, decoded);
-            listener.onText(o.optString("from", "Someone"),
-                    decoded.text, o.optBoolean("ld", false),
-                    BridgeRule.relayedFromJson(o, "from"),
-                    o.optString("mid", ""), decoded.note, wire, coded);
-        } catch (Exception ignored) {
+        } catch (Exception e) {
         }
     }
 
-    /** Bridging provenance from a spurt-start packet, or null
-     *  for a direct spurt or an unparsable packet. The host
-     *  side uses this: it names the talker from the
-     *  connection, but the packet carries the provenance. */
-    private BridgeRule.Relayed spurtMeta(Packet p) {
+    private BridgeRule.Relayed spurtMeta(Packet packet) {
         try {
-            JSONObject o = new JSONObject(new String(p.payload, StandardCharsets.UTF_8));
-            return BridgeRule.relayedFromJson(o, "name");
-        } catch (Exception ignored) {
+            return BridgeRule.relayedFromJson(new JSONObject(new String(packet.payload, StandardCharsets.UTF_8)), FinderChrome.SORT_NAME);
+        } catch (Exception e) {
             return null;
         }
     }
 
-    /** The spurt message id from a spurt-start packet, or ""
-     *  for a pre-v1.24 sender or an unparsable packet. */
-    private String spurtMid(Packet p) {
+    private String spurtMid(Packet packet) {
         try {
-            JSONObject o = new JSONObject(new String(p.payload, StandardCharsets.UTF_8));
-            return o.optString("mid", "");
-        } catch (Exception ignored) {
+            return new JSONObject(new String(packet.payload, StandardCharsets.UTF_8)).optString("mid", "");
+        } catch (Exception e) {
             return "";
         }
     }
 
-    private void relay(Packet p, Conn except) {
-        for (Conn c : clients) {
-            if (c != except && c.greeted) c.send(p);
+    private void relay(Packet packet, Conn conn) {
+        for (Conn conn2 : this.clients) {
+            if (conn2 != conn && conn2.greeted) {
+                conn2.send(packet);
+            }
         }
     }
 
-    private void broadcastMembers() {
-        List<String> names = new ArrayList<>();
-        names.add(myName);
-        for (Conn c : clients) if (c.greeted) names.add(c.name);
-        listener.onMembers(names);
+    /* JADX INFO: Access modifiers changed from: private */
+    public void broadcastMembers() {
+        ArrayList arrayList = new ArrayList();
+        arrayList.add(this.myName);
+        for (Conn conn : this.clients) {
+            if (conn.greeted) {
+                arrayList.add(conn.name);
+            }
+        }
+        this.listener.onMembers(arrayList);
         try {
-            JSONObject o = new JSONObject();
-            JSONArray arr = new JSONArray();
-            for (String n : names) arr.put(n);
-            o.put("members", arr);
-            Packet p = new Packet('M', o.toString().getBytes(StandardCharsets.UTF_8));
-            for (Conn c : clients) if (c.greeted) c.send(p);
-        } catch (Exception ignored) {
+            JSONObject jSONObject = new JSONObject();
+            JSONArray jSONArray = new JSONArray();
+            Iterator it = arrayList.iterator();
+            while (it.hasNext()) {
+                jSONArray.put((String) it.next());
+            }
+            jSONObject.put("members", jSONArray);
+            Packet packet = new Packet('M', jSONObject.toString().getBytes(StandardCharsets.UTF_8));
+            for (Conn conn2 : this.clients) {
+                if (conn2.greeted) {
+                    conn2.send(packet);
+                }
+            }
+        } catch (Exception e) {
         }
     }
 
-    // ---- crypto ----
-
-    private byte[] encrypt(byte[] pcm) {
+    private byte[] encrypt(byte[] bArr) {
         try {
-            byte[] iv = new byte[12];
-            int c = ++ivCounter;
-            iv[8] = (byte) (c >> 24);
-            iv[9] = (byte) (c >> 16);
-            iv[10] = (byte) (c >> 8);
-            iv[11] = (byte) c;
-            // Mix in a per-session random base so IVs never repeat after restart.
-            System.arraycopy(sessionSalt, 0, iv, 0, 8);
+            byte[] bArr2 = new byte[12];
+            int i = this.ivCounter + 1;
+            this.ivCounter = i;
+            bArr2[8] = (byte) (i >> 24);
+            bArr2[9] = (byte) (i >> 16);
+            bArr2[10] = (byte) (i >> 8);
+            bArr2[11] = (byte) i;
+            System.arraycopy(this.sessionSalt, 0, bArr2, 0, 8);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "AES"),
-                    new GCMParameterSpec(128, iv));
-            byte[] ct = cipher.doFinal(pcm);
-            byte[] out = new byte[12 + ct.length];
-            System.arraycopy(iv, 0, out, 0, 12);
-            System.arraycopy(ct, 0, out, 12, ct.length);
-            return out;
+            cipher.init(1, new SecretKeySpec(this.key, "AES"), new GCMParameterSpec(128, bArr2));
+            byte[] bArrDoFinal = cipher.doFinal(bArr);
+            byte[] bArr3 = new byte[bArrDoFinal.length + 12];
+            System.arraycopy(bArr2, 0, bArr3, 0, 12);
+            System.arraycopy(bArrDoFinal, 0, bArr3, 12, bArrDoFinal.length);
+            return bArr3;
         } catch (Exception e) {
             return null;
         }
     }
 
-    private byte[] decrypt(byte[] data) {
+    private byte[] decrypt(byte[] bArr) {
         try {
-            if (data.length < 13) return null;
-            byte[] iv = new byte[12];
-            System.arraycopy(data, 0, iv, 0, 12);
+            if (bArr.length < 13) {
+                return null;
+            }
+            byte[] bArr2 = new byte[12];
+            System.arraycopy(bArr, 0, bArr2, 0, 12);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"),
-                    new GCMParameterSpec(128, iv));
-            return cipher.doFinal(data, 12, data.length - 12);
+            cipher.init(2, new SecretKeySpec(this.key, "AES"), new GCMParameterSpec(128, bArr2));
+            return cipher.doFinal(bArr, 12, bArr.length - 12);
         } catch (Exception e) {
             return null;
         }
     }
-
-    private final byte[] sessionSalt = makeSalt();
 
     private static byte[] makeSalt() {
-        byte[] s = new byte[8];
-        new java.security.SecureRandom().nextBytes(s);
-        return s;
+        byte[] bArr = new byte[8];
+        new SecureRandom().nextBytes(bArr);
+        return bArr;
     }
 
-    private static byte[] sha256(byte[] data) {
+    private static byte[] sha256(byte[] bArr) {
         try {
-            return MessageDigest.getInstance("SHA-256").digest(data);
+            return MessageDigest.getInstance("SHA-256").digest(bArr);
         } catch (Exception e) {
             return new byte[32];
         }
     }
 
     private static final class Packet {
-        final char type;
         final byte[] payload;
+        final char type;
 
-        Packet(char type, byte[] payload) {
-            this.type = type;
-            this.payload = payload;
+        Packet(char c, byte[] bArr) {
+            this.type = c;
+            this.payload = bArr;
         }
     }
 }
