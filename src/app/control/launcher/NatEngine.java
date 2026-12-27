@@ -1,292 +1,276 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.Map;
+import org.bouncycastle.asn1.cmc.BodyPartID;
 
-/**
- * The mesh NAT packet engine (v1.10). Pure Java, no Android — the
- * JVM harness exercises this exact code with a fake Host.
- *
- * Owns: IP dispatch, the TCP flow table, the UDP flow table, and
- * the DNS blocklist gate. The Host (NatVpnService on Android)
- * owns the sockets: one SOCKS CONNECT per TCP flow, one UDP
- * ASSOCIATE session for all UDP, and the TUN file descriptor.
- *
- * Dropped silently, by design: non-IPv4, IP fragments (no
- * reassembly in v1), ICMP, and anything unparseable. TCP RSTs are
- * emitted for segments that arrive with no flow, so the local
- * stack fails fast instead of retransmitting into the void.
- *
- * DNS: EVERY UDP packet to port 53 is checked against the
- * blocklist, not just packets addressed to the virtual DNS —
- * apps may query any resolver, and blocking must hold either
- * way. Blocked queries get a local NXDOMAIN; everything else is
- * forwarded to the gateway with its original destination. The
- * virtual DNS address (10.0.0.1) is rewritten to the gateway's
- * upstream resolver by the gateway relay, not here.
- */
 public class NatEngine {
-
-    /** The virtual DNS address the TUN hands to apps. */
-    public static final int VIRTUAL_DNS_IP = (10 << 24) | 1;
-    /** The TUN interface's own address. */
-    public static final int TUN_ADDR = (10 << 24) | 2;
     public static final int MTU = 1500;
+    public static final int TUN_ADDR = 167772162;
+    public static final long UDP_IDLE_TIMEOUT_MS = 60000;
+    public static final int VIRTUAL_DNS_IP = 167772161;
+    private final Host host;
+    private int ipId;
+    private final IsnSource isnSource;
+    private final Map<Long, TcpFlow> tcpFlows;
+    private final Map<Integer, UdpFlow> udpFlows;
 
-    public static final long UDP_IDLE_TIMEOUT_MS = 60_000;
+    public interface Host {
+        void closeRemote(TcpFlow tcpFlow, boolean z);
+
+        void emit(byte[] bArr);
+
+        boolean isBlocked(String str);
+
+        void onBlockedQuery();
+
+        void openTcp(TcpFlow tcpFlow, int i, int i2);
+
+        void sendUdp(int i, int i2, byte[] bArr);
+
+        void writeRemote(TcpFlow tcpFlow, byte[] bArr);
+    }
 
     public interface IsnSource {
         long next();
     }
 
-    public interface Host {
-        /** Start a SOCKS CONNECT for a flow (async). The host must
-         *  call flow.onRemoteConnected / onRemoteFailed, and feed
-         *  bytes via flow.onRemoteData / onRemoteClosed. */
-        void openTcp(TcpFlow flow, int dstIp, int dstPort);
-        void writeRemote(TcpFlow flow, byte[] data);
-        /** Must be idempotent: the engine may call it twice for
-         *  one flow (abort path + removal). */
-        void closeRemote(TcpFlow flow, boolean half);
-        /** One UDP datagram toward the gateway (via UDP ASSOCIATE). */
-        void sendUdp(int dstIp, int dstPort, byte[] payload);
-        /** Blocklist predicate (Blocklist.isBlocked on Android). */
-        boolean isBlocked(String host);
-        /** An IP packet to write to the TUN. */
-        void emit(byte[] ipPacket);
-        /** A query was blocked (counting only — no hostname). */
-        void onBlockedQuery();
-    }
-
-    private final Host host;
-    private final IsnSource isnSource;
-    private final Map<Long, TcpFlow> tcpFlows = new HashMap<>();
-    private final Map<Integer, UdpFlow> udpFlows = new HashMap<>();
-    private int ipId = 1;
-
     private static final class UdpFlow {
-        final int srcPort;
+        final ArrayList<Integer> dnsIds = new ArrayList<>();
         int dstIp;
         int dstPort;
         long lastSeen;
-        final ArrayList<Integer> dnsIds = new ArrayList<>();
-        UdpFlow(int srcPort, int dstIp, int dstPort, long nowMs) {
-            this.srcPort = srcPort;
-            this.dstIp = dstIp;
-            this.dstPort = dstPort;
-            this.lastSeen = nowMs;
+        final int srcPort;
+
+        UdpFlow(int i, int i2, int i3, long j) {
+            this.srcPort = i;
+            this.dstIp = i2;
+            this.dstPort = i3;
+            this.lastSeen = j;
         }
     }
 
     public NatEngine(Host host) {
-        this(host, new IsnSource() {
+        this(host, new IsnSource() { // from class: app.control.launcher.NatEngine.1
             private final SecureRandom rnd = new SecureRandom();
-            @Override
+
+            @Override // app.control.launcher.NatEngine.IsnSource
             public long next() {
-                return rnd.nextInt() & 0xFFFFFFFFL;
+                return ((long) this.rnd.nextInt()) & BodyPartID.bodyIdMax;
             }
         });
     }
 
     public NatEngine(Host host, IsnSource isnSource) {
+        this.tcpFlows = new HashMap();
+        this.udpFlows = new HashMap();
+        this.ipId = 1;
         this.host = host;
         this.isnSource = isnSource;
     }
 
     public synchronized int tcpFlowCount() {
-        return tcpFlows.size();
+        return this.tcpFlows.size();
     }
 
     public synchronized int udpFlowCount() {
-        return udpFlows.size();
+        return this.udpFlows.size();
     }
 
-    // ---- packets from the TUN ----
-
-    public synchronized void onPacket(byte[] packet, int len, long nowMs) {
-        NatPackets.Ip ip = NatPackets.parseIp(packet, len);
-        if (ip == null) return;
-        if (ip.isFragment()) return; // no reassembly in v1
-        if (ip.protocol == NatPackets.PROTO_TCP) {
-            onTcp(ip, packet, nowMs);
-        } else if (ip.protocol == NatPackets.PROTO_UDP) {
-            onUdp(ip, packet, nowMs);
+    public synchronized void onPacket(byte[] bArr, int i, long j) {
+        NatPackets.Ip ip = NatPackets.parseIp(bArr, i);
+        if (ip == null) {
+            return;
         }
-        // ICMP and everything else: dropped.
+        if (ip.isFragment()) {
+            return;
+        }
+        if (ip.protocol == 6) {
+            onTcp(ip, bArr, j);
+        } else if (ip.protocol == 17) {
+            onUdp(ip, bArr, j);
+        }
     }
 
-    private void onTcp(NatPackets.Ip ip, byte[] packet, long nowMs) {
-        NatPackets.Tcp tcp = NatPackets.parseTcp(packet, ip.payloadOff, ip.payloadLen);
-        if (tcp == null) return;
-        long key = tcpKey(tcp.srcPort, ip.dst, tcp.dstPort);
-        TcpFlow flow = tcpFlows.get(key);
-        if (flow == null) {
-            if ((tcp.flags & NatPackets.TCP_SYN) != 0
-                    && (tcp.flags & NatPackets.TCP_ACK) == 0) {
-                flow = newFlow(key, ip, tcp, nowMs);
-                flow.onSyn(tcp.seq, tcp.mss, tcp.window, nowMs);
-            } else if ((tcp.flags & NatPackets.TCP_RST) == 0) {
-                // No flow and not a SYN: RST so the stack fails fast.
-                long ack = (tcp.seq + tcp.payloadLen
-                        + (((tcp.flags & NatPackets.TCP_FIN) != 0) ? 1 : 0)) & 0xFFFFFFFFL;
-                byte[] seg = NatPackets.buildTcp(ip.dst, ip.src, tcp.dstPort, tcp.srcPort,
-                        0, ack, NatPackets.TCP_RST | NatPackets.TCP_ACK,
-                        0, 0, new byte[0], 0, 0);
-                host.emit(NatPackets.buildIp(ip.dst, ip.src, NatPackets.PROTO_TCP, seg, ipId++));
+    private void onTcp(NatPackets.Ip ip, byte[] bArr, long j) {
+        NatPackets.Tcp tcp = NatPackets.parseTcp(bArr, ip.payloadOff, ip.payloadLen);
+        if (tcp == null) {
+            return;
+        }
+        long jTcpKey = tcpKey(tcp.srcPort, ip.dst, tcp.dstPort);
+        TcpFlow tcpFlow = this.tcpFlows.get(Long.valueOf(jTcpKey));
+        if (tcpFlow == null) {
+            if ((tcp.flags & 2) != 0 && (tcp.flags & 16) == 0) {
+                newFlow(jTcpKey, ip, tcp, j).onSyn(tcp.seq, tcp.mss, tcp.window, j);
+                return;
+            }
+            if ((tcp.flags & 4) == 0) {
+                byte[] bArrBuildTcp = NatPackets.buildTcp(ip.dst, ip.src, tcp.dstPort, tcp.srcPort, 0L, (tcp.seq + ((long) tcp.payloadLen) + ((long) ((tcp.flags & 1) == 0 ? 0 : 1))) & BodyPartID.bodyIdMax, 20, 0, 0, new byte[0], 0, 0);
+                Host host = this.host;
+                int i = ip.dst;
+                int i2 = ip.src;
+                int i3 = this.ipId;
+                this.ipId = i3 + 1;
+                host.emit(NatPackets.buildIp(i, i2, 6, bArrBuildTcp, i3));
+                return;
             }
             return;
         }
-        flow.onSegment(tcp.flags, tcp.seq, tcp.ack, tcp.window,
-                packet, tcp.payloadOff, tcp.payloadLen, nowMs);
+        tcpFlow.onSegment(tcp.flags, tcp.seq, tcp.ack, tcp.window, bArr, tcp.payloadOff, tcp.payloadLen, j);
     }
 
-    private TcpFlow newFlow(final long key, final NatPackets.Ip ip,
-                            final NatPackets.Tcp tcp, long nowMs) {
-        final int dstIp = ip.dst;
-        final int dstPort = tcp.dstPort;
-        final TcpFlow[] holder = new TcpFlow[1];
-        TcpFlow flow = new TcpFlow(ip.src, tcp.srcPort, ip.dst, tcp.dstPort,
-                isnSource.next(), new TcpFlow.Sink() {
-                    @Override
-                    public void emit(byte[] ipPacket) {
-                        host.emit(ipPacket);
-                    }
-
-                    @Override
-                    public void toRemote(byte[] data) {
-                        host.writeRemote(holder[0], data);
-                    }
-
-                    @Override
-                    public void closeRemote(boolean half) {
-                        host.closeRemote(holder[0], half);
-                    }
-
-                    @Override
-                    public void openRemote() {
-                        host.openTcp(holder[0], dstIp, dstPort);
-                    }
-
-                    @Override
-                    public void remove() {
-                        tcpFlows.remove(key);
-                        // Close the remote side too: a flow that died
-                        // on timeout or RST must not leak its socket.
-                        host.closeRemote(holder[0], false);
-                    }
-                }, nowMs);
-        holder[0] = flow;
-        tcpFlows.put(key, flow);
-        return flow;
-    }
-
-    static long tcpKey(int srcPort, int dstIp, int dstPort) {
-        return (((long) dstIp) << 32) | (((long) dstPort) << 16) | (srcPort & 0xFFFFL);
-    }
-
-    // ---- UDP ----
-
-    private void onUdp(NatPackets.Ip ip, byte[] packet, long nowMs) {
-        NatPackets.Udp udp = NatPackets.parseUdp(packet, ip.payloadOff, ip.payloadLen);
-        if (udp == null) return;
-        UdpFlow flow = udpFlows.get(udp.srcPort);
-        if (flow == null) {
-            flow = new UdpFlow(udp.srcPort, ip.dst, udp.dstPort, nowMs);
-            udpFlows.put(udp.srcPort, flow);
-        }
-        flow.dstIp = ip.dst;
-        flow.dstPort = udp.dstPort;
-        flow.lastSeen = nowMs;
-
-        byte[] payload = new byte[udp.payloadLen];
-        System.arraycopy(packet, udp.payloadOff, payload, 0, udp.payloadLen);
-
-        if (udp.dstPort == 53 && NatPackets.isDnsQuery(payload)) {
-            int id = NatPackets.dnsId(payload);
-            if (id >= 0) {
-                flow.dnsIds.add(id);
-                if (flow.dnsIds.size() > 8) flow.dnsIds.remove(0);
+    private TcpFlow newFlow(final long j, NatPackets.Ip ip, NatPackets.Tcp tcp, long j2) {
+        final int i = ip.dst;
+        final int i2 = tcp.dstPort;
+        final TcpFlow[] tcpFlowArr = new TcpFlow[1];
+        TcpFlow tcpFlow = new TcpFlow(ip.src, tcp.srcPort, ip.dst, tcp.dstPort, this.isnSource.next(), new TcpFlow.Sink() { // from class: app.control.launcher.NatEngine.2
+            @Override // app.control.launcher.TcpFlow.Sink
+            public void emit(byte[] bArr) {
+                NatEngine.this.host.emit(bArr);
             }
-            String qname = NatPackets.parseQName(payload);
-            if (qname != null && host.isBlocked(qname)) {
-                byte[] nx = NatPackets.nxDomain(payload);
-                byte[] seg = NatPackets.buildUdp(ip.dst, ip.src, udp.dstPort, udp.srcPort,
-                        nx, 0, nx.length);
-                host.emit(NatPackets.buildIp(ip.dst, ip.src, NatPackets.PROTO_UDP, seg, ipId++));
-                host.onBlockedQuery();
+
+            @Override // app.control.launcher.TcpFlow.Sink
+            public void toRemote(byte[] bArr) {
+                NatEngine.this.host.writeRemote(tcpFlowArr[0], bArr);
+            }
+
+            @Override // app.control.launcher.TcpFlow.Sink
+            public void closeRemote(boolean z) {
+                NatEngine.this.host.closeRemote(tcpFlowArr[0], z);
+            }
+
+            @Override // app.control.launcher.TcpFlow.Sink
+            public void openRemote() {
+                NatEngine.this.host.openTcp(tcpFlowArr[0], i, i2);
+            }
+
+            @Override // app.control.launcher.TcpFlow.Sink
+            public void remove() {
+                NatEngine.this.tcpFlows.remove(Long.valueOf(j));
+                NatEngine.this.host.closeRemote(tcpFlowArr[0], false);
+            }
+        }, j2);
+        tcpFlowArr[0] = tcpFlow;
+        this.tcpFlows.put(Long.valueOf(j), tcpFlow);
+        return tcpFlow;
+    }
+
+    static long tcpKey(int i, int i2, int i3) {
+        return (((long) i3) << 16) | (((long) i2) << 32) | (((long) i) & 65535);
+    }
+
+    private void onUdp(NatPackets.Ip ip, byte[] bArr, long j) {
+        NatPackets.Udp udp = NatPackets.parseUdp(bArr, ip.payloadOff, ip.payloadLen);
+        if (udp == null) {
+            return;
+        }
+        UdpFlow udpFlow = this.udpFlows.get(Integer.valueOf(udp.srcPort));
+        if (udpFlow == null) {
+            udpFlow = new UdpFlow(udp.srcPort, ip.dst, udp.dstPort, j);
+            this.udpFlows.put(Integer.valueOf(udp.srcPort), udpFlow);
+        }
+        udpFlow.dstIp = ip.dst;
+        udpFlow.dstPort = udp.dstPort;
+        udpFlow.lastSeen = j;
+        byte[] bArr2 = new byte[udp.payloadLen];
+        System.arraycopy(bArr, udp.payloadOff, bArr2, 0, udp.payloadLen);
+        if (udp.dstPort == 53 && NatPackets.isDnsQuery(bArr2)) {
+            int iDnsId = NatPackets.dnsId(bArr2);
+            if (iDnsId >= 0) {
+                udpFlow.dnsIds.add(Integer.valueOf(iDnsId));
+                if (udpFlow.dnsIds.size() > 8) {
+                    udpFlow.dnsIds.remove(0);
+                }
+            }
+            String qName = NatPackets.parseQName(bArr2);
+            if (qName != null && this.host.isBlocked(qName)) {
+                byte[] bArrNxDomain = NatPackets.nxDomain(bArr2);
+                byte[] bArrBuildUdp = NatPackets.buildUdp(ip.dst, ip.src, udp.dstPort, udp.srcPort, bArrNxDomain, 0, bArrNxDomain.length);
+                Host host = this.host;
+                int i = ip.dst;
+                int i2 = ip.src;
+                int i3 = this.ipId;
+                this.ipId = i3 + 1;
+                host.emit(NatPackets.buildIp(i, i2, 17, bArrBuildUdp, i3));
+                this.host.onBlockedQuery();
                 return;
             }
         }
-        host.sendUdp(ip.dst, udp.dstPort, payload);
+        this.host.sendUdp(ip.dst, udp.dstPort, bArr2);
     }
 
-    /** A UDP reply arrived from the gateway. Demux: prefer a flow
-     *  whose destination matches AND whose recent DNS IDs contain
-     *  the reply's transaction ID; otherwise the most-recent flow
-     *  to that destination. */
-    public synchronized void onUdpReply(int srcIp, int srcPort,
-                                        byte[] payload, long nowMs) {
-        UdpFlow best = null;
-        int replyId = (srcPort == 53) ? NatPackets.dnsId(payload) : -1;
-        for (UdpFlow f : udpFlows.values()) {
-            if (f.dstIp != srcIp || f.dstPort != srcPort) continue;
-            if (best == null || f.lastSeen > best.lastSeen) best = f;
-            if (replyId >= 0 && f.dnsIds.contains(replyId)) {
-                best = f;
-                break;
+    public synchronized void onUdpReply(int i, int i2, byte[] bArr, long j) {
+        int iDnsId;
+        if (i2 == 53) {
+            try {
+                iDnsId = NatPackets.dnsId(bArr);
+            } catch (Throwable th) {
+                throw th;
+            }
+        } else {
+            iDnsId = -1;
+        }
+        UdpFlow udpFlow = null;
+        for (UdpFlow udpFlow2 : this.udpFlows.values()) {
+            if (udpFlow2.dstIp == i && udpFlow2.dstPort == i2) {
+                if (udpFlow == null || udpFlow2.lastSeen > udpFlow.lastSeen) {
+                    udpFlow = udpFlow2;
+                }
+                if (iDnsId >= 0 && udpFlow2.dnsIds.contains(Integer.valueOf(iDnsId))) {
+                    udpFlow = udpFlow2;
+                    break;
+                }
             }
         }
-        if (best == null) return;
-        best.lastSeen = nowMs;
-        byte[] seg = NatPackets.buildUdp(srcIp, TUN_ADDR, srcPort, best.srcPort,
-                payload, 0, payload.length);
-        host.emit(NatPackets.buildIp(srcIp, TUN_ADDR, NatPackets.PROTO_UDP, seg, ipId++));
-    }
-
-    // ---- remote-side events, routed through the engine lock ----
-    // Socket threads must never touch a flow directly: these
-    // synchronized delegations serialize them with the TUN thread.
-
-    public synchronized void tcpConnected(TcpFlow flow, long nowMs) {
-        flow.onRemoteConnected(nowMs);
-    }
-
-    public synchronized void tcpFailed(TcpFlow flow, long nowMs) {
-        flow.onRemoteFailed(nowMs);
-    }
-
-    public synchronized void tcpData(TcpFlow flow, byte[] data, int off, int len, long nowMs) {
-        flow.onRemoteData(data, off, len, nowMs);
-    }
-
-    public synchronized void tcpClosed(TcpFlow flow, long nowMs) {
-        flow.onRemoteClosed(nowMs);
-    }
-
-    // ---- lifecycle ----
-
-    /** Periodic sweep: TCP timeouts + UDP idle expiry. Iterates
-     *  over copies: a TCP timeout removes itself from the table
-     *  via its Sink, which would break a live iterator. */
-    public synchronized void onTick(long nowMs) {
-        for (TcpFlow f : new ArrayList<>(tcpFlows.values())) {
-            f.onTick(nowMs);
+        if (udpFlow == null) {
+            return;
         }
-        for (UdpFlow f : new ArrayList<>(udpFlows.values())) {
-            if (nowMs - f.lastSeen > UDP_IDLE_TIMEOUT_MS) {
-                udpFlows.remove(f.srcPort);
+        udpFlow.lastSeen = j;
+        byte[] bArrBuildUdp = NatPackets.buildUdp(i, TUN_ADDR, i2, udpFlow.srcPort, bArr, 0, bArr.length);
+        Host host = this.host;
+        int i3 = this.ipId;
+        this.ipId = i3 + 1;
+        host.emit(NatPackets.buildIp(i, TUN_ADDR, 17, bArrBuildUdp, i3));
+    }
+
+    public synchronized void tcpConnected(TcpFlow tcpFlow, long j) {
+        tcpFlow.onRemoteConnected(j);
+    }
+
+    public synchronized void tcpFailed(TcpFlow tcpFlow, long j) {
+        tcpFlow.onRemoteFailed(j);
+    }
+
+    public synchronized void tcpData(TcpFlow tcpFlow, byte[] bArr, int i, int i2, long j) {
+        tcpFlow.onRemoteData(bArr, i, i2, j);
+    }
+
+    public synchronized void tcpClosed(TcpFlow tcpFlow, long j) {
+        tcpFlow.onRemoteClosed(j);
+    }
+
+    public synchronized void onTick(long j) {
+        Iterator it = new ArrayList(this.tcpFlows.values()).iterator();
+        while (it.hasNext()) {
+            ((TcpFlow) it.next()).onTick(j);
+        }
+        for (UdpFlow udpFlow : new ArrayList<UdpFlow>(this.udpFlows.values())) {
+            if (j - udpFlow.lastSeen > 60000) {
+                this.udpFlows.remove(Integer.valueOf(udpFlow.srcPort));
             }
         }
     }
 
-    /** Shutdown: RST every TCP flow, clear the tables. */
-    public synchronized void shutdown(long nowMs) {
-        for (TcpFlow f : new ArrayList<>(tcpFlows.values())) {
-            f.abort(nowMs);
+    public synchronized void shutdown(long j) {
+        Iterator it = new ArrayList(this.tcpFlows.values()).iterator();
+        while (it.hasNext()) {
+            ((TcpFlow) it.next()).abort(j);
         }
-        tcpFlows.clear();
-        udpFlows.clear();
+        this.tcpFlows.clear();
+        this.udpFlows.clear();
     }
 }
