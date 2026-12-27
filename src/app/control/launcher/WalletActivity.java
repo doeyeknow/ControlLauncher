@@ -1,742 +1,719 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
-import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.KeyguardManager;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
-import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.CancellationSignal;
 import android.os.Handler;
 import android.os.Looper;
-import android.text.InputType;
 import android.util.Log;
-import android.view.Gravity;
-import android.view.ViewGroup;
+import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
+import android.widget.SpinnerAdapter;
 import android.widget.TextView;
 import android.widget.Toast;
-
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.Iterator;
 import java.util.List;
 
-/**
- * The wallet (v1.7): cards stored on this phone, payment handed
- * off to the phone's real wallet app.
- *
- * The screen carries no explanations (v1.42): only the
- * controls' own labels, card identifiers, and text reporting a
- * result or a failure. The rules below are enforced in code —
- * they used to be stated on the screen itself, and are not
- * anymore:
- *  - Cards are DEVICE-LOCAL: the vault file is not part of the
- *    portable profile, so cards never travel with a profile
- *    export or import, and a profile wipe leaves them alone.
- *  - The full number is stored only as AES-256-GCM ciphertext
- *    under an Android Keystore key (see {@link WalletStore});
- *    only the last 4 is ever shown unmasked without a check.
- *  - Control NEVER stores the security code — there is no CVV
- *    field anywhere in this screen.
- *  - Showing a full number requires the device credential
- *    (framework BiometricPrompt with device-credential allowed
- *    on API 29+; the keyguard confirm intent below that). With
- *    no screen lock set, reveal is blocked outright — never shown
- *    without the check. A shown number re-masks after 30 seconds
- *    or when the screen is left. (The framework prompt is the
- *    Builder-style API — PromptInfo belongs to androidx, which
- *    this app does not vendor.)
- *  - Pay opens Google Pay or Samsung Wallet, where the tap
- *    happens. Control cannot pre-select a card there and never
- *    claims to: there is no NFC payment code in this app, no
- *    "tap here" affordance, and the Pay button is one shared
- *    button (not per-card), because the handoff cannot carry a
- *    card choice with it.
- *  - The audit log records nickname + last 4 only, through
- *    {@link WalletCards#auditLine} — a full number has no path
- *    into the log.
- */
 public class WalletActivity extends ThemedActivity {
-
-    @Override
-    protected boolean recreateOnThemeChange() {
-        // Theme change: a rebuild would lose the half-typed card form; the new theme
-        // applies the next time this screen opens.
-        return false;
-    }
-
     private static final String GOOGLE_PAY_PKG = "com.google.android.apps.walletnfcrel";
-    private static final String SAMSUNG_PAY_PKG = "com.samsung.android.spay";
+    private static final long REMASK_MS = 30000;
     private static final int REQ_CONFIRM_CREDENTIAL = 71;
-    private static final long REMASK_MS = 30_000;
-
+    private static final String SAMSUNG_PAY_PKG = "com.samsung.android.spay";
     private LinearLayout cardList;
-    private TextView statusLine;
-    private Button payButton;
     private Button changePayAppButton;
     private TextView payAppLine;
-
-    private final Handler handler = new Handler(Looper.getMainLooper());
+    private Button payButton;
+    private TextView pendingNumberView;
+    private WalletStore.Card pendingReveal;
+    private Button pendingShowButton;
     private String revealedId;
     private TextView revealedNumberView;
     private Button revealedShowButton;
+    private TextView statusLine;
+    private final Handler handler = new Handler(Looper.getMainLooper());
     private String revealedDigits = "";
-    private final Runnable remaskRunnable = this::remask;
+    private final Runnable remaskRunnable = new Runnable() { // from class: app.control.launcher.WalletActivity$$ExternalSyntheticLambda2
+        @Override // java.lang.Runnable
+        public final void run() {
+            WalletActivity.this.remask();
+        }
+    };
 
-    /** Card awaiting the keyguard confirm result (API 26–28). */
-    private WalletStore.Card pendingReveal;
-    private TextView pendingNumberView;
-    private Button pendingShowButton;
+    public static void openFloating(Context context) {
+        InstalledApps.startFloatingWindow(context, new Intent(context, (Class<?>) WalletActivity.class));
+    }
 
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(Ui.BG);
-        LinearLayout root = Ui.column(this);
-        int pad = Ui.dp(this, 20);
-        root.setPadding(pad, Ui.dp(this, 20), pad, Ui.dp(this, 24));
-        scroll.addView(root);
-        setContentView(scroll);
+    public static boolean isWalletIntent(Intent intent) {
+        return (intent == null || intent.getComponent() == null || !WalletActivity.class.getName().equals(intent.getComponent().getClassName())) ? false : true;
+    }
 
-        root.addView(Ui.screenTitle(this, "Wallet"));
+    @Override // app.control.launcher.ThemedActivity
+    protected boolean recreateOnThemeChange() {
+        return false;
+    }
 
-        root.addView(Ui.section(this, "Pay"));
-        payButton = Ui.button(this, "Pay", true);
-        root.addView(payButton, Ui.wrap(0, 10, 0, 0, this));
-        payButton.setOnClickListener(v -> onPayPressed());
-        payAppLine = Ui.text(this, "", 13, Ui.DIM);
-        Ui.mono(payAppLine);
-        root.addView(payAppLine, Ui.wrap(0, 8, 0, 0, this));
-        changePayAppButton = Ui.smallButton(this, "Change pay app");
-        changePayAppButton.setOnClickListener(v -> showPayAppChooser());
-        root.addView(changePayAppButton);
+    @Override // app.control.launcher.ThemedActivity, android.app.Activity
+    protected void onCreate(Bundle bundle) {
+        super.onCreate(bundle);
+        ScrollView scrollView = new ScrollView(this);
+        scrollView.setBackgroundColor(Ui.BG);
+        LinearLayout linearLayoutColumn = Ui.column(this);
+        int iDp = Ui.dp(this, 20.0f);
+        linearLayoutColumn.setPadding(iDp, Ui.dp(this, 20.0f), iDp, Ui.dp(this, 24.0f));
+        scrollView.addView(linearLayoutColumn);
+        setContentView(scrollView);
+        linearLayoutColumn.addView(Ui.screenTitle(this, "Wallet"));
+        linearLayoutColumn.addView(Ui.section(this, "Pay"));
+        this.payButton = Ui.button(this, "Pay", true);
+        linearLayoutColumn.addView(this.payButton, Ui.wrap(0, 10, 0, 0, this));
+        this.payButton.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.WalletActivity$$ExternalSyntheticLambda11
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                WalletActivity.this.lambda$onCreate$0(view);
+            }
+        });
+        this.payAppLine = Ui.text(this, "", 13.0f, Ui.DIM);
+        Ui.mono(this.payAppLine);
+        linearLayoutColumn.addView(this.payAppLine, Ui.wrap(0, 8, 0, 0, this));
+        this.changePayAppButton = Ui.smallButton(this, "Change pay app");
+        this.changePayAppButton.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.WalletActivity$$ExternalSyntheticLambda12
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                WalletActivity.this.lambda$onCreate$1(view);
+            }
+        });
+        linearLayoutColumn.addView(this.changePayAppButton);
         refreshPayRow();
-
-        root.addView(Ui.section(this, "Cards"));
-        statusLine = Ui.text(this, "", 13, Ui.DIM);
-        Ui.mono(statusLine);
-        root.addView(statusLine);
-        cardList = new LinearLayout(this);
-        cardList.setOrientation(LinearLayout.VERTICAL);
-        root.addView(cardList);
-
-        Button addButton = Ui.button(this, "Add a card", false);
-        root.addView(addButton, Ui.wrap(0, 14, 0, 0, this));
-        addButton.setOnClickListener(v -> showCardForm(null));
-
+        linearLayoutColumn.addView(Ui.section(this, "Cards"));
+        this.statusLine = Ui.text(this, "", 13.0f, Ui.DIM);
+        Ui.mono(this.statusLine);
+        linearLayoutColumn.addView(this.statusLine);
+        this.cardList = new LinearLayout(this);
+        this.cardList.setOrientation(1);
+        linearLayoutColumn.addView(this.cardList);
+        Button button = Ui.button(this, "Add a card", false);
+        linearLayoutColumn.addView(button, Ui.wrap(0, 14, 0, 0, this));
+        button.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.WalletActivity$$ExternalSyntheticLambda13
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                WalletActivity.this.lambda$onCreate$2(view);
+            }
+        });
         refreshCards();
     }
 
-    @Override
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$0(View view) {
+        onPayPressed();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$1(View view) {
+        showPayAppChooser();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$2(View view) {
+        showCardForm(null);
+    }
+
+    @Override // app.control.launcher.ThemedActivity, android.app.Activity
     protected void onPause() {
         super.onPause();
         remask();
     }
 
-    // ---- card list ----
-
     private void refreshCards() {
         remask();
-        cardList.removeAllViews();
-        List<WalletStore.Card> cards;
+        this.cardList.removeAllViews();
         try {
-            cards = WalletStore.list(this);
+            List<WalletStore.Card> list = WalletStore.list(this);
+            if (list.isEmpty()) {
+                this.statusLine.setText("");
+                return;
+            }
+            this.statusLine.setText("");
+            Iterator<WalletStore.Card> it = list.iterator();
+            while (it.hasNext()) {
+                this.cardList.addView(cardRow(it.next()), Ui.wrap(0, 10, 0, 0, this));
+            }
         } catch (WalletStore.CorruptException e) {
-            statusLine.setText("Stored cards couldn't be read. Nothing was changed.");
-            Button fresh = Ui.button(this, "Start fresh (deletes stored cards)", false);
-            fresh.setOnClickListener(v -> {
-                WalletStore.clearAll(this);
-                OwnLog.log(this, "Wallet", "Wallet data cleared after a read failure, origin UI");
-                refreshCards();
+            this.statusLine.setText("Stored cards couldn't be read. Nothing was changed.");
+            Button button = Ui.button(this, "Start fresh (deletes stored cards)", false);
+            button.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.WalletActivity$$ExternalSyntheticLambda4
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    WalletActivity.this.lambda$refreshCards$3(view);
+                }
             });
-            cardList.addView(fresh, Ui.wrap(0, 10, 0, 0, this));
-            return;
-        }
-        if (cards.isEmpty()) {
-            // Empty wallet (v1.42): no text at all — the Add
-            // control below is the whole empty state.
-            statusLine.setText("");
-            return;
-        }
-        // The list speaks for itself; no count line (v1.42).
-        statusLine.setText("");
-        for (WalletStore.Card card : cards) {
-            cardList.addView(cardRow(card), Ui.wrap(0, 10, 0, 0, this));
+            this.cardList.addView(button, Ui.wrap(0, 10, 0, 0, this));
         }
     }
 
-    private LinearLayout cardRow(WalletStore.Card card) {
-        LinearLayout row = Ui.card(this);
-        int pad = Ui.dp(this, 14);
-        row.setPadding(pad, pad, pad, pad);
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$refreshCards$3(View view) {
+        WalletStore.clearAll(this);
+        OwnLog.log(this, "Wallet", "Wallet data cleared after a read failure, origin UI");
+        refreshCards();
+    }
 
-        LinearLayout top = Ui.row(this);
-        TextView nick = Ui.text(this, card.nickname, 17, Ui.TEXT);
-        nick.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
-        LinearLayout.LayoutParams nickParams = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        top.addView(nick, nickParams);
-        TextView net = Ui.text(this, card.network, 13, Ui.DIM);
-        Ui.mono(net);
-        top.addView(net);
-        row.addView(top);
-
-        LinearLayout numRow = Ui.row(this);
-        TextView number = Ui.text(this, WalletCards.masked(card.last4), 16, Ui.TEXT);
-        Ui.mono(number);
-        LinearLayout.LayoutParams numParams = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        numRow.addView(number, numParams);
-        Button show = Ui.smallButton(this, "Show");
-        numRow.addView(show);
-        row.addView(numRow, Ui.wrap(0, 8, 0, 0, this));
-        show.setOnClickListener(v -> {
-            if (card.id.equals(revealedId)) {
-                remask();
-            } else {
-                requestReveal(card, number, show);
+    private LinearLayout cardRow(final WalletStore.Card card) {
+        LinearLayout linearLayoutCard = Ui.card(this);
+        int iDp = Ui.dp(this, 14.0f);
+        linearLayoutCard.setPadding(iDp, iDp, iDp, iDp);
+        LinearLayout linearLayoutRow = Ui.row(this);
+        TextView textViewText = Ui.text(this, card.nickname, 17.0f, Ui.TEXT);
+        textViewText.setTypeface(Typeface.create("sans-serif", 1));
+        linearLayoutRow.addView(textViewText, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        TextView textViewText2 = Ui.text(this, card.network, 13.0f, Ui.DIM);
+        Ui.mono(textViewText2);
+        linearLayoutRow.addView(textViewText2);
+        linearLayoutCard.addView(linearLayoutRow);
+        LinearLayout linearLayoutRow2 = Ui.row(this);
+        final TextView textViewText3 = Ui.text(this, WalletCards.masked(card.last4), 16.0f, Ui.TEXT);
+        Ui.mono(textViewText3);
+        linearLayoutRow2.addView(textViewText3, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        final Button buttonSmallButton = Ui.smallButton(this, "Show");
+        linearLayoutRow2.addView(buttonSmallButton);
+        linearLayoutCard.addView(linearLayoutRow2, Ui.wrap(0, 8, 0, 0, this));
+        buttonSmallButton.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.WalletActivity$$ExternalSyntheticLambda14
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                WalletActivity.this.lambda$cardRow$4(card, textViewText3, buttonSmallButton, view);
             }
         });
-
-        TextView meta = Ui.text(this, card.name + "  ·  expires "
-                + WalletCards.expiryDisplay(card.expMonth, card.expYear), 13, Ui.DIM);
-        row.addView(meta, Ui.wrap(0, 4, 0, 0, this));
-
-        LinearLayout actions = Ui.row(this);
-        actions.setGravity(Gravity.END);
-        Button edit = Ui.smallButton(this, "Edit");
-        edit.setOnClickListener(v -> showCardForm(card));
-        Button del = Ui.smallButton(this, "Delete");
-        del.setOnClickListener(v -> confirmDelete(card));
-        actions.addView(edit);
-        actions.addView(del);
-        row.addView(actions, Ui.wrap(0, 6, 0, 0, this));
-        return row;
+        linearLayoutCard.addView(Ui.text(this, card.name + "  ·  expires " + WalletCards.expiryDisplay(card.expMonth, card.expYear), 13.0f, Ui.DIM), Ui.wrap(0, 4, 0, 0, this));
+        LinearLayout linearLayoutRow3 = Ui.row(this);
+        linearLayoutRow3.setGravity(8388613);
+        Button buttonSmallButton2 = Ui.smallButton(this, "Edit");
+        buttonSmallButton2.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.WalletActivity$$ExternalSyntheticLambda15
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                WalletActivity.this.lambda$cardRow$5(card, view);
+            }
+        });
+        Button buttonSmallButton3 = Ui.smallButton(this, "Delete");
+        buttonSmallButton3.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.WalletActivity$$ExternalSyntheticLambda16
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                WalletActivity.this.lambda$cardRow$6(card, view);
+            }
+        });
+        linearLayoutRow3.addView(buttonSmallButton2);
+        linearLayoutRow3.addView(buttonSmallButton3);
+        linearLayoutCard.addView(linearLayoutRow3, Ui.wrap(0, 6, 0, 0, this));
+        return linearLayoutCard;
     }
 
-    // ---- reveal gate ----
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$cardRow$4(WalletStore.Card card, TextView textView, Button button, View view) {
+        if (card.id.equals(this.revealedId)) {
+            remask();
+        } else {
+            requestReveal(card, textView, button);
+        }
+    }
 
-    private void requestReveal(WalletStore.Card card, TextView numberView, Button showButton) {
-        KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
-        if (km == null || !km.isDeviceSecure()) {
-            Toast.makeText(this, "Set a screen lock first.", Toast.LENGTH_LONG).show();
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$cardRow$5(WalletStore.Card card, View view) {
+        showCardForm(card);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$cardRow$6(WalletStore.Card card, View view) {
+        confirmDelete(card);
+    }
+
+    private void requestReveal(WalletStore.Card card, TextView textView, Button button) {
+        KeyguardManager keyguardManager = (KeyguardManager) getSystemService("keyguard");
+        if (keyguardManager == null || !keyguardManager.isDeviceSecure()) {
+            Toast.makeText(this, "Set a screen lock first.", 1).show();
             return;
         }
         if (Build.VERSION.SDK_INT >= 29) {
-            showBiometricPrompt(card, numberView, showButton);
-        } else {
-            Intent intent = km.createConfirmDeviceCredentialIntent(
-                    "Show card number", card.nickname + " •••• " + card.last4);
-            if (intent == null) {
-                Toast.makeText(this, "No device credential is set up.", Toast.LENGTH_LONG).show();
-                return;
-            }
-            pendingReveal = card;
-            pendingNumberView = numberView;
-            pendingShowButton = showButton;
-            startActivityForResult(intent, REQ_CONFIRM_CREDENTIAL);
+            showBiometricPrompt(card, textView, button);
+            return;
         }
+        Intent intentCreateConfirmDeviceCredentialIntent = keyguardManager.createConfirmDeviceCredentialIntent("Show card number", card.nickname + " •••• " + card.last4);
+        if (intentCreateConfirmDeviceCredentialIntent == null) {
+            Toast.makeText(this, "No device credential is set up.", 1).show();
+            return;
+        }
+        this.pendingReveal = card;
+        this.pendingNumberView = textView;
+        this.pendingShowButton = button;
+        startActivityForResult(intentCreateConfirmDeviceCredentialIntent, 71);
     }
 
-    private void showBiometricPrompt(WalletStore.Card card, TextView numberView, Button showButton) {
-        BiometricPrompt.Builder builder = new BiometricPrompt.Builder(this)
-                .setTitle("Show card number")
-                .setSubtitle(card.nickname + " •••• " + card.last4);
+    private void showBiometricPrompt(final WalletStore.Card card, final TextView textView, final Button button) {
+        BiometricPrompt.Builder subtitle = new BiometricPrompt.Builder(this).setTitle("Show card number").setSubtitle(card.nickname + " •••• " + card.last4);
         if (Build.VERSION.SDK_INT >= 30) {
-            builder.setAllowedAuthenticators(
-                    BiometricManager.Authenticators.BIOMETRIC_STRONG
-                            | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+            subtitle.setAllowedAuthenticators(32783);
         } else {
-            // API 29: device-credential fallback via the older setter.
-            builder.setDeviceCredentialAllowed(true);
+            subtitle.setDeviceCredentialAllowed(true);
         }
-        builder.build().authenticate(new android.os.CancellationSignal(), getMainExecutor(),
-                new BiometricPrompt.AuthenticationCallback() {
-                    @Override
-                    public void onAuthenticationSucceeded(
-                            BiometricPrompt.AuthenticationResult result) {
-                        reveal(card, numberView, showButton);
-                    }
+        subtitle.build().authenticate(new CancellationSignal(), getMainExecutor(), new BiometricPrompt.AuthenticationCallback() { // from class: app.control.launcher.WalletActivity.1
+            @Override // android.hardware.biometrics.BiometricPrompt.AuthenticationCallback
+            public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult authenticationResult) {
+                WalletActivity.this.reveal(card, textView, button);
+            }
 
-                    @Override
-                    public void onAuthenticationFailed() {
-                        Toast.makeText(WalletActivity.this,
-                                "Not recognized — try again.", Toast.LENGTH_SHORT).show();
-                    }
+            @Override // android.hardware.biometrics.BiometricPrompt.AuthenticationCallback
+            public void onAuthenticationFailed() {
+                Toast.makeText(WalletActivity.this, "Not recognized — try again.", 0).show();
+            }
 
-                    @Override
-                    public void onAuthenticationError(int errorCode, CharSequence errString) {
-                        if (errorCode != BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED) {
-                            Toast.makeText(WalletActivity.this,
-                                    "Couldn't confirm: " + errString, Toast.LENGTH_LONG).show();
-                        }
-                    }
-                });
+            @Override // android.hardware.biometrics.BiometricPrompt.AuthenticationCallback
+            public void onAuthenticationError(int i, CharSequence charSequence) {
+                if (i != 10) {
+                    Toast.makeText(WalletActivity.this, "Couldn't confirm: " + String.valueOf(charSequence), 1).show();
+                }
+            }
+        });
     }
 
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQ_CONFIRM_CREDENTIAL) {
-            if (resultCode == RESULT_OK && pendingReveal != null) {
-                reveal(pendingReveal, pendingNumberView, pendingShowButton);
+    @Override // android.app.Activity
+    protected void onActivityResult(int i, int i2, Intent intent) {
+        super.onActivityResult(i, i2, intent);
+        if (i == 71) {
+            if (i2 == -1 && this.pendingReveal != null) {
+                reveal(this.pendingReveal, this.pendingNumberView, this.pendingShowButton);
             }
-            pendingReveal = null;
-            pendingNumberView = null;
-            pendingShowButton = null;
+            this.pendingReveal = null;
+            this.pendingNumberView = null;
+            this.pendingShowButton = null;
         }
     }
 
-    /** Decrypts and shows the number (the credential gate has
-     *  already passed). Runs the keystore op off the UI thread. */
-    private void reveal(WalletStore.Card card, TextView numberView, Button showButton) {
-        new Thread(() -> {
-            String digits;
-            try {
-                digits = WalletStore.unseal(card);
-            } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this,
-                        "Couldn't unlock that card.", Toast.LENGTH_LONG).show());
-                return;
+    /* JADX INFO: Access modifiers changed from: private */
+    public void reveal(final WalletStore.Card card, final TextView textView, final Button button) {
+        new Thread(new Runnable() { // from class: app.control.launcher.WalletActivity$$ExternalSyntheticLambda7
+            @Override // java.lang.Runnable
+            public final void run() {
+                WalletActivity.this.lambda$reveal$9(card, textView, button);
             }
-            runOnUiThread(() -> {
-                remask();
-                revealedId = card.id;
-                revealedNumberView = numberView;
-                revealedShowButton = showButton;
-                revealedDigits = digits;
-                numberView.setText(WalletCards.grouped(digits));
-                showButton.setText("Hide");
-                handler.postDelayed(remaskRunnable, REMASK_MS);
-                OwnLog.log(this, "Wallet",
-                        WalletCards.auditLine("number shown", card.nickname, card.last4));
-            });
         }).start();
     }
 
-    private void remask() {
-        handler.removeCallbacks(remaskRunnable);
-        if (revealedId != null && revealedNumberView != null) {
-            revealedNumberView.setText(WalletCards.masked(revealedDigits));
-            if (revealedShowButton != null) revealedShowButton.setText("Show");
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$reveal$9(final WalletStore.Card card, final TextView textView, final Button button) {
+        try {
+            final String strUnseal = WalletStore.unseal(card);
+            runOnUiThread(new Runnable() { // from class: app.control.launcher.WalletActivity$$ExternalSyntheticLambda6
+                @Override // java.lang.Runnable
+                public final void run() {
+                    WalletActivity.this.lambda$reveal$8(card, textView, button, strUnseal);
+                }
+            });
+        } catch (Exception e) {
+            runOnUiThread(new Runnable() { // from class: app.control.launcher.WalletActivity$$ExternalSyntheticLambda5
+                @Override // java.lang.Runnable
+                public final void run() {
+                    WalletActivity.this.lambda$reveal$7();
+                }
+            });
         }
-        revealedId = null;
-        revealedNumberView = null;
-        revealedShowButton = null;
-        revealedDigits = "";
     }
 
-    // ---- add / edit ----
-
-    /** {@code existing} null → add form (number editable);
-     *  non-null → edit form (nickname/name/network/expiry only —
-     *  the number is immutable once stored). */
-    private void showCardForm(WalletStore.Card existing) {
-        boolean adding = existing == null;
-        LinearLayout form = new LinearLayout(this);
-        form.setOrientation(LinearLayout.VERTICAL);
-        int pad = Ui.dp(this, 4);
-        form.setPadding(pad, pad, pad, pad);
-
-        EditText nickInput = Ui.input(this, "Nickname (e.g. Everyday)");
-        EditText nameInput = Ui.input(this, "Name on card");
-        Spinner networkSpinner = new Spinner(this);
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_dropdown_item, WalletCards.NETWORKS);
-        networkSpinner.setAdapter(adapter);
-        EditText monthInput = Ui.input(this, "Expiry month (MM)");
-        monthInput.setInputType(InputType.TYPE_CLASS_NUMBER);
-        EditText yearInput = Ui.input(this, "Expiry year (YYYY)");
-        yearInput.setInputType(InputType.TYPE_CLASS_NUMBER);
-        EditText numberInput = null;
-        if (adding) {
-            numberInput = Ui.input(this, "Card number");
-            numberInput.setInputType(InputType.TYPE_CLASS_NUMBER);
-        }
-
-        form.addView(nickInput, Ui.wrap(0, 6, 0, 0, this));
-        form.addView(nameInput, Ui.wrap(0, 6, 0, 0, this));
-        form.addView(networkSpinner, Ui.wrap(0, 6, 0, 0, this));
-        if (adding) form.addView(numberInput, Ui.wrap(0, 6, 0, 0, this));
-        form.addView(monthInput, Ui.wrap(0, 6, 0, 0, this));
-        form.addView(yearInput, Ui.wrap(0, 6, 0, 0, this));
-
-        if (!adding) {
-            nickInput.setText(existing.nickname);
-            nameInput.setText(existing.name);
-            networkSpinner.setSelection(indexOfNetwork(existing.network));
-            monthInput.setText(String.valueOf(existing.expMonth));
-            yearInput.setText(String.valueOf(existing.expYear));
-        }
-
-        EditText finalNumberInput = numberInput;
-        new AlertDialog.Builder(this)
-                .setTitle(adding ? "Add a card" : "Edit card")
-                .setView(form)
-                .setPositiveButton(adding ? "Add" : "Save", (d, which) -> {
-                    saveCardForm(existing, nickInput, nameInput, networkSpinner,
-                            monthInput, yearInput, finalNumberInput);
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$reveal$7() {
+        Toast.makeText(this, "Couldn't unlock that card.", 1).show();
     }
 
-    private static int indexOfNetwork(String network) {
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$reveal$8(WalletStore.Card card, TextView textView, Button button, String str) {
+        remask();
+        this.revealedId = card.id;
+        this.revealedNumberView = textView;
+        this.revealedShowButton = button;
+        this.revealedDigits = str;
+        textView.setText(WalletCards.grouped(str));
+        button.setText("Hide");
+        this.handler.postDelayed(this.remaskRunnable, REMASK_MS);
+        OwnLog.log(this, "Wallet", WalletCards.auditLine("number shown", card.nickname, card.last4));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void remask() {
+        this.handler.removeCallbacks(this.remaskRunnable);
+        if (this.revealedId != null && this.revealedNumberView != null) {
+            this.revealedNumberView.setText(WalletCards.masked(this.revealedDigits));
+            if (this.revealedShowButton != null) {
+                this.revealedShowButton.setText("Show");
+            }
+        }
+        this.revealedId = null;
+        this.revealedNumberView = null;
+        this.revealedShowButton = null;
+        this.revealedDigits = "";
+    }
+
+    private void showCardForm(final WalletStore.Card card) {
+        final EditText editText;
+        boolean z = card == null;
+        LinearLayout linearLayout = new LinearLayout(this);
+        linearLayout.setOrientation(1);
+        int iDp = Ui.dp(this, 4.0f);
+        linearLayout.setPadding(iDp, iDp, iDp, iDp);
+        final EditText editTextInput = Ui.input(this, "Nickname (e.g. Everyday)");
+        final EditText editTextInput2 = Ui.input(this, "Name on card");
+        final Spinner spinner = new Spinner(this);
+        spinner.setAdapter((SpinnerAdapter) new ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, WalletCards.NETWORKS));
+        final EditText editTextInput3 = Ui.input(this, "Expiry month (MM)");
+        editTextInput3.setInputType(2);
+        final EditText editTextInput4 = Ui.input(this, "Expiry year (YYYY)");
+        editTextInput4.setInputType(2);
+        if (!z) {
+            editText = null;
+        } else {
+            EditText editTextInput5 = Ui.input(this, "Card number");
+            editTextInput5.setInputType(2);
+            editText = editTextInput5;
+        }
+        linearLayout.addView(editTextInput, Ui.wrap(0, 6, 0, 0, this));
+        linearLayout.addView(editTextInput2, Ui.wrap(0, 6, 0, 0, this));
+        linearLayout.addView(spinner, Ui.wrap(0, 6, 0, 0, this));
+        if (z) {
+            linearLayout.addView(editText, Ui.wrap(0, 6, 0, 0, this));
+        }
+        linearLayout.addView(editTextInput3, Ui.wrap(0, 6, 0, 0, this));
+        linearLayout.addView(editTextInput4, Ui.wrap(0, 6, 0, 0, this));
+        if (!z) {
+            editTextInput.setText(card.nickname);
+            editTextInput2.setText(card.name);
+            spinner.setSelection(indexOfNetwork(card.network));
+            editTextInput3.setText(String.valueOf(card.expMonth));
+            editTextInput4.setText(String.valueOf(card.expYear));
+        }
+        Ui.dialogBuilder(this).setTitle(z ? "Add a card" : "Edit card").setView(linearLayout).setPositiveButton(z ? "Add" : "Save", new DialogInterface.OnClickListener() { // from class: app.control.launcher.WalletActivity$$ExternalSyntheticLambda0
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i) {
+                WalletActivity.this.lambda$showCardForm$10(card, editTextInput, editTextInput2, spinner, editTextInput3, editTextInput4, editText, dialogInterface, i);
+            }
+        }).setNegativeButton("Cancel", (DialogInterface.OnClickListener) null).show();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$showCardForm$10(WalletStore.Card card, EditText editText, EditText editText2, Spinner spinner, EditText editText3, EditText editText4, EditText editText5, DialogInterface dialogInterface, int i) {
+        saveCardForm(card, editText, editText2, spinner, editText3, editText4, editText5);
+    }
+
+    private static int indexOfNetwork(String str) {
         for (int i = 0; i < WalletCards.NETWORKS.length; i++) {
-            if (WalletCards.NETWORKS[i].equals(network)) return i;
+            if (WalletCards.NETWORKS[i].equals(str)) {
+                return i;
+            }
         }
         return WalletCards.NETWORKS.length - 1;
     }
 
-    private void saveCardForm(WalletStore.Card existing, EditText nickInput,
-                              EditText nameInput, Spinner networkSpinner,
-                              EditText monthInput, EditText yearInput,
-                              EditText numberInput) {
-        String nickname = nickInput.getText().toString().trim();
-        String name = nameInput.getText().toString().trim();
-        String network = (String) networkSpinner.getSelectedItem();
-        int month;
-        int year;
+    private void saveCardForm(WalletStore.Card card, EditText editText, EditText editText2, Spinner spinner, EditText editText3, EditText editText4, EditText editText5) {
+        String strTrim = editText.getText().toString().trim();
+        String strTrim2 = editText2.getText().toString().trim();
+        String str = (String) spinner.getSelectedItem();
         try {
-            month = Integer.parseInt(monthInput.getText().toString().trim());
-            year = Integer.parseInt(yearInput.getText().toString().trim());
-        } catch (NumberFormatException e) {
-            Toast.makeText(this, "Expiry must be a month (1–12) and a 4-digit year.",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
-        if (nickname.isEmpty()) {
-            Toast.makeText(this, "Give the card a nickname.", Toast.LENGTH_LONG).show();
-            return;
-        }
-        if (name.isEmpty()) {
-            Toast.makeText(this, "Enter the name on the card.", Toast.LENGTH_LONG).show();
-            return;
-        }
-        Calendar now = Calendar.getInstance();
-        if (!WalletCards.expiryValid(month, year,
-                now.get(Calendar.YEAR), now.get(Calendar.MONTH) + 1)) {
-            Toast.makeText(this, "That expiry date isn't valid or is in the past.",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
-        if (existing == null) {
-            String digits = WalletCards.digitsOnly(numberInput.getText().toString());
-            if (!WalletCards.luhnValid(digits)) {
-                Toast.makeText(this, "That card number doesn't check out.",
-                        Toast.LENGTH_LONG).show();
+            int i = Integer.parseInt(editText3.getText().toString().trim());
+            int i2 = Integer.parseInt(editText4.getText().toString().trim());
+            if (strTrim.isEmpty()) {
+                Toast.makeText(this, "Give the card a nickname.", 1).show();
                 return;
             }
-            addCardWithRecovery(nickname, name, network, month, year, digits);
-            return;
-        }
-        try {
-            WalletStore.updateMeta(this, existing.id, nickname, name, network, month, year);
-            OwnLog.log(this, "Wallet",
-                    WalletCards.auditLine("edited", nickname, existing.last4));
-        } catch (Exception e) {
-            showStoreError("save that card", e);
-            return;
-        }
-        refreshCards();
-    }
-
-    /** Add a card, with the v1.39 key-regeneration recovery.
-     *  When encrypt fails under every cipher supplier, the
-     *  persisted key entry itself may be unusable (the leading
-     *  theory — see WalletKeyRecovery): an empty vault
-     *  regenerates silently and retries once; a vault holding
-     *  cards asks first, naming the consequence. Any other
-     *  failure shape goes straight to the full-failure dialog
-     *  with nothing retried. */
-    private void addCardWithRecovery(String nickname, String name, String network,
-                                     int month, int year, String digits) {
-        Exception first;
-        try {
-            WalletStore.Card card = WalletStore.add(this, nickname, name, network,
-                    month, year, digits);
-            onCardAdded(card);
-            return;
-        } catch (Exception e) {
-            first = e;
-        }
-        if (!(first instanceof WalletCrypto.AllFailedException)) {
-            showFullFailure("Couldn't save that card", failureDetail(first));
-            return;
-        }
-        Integer count = null;
-        try {
-            count = WalletStore.list(this).size();
-        } catch (Exception ignored) {
-            // Unknown count: the decision asks, never assumes empty.
-        }
-        WalletKeyRecovery.Action action =
-                WalletKeyRecovery.decide(true, count, false);
-        if (action == WalletKeyRecovery.Action.REGENERATE_SILENTLY) {
-            retryAfterRegeneration(nickname, name, network, month, year, digits,
-                    failureDetail(first));
-        } else if (action == WalletKeyRecovery.Action.ASK_BEFORE_REGENERATE) {
-            String firstDetail = failureDetail(first);
-            new AlertDialog.Builder(this)
-                    .setTitle(WalletKeyRecovery.confirmTitle())
-                    .setMessage(WalletKeyRecovery.confirmBody())
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton("Create new key", (d, w) ->
-                            retryAfterRegeneration(nickname, name, network,
-                                    month, year, digits, firstDetail))
-                    .show();
-        } else {
-            showFullFailure("Couldn't save that card", failureDetail(first));
+            if (strTrim2.isEmpty()) {
+                Toast.makeText(this, "Enter the name on the card.", 1).show();
+                return;
+            }
+            Calendar calendar = Calendar.getInstance();
+            if (!WalletCards.expiryValid(i, i2, calendar.get(1), calendar.get(2) + 1)) {
+                Toast.makeText(this, "That expiry date isn't valid or is in the past.", 1).show();
+                return;
+            }
+            if (card == null) {
+                String strDigitsOnly = WalletCards.digitsOnly(editText5.getText().toString());
+                if (!WalletCards.luhnValid(strDigitsOnly)) {
+                    Toast.makeText(this, "That card number doesn't check out.", 1).show();
+                    return;
+                } else {
+                    addCardWithRecovery(strTrim, strTrim2, str, i, i2, strDigitsOnly);
+                    return;
+                }
+            }
+            try {
+                WalletStore.updateMeta(this, card.id, strTrim, strTrim2, str, i, i2);
+                OwnLog.log(this, "Wallet", WalletCards.auditLine("edited", strTrim, card.last4));
+                refreshCards();
+            } catch (Exception e) {
+                showStoreError("save that card", e);
+            }
+        } catch (NumberFormatException e2) {
+            Toast.makeText(this, "Expiry must be a month (1–12) and a 4-digit year.", 1).show();
         }
     }
 
-    /** Regenerate the key once and retry the save once. Never
-     *  loops: one regeneration per save attempt, then the
-     *  failure stands — with BOTH attempts' text in the dialog
-     *  so the next report carries the full story. */
-    private void retryAfterRegeneration(String nickname, String name, String network,
-                                        int month, int year, String digits,
-                                        String firstDetail) {
+    private void addCardWithRecovery(final String str, final String str2, final String str3, final int i, final int i2, final String str4) {
+        Integer numValueOf;
+        try {
+            onCardAdded(WalletStore.add(this, str, str2, str3, i, i2, str4));
+        } catch (Exception e) {
+            if (!(e instanceof WalletCrypto.AllFailedException)) {
+                showFullFailure("Couldn't save that card", failureDetail(e));
+                return;
+            }
+            try {
+                numValueOf = Integer.valueOf(WalletStore.list(this).size());
+            } catch (Exception e2) {
+                numValueOf = null;
+            }
+            WalletKeyRecovery.Action actionDecide = WalletKeyRecovery.decide(true, numValueOf, false);
+            if (actionDecide == WalletKeyRecovery.Action.REGENERATE_SILENTLY) {
+                retryAfterRegeneration(str, str2, str3, i, i2, str4, failureDetail(e));
+            } else if (actionDecide == WalletKeyRecovery.Action.ASK_BEFORE_REGENERATE) {
+                final String strFailureDetail = failureDetail(e);
+                Ui.dialogBuilder(this).setTitle(WalletKeyRecovery.confirmTitle()).setMessage(WalletKeyRecovery.confirmBody()).setNegativeButton("Cancel", (DialogInterface.OnClickListener) null).setPositiveButton("Create new key", new DialogInterface.OnClickListener() { // from class: app.control.launcher.WalletActivity$$ExternalSyntheticLambda1
+                    @Override // android.content.DialogInterface.OnClickListener
+                    public final void onClick(DialogInterface dialogInterface, int i3) {
+                        WalletActivity.this.lambda$addCardWithRecovery$11(str, str2, str3, i, i2, str4, strFailureDetail, dialogInterface, i3);
+                    }
+                }).show();
+            } else {
+                showFullFailure("Couldn't save that card", failureDetail(e));
+            }
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$addCardWithRecovery$11(String str, String str2, String str3, int i, int i2, String str4, String str5, DialogInterface dialogInterface, int i3) {
+        retryAfterRegeneration(str, str2, str3, i, i2, str4, str5);
+    }
+
+    private void retryAfterRegeneration(String str, String str2, String str3, int i, int i2, String str4, String str5) {
         try {
             WalletStore.regenerateKey();
-        } catch (Exception regenFailed) {
-            showFullFailure("Couldn't save that card",
-                    "First attempt:\n" + firstDetail
-                    + "\n\nCreating a new key failed:\n"
-                    + failureDetail(regenFailed));
-            return;
-        }
-        try {
-            WalletStore.Card card = WalletStore.add(this, nickname, name, network,
-                    month, year, digits);
-            onCardAdded(card);
-        } catch (Exception second) {
-            showFullFailure("Couldn't save that card",
-                    "First attempt:\n" + firstDetail
-                    + "\n\nAfter creating a new key:\n" + failureDetail(second));
+            try {
+                onCardAdded(WalletStore.add(this, str, str2, str3, i, i2, str4));
+            } catch (Exception e) {
+                showFullFailure("Couldn't save that card", "First attempt:\n" + str5 + "\n\nAfter creating a new key:\n" + failureDetail(e));
+            }
+        } catch (Exception e2) {
+            showFullFailure("Couldn't save that card", "First attempt:\n" + str5 + "\n\nCreating a new key failed:\n" + failureDetail(e2));
         }
     }
 
     private void onCardAdded(WalletStore.Card card) {
-        OwnLog.log(this, "Wallet",
-                WalletCards.auditLine("added", card.nickname, card.last4));
+        OwnLog.log(this, "Wallet", WalletCards.auditLine("added", card.nickname, card.last4));
         refreshCards();
     }
 
-    /** One failure's complete text: class + full message, plus
-     *  the cause's class + message when present (the cause
-     *  carries the last cipher attempt's uncapped words). */
-    private String failureDetail(Exception e) {
+    private String failureDetail(Exception exc) {
         StringBuilder sb = new StringBuilder();
-        sb.append(e.getClass().getSimpleName()).append(": ")
-                .append(String.valueOf(e.getMessage()));
-        Throwable cause = e.getCause();
-        if (cause != null && cause != e) {
-            sb.append("\nCaused by: ").append(cause.getClass().getSimpleName())
-                    .append(": ").append(String.valueOf(cause.getMessage()));
+        sb.append(exc.getClass().getSimpleName()).append(": ").append(String.valueOf(exc.getMessage()));
+        Throwable cause = exc.getCause();
+        if (cause != null && cause != exc) {
+            sb.append("\nCaused by: ").append(cause.getClass().getSimpleName()).append(": ").append(String.valueOf(cause.getMessage()));
         }
         return sb.toString();
     }
 
-    /** A save failure, shown in full: scrollable, selectable,
-     *  nothing truncated (v1.39, the v1.38 refusal-dialog
-     *  pattern). The per-attempt details must survive to the
-     *  next report. */
-    private void showFullFailure(String title, String body) {
-        Log.e("WalletActivity", title + ": " + body);
-        TextView text = new TextView(this);
-        text.setText(body);
-        text.setTextSize(14);
-        text.setTypeface(Typeface.MONOSPACE);
-        text.setTextColor(Ui.TEXT);
-        text.setTextIsSelectable(true);
-        int p = Ui.dp(this, 20);
-        text.setPadding(p, Ui.dp(this, 8), p, Ui.dp(this, 8));
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(text);
-        new AlertDialog.Builder(this)
-                .setTitle(title)
-                .setView(scroll)
-                .setPositiveButton("Close", null)
-                .show();
+    private void showFullFailure(String str, String str2) {
+        Log.e("WalletActivity", str + ": " + str2);
+        TextView textView = new TextView(this);
+        textView.setText(str2);
+        textView.setTextSize(14.0f);
+        textView.setTypeface(Typeface.MONOSPACE);
+        textView.setTextColor(Ui.TEXT);
+        textView.setTextIsSelectable(true);
+        int iDp = Ui.dp(this, 20.0f);
+        textView.setPadding(iDp, Ui.dp(this, 8.0f), iDp, Ui.dp(this, 8.0f));
+        ScrollView scrollView = new ScrollView(this);
+        scrollView.addView(textView);
+        Ui.dialogBuilder(this).setTitle(str).setView(scrollView).setPositiveButton("Close", (DialogInterface.OnClickListener) null).show();
     }
 
-    /** A vault failure, shown with its real cause: the exception's
-     *  class + message, capped at a readable length, and logged.
-     *  The old bare toasts ("Couldn't save that card.") hid the
-     *  Keystore-provider bug completely — a store failure must
-     *  never again fail silently about its cause. Validation
-     *  toasts elsewhere in this file are untouched. */
-    private void showStoreError(String verb, Exception e) {
-        String detail = e.getClass().getSimpleName()
-                + ": " + String.valueOf(e.getMessage());
-        String msg = "Couldn't " + verb + ": " + detail;
-        if (msg.length() > 160) msg = msg.substring(0, 157) + "…";
-        Log.e("WalletActivity", msg, e);
-        Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+    private void showStoreError(String str, Exception exc) {
+        String str2 = "Couldn't " + str + ": " + (exc.getClass().getSimpleName() + ": " + String.valueOf(exc.getMessage()));
+        if (str2.length() > 160) {
+            str2 = str2.substring(0, 157) + "…";
+        }
+        Log.e("WalletActivity", str2, exc);
+        Toast.makeText(this, str2, 1).show();
     }
 
-    private void confirmDelete(WalletStore.Card card) {
-        new AlertDialog.Builder(this)
-                .setTitle("Delete this card?")
-                .setMessage(card.nickname + " •••• " + card.last4
-                        + " will be removed from this phone. This can't be undone.")
-                .setPositiveButton("Delete", (d, which) -> {
-                    try {
-                        WalletStore.delete(this, card.id);
-                    } catch (Exception e) {
-                        showStoreError("delete that card", e);
-                        return;
-                    }
-                    OwnLog.log(this, "Wallet",
-                            WalletCards.auditLine("deleted", card.nickname, card.last4));
-                    refreshCards();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+    private void confirmDelete(final WalletStore.Card card) {
+        Ui.dialogBuilder(this).setTitle("Delete this card?").setMessage(card.nickname + " •••• " + card.last4 + " will be removed from this phone. This can't be undone.").setPositiveButton("Delete", new DialogInterface.OnClickListener() { // from class: app.control.launcher.WalletActivity$$ExternalSyntheticLambda8
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i) {
+                WalletActivity.this.lambda$confirmDelete$12(card, dialogInterface, i);
+            }
+        }).setNegativeButton("Cancel", (DialogInterface.OnClickListener) null).show();
     }
 
-    // ---- Pay handoff ----
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$confirmDelete$12(WalletStore.Card card, DialogInterface dialogInterface, int i) {
+        try {
+            WalletStore.delete(this, card.id);
+            OwnLog.log(this, "Wallet", WalletCards.auditLine("deleted", card.nickname, card.last4));
+            refreshCards();
+        } catch (Exception e) {
+            showStoreError("delete that card", e);
+        }
+    }
 
     private static final class PayApp {
-        final String pkg;
         final String label;
+        final String pkg;
 
-        PayApp(String pkg, String label) {
-            this.pkg = pkg;
-            this.label = label;
+        PayApp(String str, String str2) {
+            this.pkg = str;
+            this.label = str2;
         }
     }
 
     private List<PayApp> installedPayApps() {
-        List<PayApp> out = new ArrayList<>();
-        PackageManager pm = getPackageManager();
-        if (pm.getLaunchIntentForPackage(GOOGLE_PAY_PKG) != null) {
-            out.add(new PayApp(GOOGLE_PAY_PKG, "Google Pay"));
+        ArrayList arrayList = new ArrayList();
+        PackageManager packageManager = getPackageManager();
+        if (packageManager.getLaunchIntentForPackage(GOOGLE_PAY_PKG) != null) {
+            arrayList.add(new PayApp(GOOGLE_PAY_PKG, "Google Pay"));
         }
-        if (pm.getLaunchIntentForPackage(SAMSUNG_PAY_PKG) != null) {
-            out.add(new PayApp(SAMSUNG_PAY_PKG, "Samsung Wallet"));
+        if (packageManager.getLaunchIntentForPackage(SAMSUNG_PAY_PKG) != null) {
+            arrayList.add(new PayApp(SAMSUNG_PAY_PKG, "Samsung Wallet"));
         }
-        return out;
+        return arrayList;
     }
 
     private void refreshPayRow() {
-        List<PayApp> apps = installedPayApps();
-        String remembered = Prefs.get(this).getString(Prefs.KEY_WALLET_PAY_APP, "");
-        PayApp chosen = null;
-        for (PayApp app : apps) {
-            if (app.pkg.equals(remembered)) chosen = app;
+        List<PayApp> listInstalledPayApps = installedPayApps();
+        String string = Prefs.get(this).getString(Prefs.KEY_WALLET_PAY_APP, "");
+        PayApp payApp = null;
+        for (PayApp payApp2 : listInstalledPayApps) {
+            if (payApp2.pkg.equals(string)) {
+                payApp = payApp2;
+            }
         }
-        if (apps.isEmpty()) {
-            payAppLine.setText("No wallet app found on this phone.");
-            changePayAppButton.setVisibility(android.view.View.GONE);
-        } else if (chosen != null) {
-            payAppLine.setText("Pay app: " + chosen.label);
-            changePayAppButton.setVisibility(
-                    apps.size() > 1 ? android.view.View.VISIBLE : android.view.View.GONE);
-        } else if (apps.size() == 1) {
-            payAppLine.setText("Pay app: " + apps.get(0).label);
-            changePayAppButton.setVisibility(android.view.View.GONE);
+        if (listInstalledPayApps.isEmpty()) {
+            this.payAppLine.setText("No wallet app found on this phone.");
+            this.changePayAppButton.setVisibility(8);
+        } else if (payApp != null) {
+            this.payAppLine.setText("Pay app: " + payApp.label);
+            this.changePayAppButton.setVisibility(listInstalledPayApps.size() > 1 ? 0 : 8);
+        } else if (listInstalledPayApps.size() == 1) {
+            this.payAppLine.setText("Pay app: " + listInstalledPayApps.get(0).label);
+            this.changePayAppButton.setVisibility(8);
         } else {
-            payAppLine.setText("Pay app: not chosen.");
-            changePayAppButton.setVisibility(android.view.View.GONE);
+            this.payAppLine.setText("Pay app: not chosen.");
+            this.changePayAppButton.setVisibility(8);
         }
     }
 
     private void onPayPressed() {
-        List<PayApp> apps = installedPayApps();
-        if (apps.isEmpty()) {
+        List<PayApp> listInstalledPayApps = installedPayApps();
+        if (listInstalledPayApps.isEmpty()) {
             showNoPayAppDialog();
             return;
         }
-        String remembered = Prefs.get(this).getString(Prefs.KEY_WALLET_PAY_APP, "");
-        for (PayApp app : apps) {
-            if (app.pkg.equals(remembered)) {
-                launchPayApp(app);
+        String string = Prefs.get(this).getString(Prefs.KEY_WALLET_PAY_APP, "");
+        for (PayApp payApp : listInstalledPayApps) {
+            if (payApp.pkg.equals(string)) {
+                launchPayApp(payApp);
                 return;
             }
         }
-        if (apps.size() == 1) {
-            launchPayApp(apps.get(0));
-            return;
+        if (listInstalledPayApps.size() == 1) {
+            launchPayApp(listInstalledPayApps.get(0));
+        } else {
+            showPayAppChooser();
         }
-        showPayAppChooser();
     }
 
     private void showPayAppChooser() {
-        List<PayApp> apps = installedPayApps();
-        if (apps.isEmpty()) {
+        final List<PayApp> listInstalledPayApps = installedPayApps();
+        if (listInstalledPayApps.isEmpty()) {
             showNoPayAppDialog();
             return;
         }
-        if (apps.size() == 1) {
-            launchPayApp(apps.get(0));
+        if (listInstalledPayApps.size() == 1) {
+            launchPayApp(listInstalledPayApps.get(0));
             return;
         }
-        String[] labels = new String[apps.size()];
-        for (int i = 0; i < apps.size(); i++) labels[i] = apps.get(i).label;
-        new AlertDialog.Builder(this)
-                .setTitle("Pay with")
-                .setItems(labels, (d, which) -> {
-                    PayApp app = apps.get(which);
-                    Prefs.get(this).edit().putString(Prefs.KEY_WALLET_PAY_APP, app.pkg).apply();
-                    refreshPayRow();
-                    launchPayApp(app);
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+        String[] strArr = new String[listInstalledPayApps.size()];
+        for (int i = 0; i < listInstalledPayApps.size(); i++) {
+            strArr[i] = listInstalledPayApps.get(i).label;
+        }
+        Ui.dialogBuilder(this).setTitle("Pay with").setItems(strArr, new DialogInterface.OnClickListener() { // from class: app.control.launcher.WalletActivity$$ExternalSyntheticLambda3
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i2) {
+                WalletActivity.this.lambda$showPayAppChooser$13(listInstalledPayApps, dialogInterface, i2);
+            }
+        }).setNegativeButton("Cancel", (DialogInterface.OnClickListener) null).show();
     }
 
-    private void launchPayApp(PayApp app) {
-        Intent launch = getPackageManager().getLaunchIntentForPackage(app.pkg);
-        if (launch == null) {
-            Toast.makeText(this, app.label + " couldn't be opened.",
-                    Toast.LENGTH_LONG).show();
-            refreshPayRow();
-            return;
-        }
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$showPayAppChooser$13(List list, DialogInterface dialogInterface, int i) {
+        PayApp payApp = (PayApp) list.get(i);
+        Prefs.get(this).edit().putString(Prefs.KEY_WALLET_PAY_APP, payApp.pkg).apply();
+        refreshPayRow();
+        launchPayApp(payApp);
+    }
+
+    private void launchPayApp(PayApp payApp) {
         try {
-            startActivity(launch);
+            if (!InstalledApps.launch(this, payApp.pkg)) {
+                Toast.makeText(this, payApp.label + " couldn't be opened.", 1).show();
+                refreshPayRow();
+            } else {
+                OwnLog.log(this, "Wallet", WalletCards.auditLine("pay pressed", "", "") + " — opened " + payApp.label);
+            }
         } catch (Exception e) {
-            Toast.makeText(this, app.label + " couldn't be opened.",
-                    Toast.LENGTH_LONG).show();
-            return;
+            Toast.makeText(this, payApp.label + " couldn't be opened.", 1).show();
         }
-        OwnLog.log(this, "Wallet",
-                WalletCards.auditLine("pay pressed", "", "") + " — opened " + app.label);
     }
 
     private void showNoPayAppDialog() {
-        new AlertDialog.Builder(this)
-                .setTitle("No wallet app installed")
-                .setPositiveButton("Get Google Pay", (d, which) -> openPlayStore(GOOGLE_PAY_PKG))
-                .setNeutralButton("Get Samsung Wallet", (d, which) -> openPlayStore(SAMSUNG_PAY_PKG))
-                .setNegativeButton("Cancel", null)
-                .show();
+        Ui.dialogBuilder(this).setTitle("No wallet app installed").setPositiveButton("Get Google Pay", new DialogInterface.OnClickListener() { // from class: app.control.launcher.WalletActivity$$ExternalSyntheticLambda9
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i) {
+                WalletActivity.this.lambda$showNoPayAppDialog$14(dialogInterface, i);
+            }
+        }).setNeutralButton("Get Samsung Wallet", new DialogInterface.OnClickListener() { // from class: app.control.launcher.WalletActivity$$ExternalSyntheticLambda10
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i) {
+                WalletActivity.this.lambda$showNoPayAppDialog$15(dialogInterface, i);
+            }
+        }).setNegativeButton("Cancel", (DialogInterface.OnClickListener) null).show();
     }
 
-    private void openPlayStore(String pkg) {
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$showNoPayAppDialog$14(DialogInterface dialogInterface, int i) {
+        openPlayStore(GOOGLE_PAY_PKG);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$showNoPayAppDialog$15(DialogInterface dialogInterface, int i) {
+        openPlayStore(SAMSUNG_PAY_PKG);
+    }
+
+    private void openPlayStore(String str) {
         try {
-            startActivity(new Intent(Intent.ACTION_VIEW,
-                    Uri.parse("market://details?id=" + pkg)));
+            startActivity(new Intent("android.intent.action.VIEW", Uri.parse("market://details?id=" + str)));
         } catch (Exception e) {
             try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(
-                        "https://play.google.com/store/apps/details?id=" + pkg)));
-            } catch (Exception ignored) {
-                Toast.makeText(this, "Couldn't open the Play Store.",
-                        Toast.LENGTH_LONG).show();
+                startActivity(new Intent("android.intent.action.VIEW", Uri.parse("https://play.google.com/store/apps/details?id=" + str)));
+            } catch (Exception e2) {
+                Toast.makeText(this, "Couldn't open the Play Store.", 1).show();
             }
         }
     }
