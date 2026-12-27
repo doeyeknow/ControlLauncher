@@ -1,9 +1,8 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
-import android.app.Activity;
 import android.content.Intent;
-import android.content.pm.PackageManager;
-import android.graphics.ImageFormat;
+import android.graphics.SurfaceTexture;
 import android.hardware.camera2.CameraCaptureSession;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraDevice;
@@ -19,212 +18,241 @@ import android.view.TextureView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
-
 import com.google.zxing.BinaryBitmap;
+import com.google.zxing.DecodeHintType;
 import com.google.zxing.PlanarYUVLuminanceSource;
-import com.google.zxing.Result;
 import com.google.zxing.common.HybridBinarizer;
 import com.google.zxing.qrcode.QRCodeReader;
-
 import java.nio.ByteBuffer;
+import java.util.Arrays;
 import java.util.Collections;
 
-/**
- * QR scanner for profile import. Camera2 frames are decoded with ZXing
- * (the Y plane of YUV_420_888 is the luminance channel QR decoding
- * needs). Returns the decoded text in the "qr_text" result extra.
- */
 public class ScanActivity extends ThemedActivity {
+    private static final int REQ_CAMERA = 7101;
+    public static final String RESULT_TEXT = "qr_text";
+    private Handler bgHandler;
+    private HandlerThread bgThread;
+    private CameraDevice camera;
+    private volatile boolean done;
+    private TextureView preview;
+    private ImageReader reader;
+    private CameraCaptureSession session;
 
-    @Override
+    @Override // app.control.launcher.ThemedActivity
     protected boolean recreateOnThemeChange() {
-        // Theme change: a rebuild would restart the camera session; the new theme
-        // applies the next time this screen opens.
         return false;
     }
 
-    public static final String RESULT_TEXT = "qr_text";
-    private static final int REQ_CAMERA = 7101;
-
-    private TextureView preview;
-    private CameraDevice camera;
-    private CameraCaptureSession session;
-    private ImageReader reader;
-    private HandlerThread bgThread;
-    private Handler bgHandler;
-    private volatile boolean done;
-
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        LinearLayout root = Ui.column(this);
-        setContentView(root);
-        TextView hint = Ui.text(this, "Point the camera at the profile QR code.",
-                16, Ui.TEXT);
-        hint.setPadding(Ui.dp(this, 20), Ui.dp(this, 20), Ui.dp(this, 20), Ui.dp(this, 12));
-        root.addView(hint);
-        preview = new TextureView(this);
-        root.addView(preview, new LinearLayout.LayoutParams(
-                android.view.ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        if (checkSelfPermission(android.Manifest.permission.CAMERA)
-                != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{android.Manifest.permission.CAMERA}, REQ_CAMERA);
+    @Override // app.control.launcher.ThemedActivity, android.app.Activity
+    protected void onCreate(Bundle bundle) {
+        super.onCreate(bundle);
+        LinearLayout linearLayoutColumn = Ui.column(this);
+        setContentView(linearLayoutColumn);
+        TextView textViewText = Ui.text(this, "Point the camera at the profile QR code.", 16.0f, Ui.TEXT);
+        textViewText.setPadding(Ui.dp(this, 20.0f), Ui.dp(this, 20.0f), Ui.dp(this, 20.0f), Ui.dp(this, 12.0f));
+        linearLayoutColumn.addView(textViewText);
+        this.preview = new TextureView(this);
+        linearLayoutColumn.addView(this.preview, new LinearLayout.LayoutParams(-1, 0, 1.0f));
+        if (checkSelfPermission("android.permission.CAMERA") != 0) {
+            requestPermissions(new String[]{"android.permission.CAMERA"}, 7101);
         }
     }
 
-    @Override
-    public void onRequestPermissionsResult(int requestCode, String[] permissions,
-                                           int[] grantResults) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == REQ_CAMERA
-                && (grantResults.length == 0
-                || grantResults[0] != PackageManager.PERMISSION_GRANTED)) {
-            Toast.makeText(this, "Camera permission is needed to scan.",
-                    Toast.LENGTH_LONG).show();
-            finish();
+    @Override // android.app.Activity
+    public void onRequestPermissionsResult(int i, String[] strArr, int[] iArr) {
+        super.onRequestPermissionsResult(i, strArr, iArr);
+        if (i == 7101) {
+            if (iArr.length == 0 || iArr[0] != 0) {
+                Toast.makeText(this, "Camera permission is needed to scan.", 1).show();
+                finish();
+            }
         }
     }
 
-    @Override
+    @Override // app.control.launcher.ThemedActivity, android.app.Activity
     protected void onResume() {
         super.onResume();
-        bgThread = new HandlerThread("scan-bg");
-        bgThread.start();
-        bgHandler = new Handler(bgThread.getLooper());
-        if (preview.isAvailable()) {
+        this.bgThread = new HandlerThread("scan-bg");
+        this.bgThread.start();
+        this.bgHandler = new Handler(this.bgThread.getLooper());
+        if (this.preview.isAvailable()) {
             openCamera();
         } else {
-            preview.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
-                @Override public void onSurfaceTextureAvailable(
-                        android.graphics.SurfaceTexture st, int w, int h) { openCamera(); }
-                @Override public void onSurfaceTextureSizeChanged(
-                        android.graphics.SurfaceTexture st, int w, int h) { }
-                @Override public boolean onSurfaceTextureDestroyed(
-                        android.graphics.SurfaceTexture st) { return true; }
-                @Override public void onSurfaceTextureUpdated(
-                        android.graphics.SurfaceTexture st) { }
+            this.preview.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() { // from class: app.control.launcher.ScanActivity.1
+                @Override // android.view.TextureView.SurfaceTextureListener
+                public void onSurfaceTextureAvailable(SurfaceTexture surfaceTexture, int i, int i2) {
+                    ScanActivity.this.openCamera();
+                }
+
+                @Override // android.view.TextureView.SurfaceTextureListener
+                public void onSurfaceTextureSizeChanged(SurfaceTexture surfaceTexture, int i, int i2) {
+                }
+
+                @Override // android.view.TextureView.SurfaceTextureListener
+                public boolean onSurfaceTextureDestroyed(SurfaceTexture surfaceTexture) {
+                    return true;
+                }
+
+                @Override // android.view.TextureView.SurfaceTextureListener
+                public void onSurfaceTextureUpdated(SurfaceTexture surfaceTexture) {
+                }
             });
         }
     }
 
-    @Override
+    @Override // app.control.launcher.ThemedActivity, android.app.Activity
     protected void onPause() {
         closeCamera();
-        if (bgThread != null) {
-            bgThread.quitSafely();
-            bgThread = null;
+        if (this.bgThread != null) {
+            this.bgThread.quitSafely();
+            this.bgThread = null;
         }
         super.onPause();
     }
 
-    private void openCamera() {
-        if (checkSelfPermission(android.Manifest.permission.CAMERA)
-                != PackageManager.PERMISSION_GRANTED) return;
+    /* JADX INFO: Access modifiers changed from: private */
+    public void openCamera() {
+        String str;
+        if (checkSelfPermission("android.permission.CAMERA") != 0) {
+            return;
+        }
         try {
-            CameraManager cm = (CameraManager) getSystemService(CAMERA_SERVICE);
-            String id = null;
-            for (String candidate : cm.getCameraIdList()) {
-                Integer facing = cm.getCameraCharacteristics(candidate)
-                        .get(CameraCharacteristics.LENS_FACING);
-                if (facing != null && facing == CameraCharacteristics.LENS_FACING_BACK) {
-                    id = candidate;
+            CameraManager cameraManager = (CameraManager) getSystemService("camera");
+            String[] cameraIdList = cameraManager.getCameraIdList();
+            int length = cameraIdList.length;
+            int i = 0;
+            while (true) {
+                if (i >= length) {
+                    str = null;
                     break;
                 }
-            }
-            if (id == null) id = cm.getCameraIdList()[0];
-
-            reader = ImageReader.newInstance(1280, 720, ImageFormat.YUV_420_888, 3);
-            reader.setOnImageAvailableListener(this::onFrame, bgHandler);
-
-            cm.openCamera(id, new CameraDevice.StateCallback() {
-                @Override public void onOpened(CameraDevice cd) {
-                    camera = cd;
-                    startSession();
+                str = cameraIdList[i];
+                Integer num = (Integer) cameraManager.getCameraCharacteristics(str).get(CameraCharacteristics.LENS_FACING);
+                if (num != null && num.intValue() == 1) {
+                    break;
+                } else {
+                    i++;
                 }
-                @Override public void onDisconnected(CameraDevice cd) { cd.close(); }
-                @Override public void onError(CameraDevice cd, int error) { cd.close(); }
-            }, bgHandler);
+            }
+            if (str == null) {
+                str = cameraManager.getCameraIdList()[0];
+            }
+            this.reader = ImageReader.newInstance(1280, 720, 35, 3);
+            this.reader.setOnImageAvailableListener(new ImageReader.OnImageAvailableListener() { // from class: app.control.launcher.ScanActivity$$ExternalSyntheticLambda1
+                @Override // android.media.ImageReader.OnImageAvailableListener
+                public final void onImageAvailable(ImageReader imageReader) {
+                    ScanActivity.this.onFrame(imageReader);
+                }
+            }, this.bgHandler);
+            cameraManager.openCamera(str, new CameraDevice.StateCallback() { // from class: app.control.launcher.ScanActivity.2
+                @Override // android.hardware.camera2.CameraDevice.StateCallback
+                public void onOpened(CameraDevice cameraDevice) {
+                    ScanActivity.this.camera = cameraDevice;
+                    ScanActivity.this.startSession();
+                }
+
+                @Override // android.hardware.camera2.CameraDevice.StateCallback
+                public void onDisconnected(CameraDevice cameraDevice) {
+                    cameraDevice.close();
+                }
+
+                @Override // android.hardware.camera2.CameraDevice.StateCallback
+                public void onError(CameraDevice cameraDevice, int i2) {
+                    cameraDevice.close();
+                }
+            }, this.bgHandler);
         } catch (Exception e) {
-            Toast.makeText(this, "Camera unavailable: " + e.getMessage(),
-                    Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Camera unavailable: " + e.getMessage(), 1).show();
             finish();
         }
     }
 
-    private void startSession() {
+    /* JADX INFO: Access modifiers changed from: private */
+    public void startSession() {
         try {
-            Surface previewSurface = new Surface(preview.getSurfaceTexture());
-            CaptureRequest.Builder rb = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
-            rb.addTarget(previewSurface);
-            rb.addTarget(reader.getSurface());
-            camera.createCaptureSession(
-                    java.util.Arrays.asList(previewSurface, reader.getSurface()),
-                    new CameraCaptureSession.StateCallback() {
-                        @Override public void onConfigured(CameraCaptureSession s) {
-                            session = s;
-                            try {
-                                rb.set(CaptureRequest.CONTROL_AF_MODE,
-                                        CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
-                                s.setRepeatingRequest(rb.build(), null, bgHandler);
-                            } catch (Exception ignored) {
-                            }
-                        }
-                        @Override public void onConfigureFailed(CameraCaptureSession s) { }
-                    }, bgHandler);
-        } catch (Exception ignored) {
+            Surface surface = new Surface(this.preview.getSurfaceTexture());
+            final CaptureRequest.Builder builderCreateCaptureRequest = this.camera.createCaptureRequest(1);
+            builderCreateCaptureRequest.addTarget(surface);
+            builderCreateCaptureRequest.addTarget(this.reader.getSurface());
+            this.camera.createCaptureSession(Arrays.asList(surface, this.reader.getSurface()), new CameraCaptureSession.StateCallback() { // from class: app.control.launcher.ScanActivity.3
+                @Override // android.hardware.camera2.CameraCaptureSession.StateCallback
+                public void onConfigured(CameraCaptureSession cameraCaptureSession) {
+                    ScanActivity.this.session = cameraCaptureSession;
+                    try {
+                        builderCreateCaptureRequest.set(CaptureRequest.CONTROL_AF_MODE, 4);
+                        cameraCaptureSession.setRepeatingRequest(builderCreateCaptureRequest.build(), null, ScanActivity.this.bgHandler);
+                    } catch (Exception e) {
+                    }
+                }
+
+                @Override // android.hardware.camera2.CameraCaptureSession.StateCallback
+                public void onConfigureFailed(CameraCaptureSession cameraCaptureSession) {
+                }
+            }, this.bgHandler);
+        } catch (Exception e) {
         }
     }
 
-    private void onFrame(ImageReader ir) {
-        Image image = ir.acquireLatestImage();
-        if (image == null) return;
+    /* JADX INFO: Access modifiers changed from: private */
+    public void onFrame(ImageReader imageReader) {
+        Image imageAcquireLatestImage = imageReader.acquireLatestImage();
+        if (imageAcquireLatestImage == null) {
+            return;
+        }
         try {
-            if (done) return;
-            Image.Plane yPlane = image.getPlanes()[0];
-            ByteBuffer buf = yPlane.getBuffer();
-            int w = image.getWidth();
-            int h = image.getHeight();
-            int rowStride = yPlane.getRowStride();
-            byte[] data = new byte[w * h];
-            byte[] row = new byte[rowStride];
-            for (int y = 0; y < h; y++) {
-                buf.position(y * rowStride);
-                buf.get(row, 0, Math.min(rowStride, buf.remaining()));
-                System.arraycopy(row, 0, data, y * w, w);
+            if (this.done) {
+                return;
             }
-            PlanarYUVLuminanceSource src = new PlanarYUVLuminanceSource(
-                    data, w, h, 0, 0, w, h, false);
-            BinaryBitmap bmp = new BinaryBitmap(new HybridBinarizer(src));
-            Result result = new QRCodeReader().decode(bmp,
-                    Collections.singletonMap(
-                            com.google.zxing.DecodeHintType.TRY_HARDER, Boolean.TRUE));
-            String text = result.getText();
+            Image.Plane plane = imageAcquireLatestImage.getPlanes()[0];
+            ByteBuffer buffer = plane.getBuffer();
+            int width = imageAcquireLatestImage.getWidth();
+            int height = imageAcquireLatestImage.getHeight();
+            int rowStride = plane.getRowStride();
+            byte[] bArr = new byte[width * height];
+            byte[] bArr2 = new byte[rowStride];
+            for (int i = 0; i < height; i++) {
+                buffer.get(bArr2, 0, Math.min(rowStride, buffer.remaining()));
+                System.arraycopy(bArr2, 0, bArr, i * width, width);
+            }
+            String text = new QRCodeReader().decode(new BinaryBitmap(new HybridBinarizer(new PlanarYUVLuminanceSource(bArr, width, height, 0, 0, width, height, false))), Collections.singletonMap(DecodeHintType.TRY_HARDER, Boolean.TRUE)).getText();
             if (text != null && !text.isEmpty()) {
-                done = true;
-                Intent out = new Intent();
-                out.putExtra(RESULT_TEXT, text);
-                runOnUiThread(() -> {
-                    setResult(RESULT_OK, out);
-                    finish();
+                this.done = true;
+                final Intent intent = new Intent();
+                intent.putExtra(RESULT_TEXT, text);
+                runOnUiThread(new Runnable() { // from class: app.control.launcher.ScanActivity$$ExternalSyntheticLambda0
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        ScanActivity.this.lambda$onFrame$0(intent);
+                    }
                 });
             }
-        } catch (Exception ignored) {
-            // Not a QR frame — keep looking.
+        } catch (Exception e) {
         } finally {
-            image.close();
+            imageAcquireLatestImage.close();
         }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onFrame$0(Intent intent) {
+        setResult(-1, intent);
+        finish();
     }
 
     private void closeCamera() {
         try {
-            if (session != null) session.close();
-            if (camera != null) camera.close();
-            if (reader != null) reader.close();
-        } catch (Exception ignored) {
+            if (this.session != null) {
+                this.session.close();
+            }
+            if (this.camera != null) {
+                this.camera.close();
+            }
+            if (this.reader != null) {
+                this.reader.close();
+            }
+        } catch (Exception e) {
         }
-        session = null;
-        camera = null;
-        reader = null;
+        this.session = null;
+        this.camera = null;
+        this.reader = null;
     }
 }
