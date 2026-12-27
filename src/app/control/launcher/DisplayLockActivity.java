@@ -186,6 +186,10 @@ public class DisplayLockActivity extends ThemedActivity {
     }
 
     private static void openFullscreen(Context context, boolean z, boolean z2) {
+        // 3.323 parity: auto road requires explicit enable + prerequisites.
+        if (z && !DisplayLockGuard311.autoOpenAllowed311(context, "screen-on-auto")) {
+            return;
+        }
         Intent intent = new Intent(context, (Class<?>) DisplayLockActivity.class);
         intent.putExtra(EXTRA_AUTO, z);
         intent.putExtra(EXTRA_OVER_KEYGUARD, z2);

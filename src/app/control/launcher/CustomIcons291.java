@@ -833,17 +833,120 @@ public final class CustomIcons291 {
      *  colour (long-press hot puck: black
      *  glyph on white, badge needs a
      *  light ring on its dark disc). */
+    // 3.324 macOSicons-style recreation
+    // (original artwork, no downloaded
+    // assets): dimensional squircle,
+    // gradient, soft shadow, top highlight,
+    // detailed semantic glyph + badge.
+    private static final Paint squirclePaint324 =
+            new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final RectF squircleRect324 =
+            new RectF();
+    private static float squircleSize324 = -1f;
+    private static int squircleColor324;
+
+    /** Marker: squircle-icons-3.324 */
+    public static String
+            squircleIcons324Marker() {
+        return "squircle-icons-3.324";
+    }
+
+    private static void drawSquircle324(
+            Canvas canvas, float cx, float cy,
+            float size, int accent) {
+        float half = size * 0.52f;
+        float r = size * 0.24f;
+        Paint p = squirclePaint324;
+        // soft shadow
+        p.setShader(null);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0x55000000);
+        squircleRect324.set(cx - half,
+                cy - half + size * 0.035f,
+                cx + half,
+                cy + half + size * 0.035f);
+        canvas.drawRoundRect(squircleRect324,
+                r, r, p);
+        // dimensional gradient body
+        if (squircleSize324 != size
+                || squircleColor324 != accent) {
+            squircleSize324 = size;
+            squircleColor324 = accent;
+            int top = blend324(accent,
+                    0xFFFFFFFF, 0.35f);
+            int mid = blend324(accent,
+                    0xFF101A24, 0.55f);
+            int bot = blend324(accent,
+                    0xFF05090E, 0.82f);
+            p.setShader(new android.graphics
+                    .LinearGradient(0f, -half,
+                            0f, half,
+                            new int[]{top, mid, bot},
+                            new float[]{0f, 0.55f, 1f},
+                            android.graphics.Shader
+                                    .TileMode.CLAMP));
+        }
+        canvas.save();
+        canvas.translate(cx, cy);
+        squircleRect324.set(-half, -half,
+                half, half);
+        canvas.drawRoundRect(squircleRect324,
+                r, r, p);
+        // top highlight
+        p.setShader(null);
+        p.setColor(0x33FFFFFF);
+        squircleRect324.set(-half * 0.86f,
+                -half * 0.92f, half * 0.86f,
+                -half * 0.18f);
+        canvas.drawRoundRect(squircleRect324,
+                r * 0.8f, r * 0.8f, p);
+        // rim
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(Math.max(1f,
+                size * 0.022f));
+        p.setColor(blend324(accent,
+                0xFFFFFFFF, 0.25f));
+        squircleRect324.set(-half, -half,
+                half, half);
+        canvas.drawRoundRect(squircleRect324,
+                r, r, p);
+        canvas.restore();
+        p.setStyle(Paint.Style.FILL);
+    }
+
+    private static int blend324(int a, int b,
+            float f) {
+        int r = (int) (((a >> 16) & 255)
+                * (1f - f)
+                + ((b >> 16) & 255) * f);
+        int g = (int) (((a >> 8) & 255)
+                * (1f - f)
+                + ((b >> 8) & 255) * f);
+        int bl = (int) ((a & 255) * (1f - f)
+                + (b & 255) * f);
+        return 0xFF000000 | (r << 16)
+                | (g << 8) | bl;
+    }
+
     public static boolean drawIcon(
             Canvas canvas, String key,
             int glyph, float cx, float cy,
             float size, Paint paint,
             int badgeAccent) {
-        boolean base = drawBaseGlyph(canvas,
-                glyph, cx, cy, size * 0.94f,
+        // 3.328 Holographic 3D canvas road
+        // (messages, long-press, decompiler
+        // and every drawIcon surface).
+        if (HolographicIcons328.selectedByPack()) {
+            HolographicIcons328.draw(canvas, key, glyph, cx, cy, size * 1.08f, paint.getAlpha(), true, true);
+            return true;
+        }
+        // 3.330 (Tim): no square/squircle tile
+        // behind the icon and no small badge
+        // overlay. Glyph itself is the icon,
+        // full-size on the caller's disc/row.
+        return drawBaseGlyph(canvas,
+                glyph, cx, cy, size * 0.92f,
                 paint);
-        drawBadge(canvas, key, cx, cy, size,
-                badgeAccent);
-        return base;
     }
 
     static boolean drawBaseGlyph(
@@ -876,6 +979,10 @@ public final class CustomIcons291 {
             Canvas canvas, String key,
             float cx, float cy, float size,
             int accent) {
+        // 3.330 (Tim): detail badge removed on
+        // every pack/surface. Meaningful lock /
+        // notification badges draw elsewhere.
+        if (true) return;
         try {
             int idx = detailIndex(key);
             int corner = cornerOf292(idx);
@@ -921,8 +1028,16 @@ public final class CustomIcons291 {
                 }
             }
             p.setPathEffect(null);
-            drawMotif(canvas, motifOf292(idx),
-                    bx, by, br * 1.15f, p);
+            // 3.324 (Tim): detail badge is
+            // semantically relevant where the
+            // key names a known action/object;
+            // abstract unique motif otherwise.
+            if (!drawSemantic324(canvas, key,
+                    bx, by, br * 1.15f, p)) {
+                drawMotif(canvas,
+                        motifOf292(idx),
+                        bx, by, br * 1.15f, p);
+            }
             int ticks = ticksOf292(idx);
             p.setStyle(Paint.Style.FILL);
             float tr = Math.max(1.1f,
@@ -936,6 +1051,603 @@ public final class CustomIcons291 {
             }
         } catch (Throwable ignored) {
         }
+    }
+
+
+    /** Marker: semantic-icons-3.324 */
+    public static String
+            semanticIcons324Marker() {
+        return "semantic-icons-3.324";
+    }
+
+    /** Pure 3.324 semantic detail kind for
+     *  an icon key, or "" when unknown. */
+    public static String semanticKind324(
+            String key) {
+        String k = key == null ? ""
+                : key.toLowerCase(
+                        java.util.Locale.US);
+        String[][] rules = {
+            {"delete", "trash", "remove",
+                    "erase", "clear"},
+            {"edit", "pencil", "draw",
+                    "rename", "write"},
+            {"share", "send", "forward"},
+            {"search", "find", "nearby",
+                    "browse"},
+            {"camera", "photo", "capture",
+                    "selfie", "image",
+                    "gallery", "picture"},
+            {"location", "map", "gps",
+                    "place", "street"},
+            {"message", "chat", "sms",
+                    "mail", "email", "inbox"},
+            {"call", "phone", "dial",
+                    "voicemail", "walkie",
+                    "talk", "radio"},
+            {"lock", "security", "privacy",
+                    "password", "fingerprint",
+                    "kiosk", "suspend"},
+            {"download", "install",
+                    "import", "restore",
+                    "backup"},
+            {"upload", "export", "publish",
+                    "push"},
+            {"video", "play", "record",
+                    "movie"},
+            {"music", "audio", "sound",
+                    "volume", "speaker",
+                    "mic", "voice"},
+            {"file", "folder", "finder",
+                    "document", "zip",
+                    "archive"},
+            {"setting", "config", "option",
+                    "module", "toggle",
+                    "preference"},
+            {"home", "house", "scene",
+                    "holiday", "wallpaper"},
+            {"back", "return", "undo",
+                    "exit", "close"},
+            {"add", "plus", "new",
+                    "create"},
+            {"check", "enable", "allow",
+                    "confirm", "done"},
+            {"warn", "alert", "error",
+                    "block", "filter"},
+            {"info", "about", "diagnostic",
+                    "detail", "help"},
+            {"refresh", "reload", "sync",
+                    "update", "restart"},
+            {"wifi", "mesh", "hotspot",
+                    "network", "vpn",
+                    "connection", "bluetooth",
+                    "relay", "bridge"},
+            {"battery", "power", "charge"},
+            {"clock", "time", "timer",
+                    "calendar", "schedule",
+                    "history", "recent"},
+            {"contact", "person", "people",
+                    "account", "profile"},
+            {"star", "favorite", "pin"},
+            {"eye", "view", "preview",
+                    "show", "visible"},
+            {"flash", "light", "bright",
+                    "torch", "hdr"},
+            {"zoom", "focus", "lens",
+                    "macro", "aspect",
+                    "grid", "crop", "layer",
+                    "effect", "level",
+                    "text", "lasso"},
+            {"app", "application",
+                    "launcher", "ring",
+                    "menu", "dock", "slider",
+                    "tilt", "pressure",
+                    "keyboard", "gesture"},
+        };
+        String[] kinds = {"delete", "edit",
+                "share", "search", "camera",
+                "location", "message", "call",
+                "lock", "download", "upload",
+                "video", "audio", "file",
+                "settings", "home", "back",
+                "add", "check", "warn",
+                "info", "refresh", "network",
+                "battery", "clock", "person",
+                "star", "eye", "flash",
+                "optics", "app"};
+        for (int i = 0; i < rules.length;
+                i++) {
+            for (String w : rules[i]) {
+                if (k.contains(w)) {
+                    return kinds[i];
+                }
+            }
+        }
+        return "";
+    }
+
+    private static boolean drawSemantic324(
+            Canvas canvas, String key,
+            float cx, float cy, float size,
+            Paint p) {
+        String kind = semanticKind324(key);
+        if (kind.isEmpty()) return false;
+        float h = size / 2f;
+        Path path = new Path();
+        p.setStyle(Paint.Style.STROKE);
+        switch (kind) {
+            case "delete":
+                canvas.drawLine(cx - h * .8f,
+                        cy - h * .55f,
+                        cx + h * .8f,
+                        cy - h * .55f, p);
+                path.moveTo(cx - h * .6f,
+                        cy - h * .3f);
+                path.lineTo(cx + h * .6f,
+                        cy - h * .3f);
+                path.lineTo(cx + h * .45f,
+                        cy + h * .85f);
+                path.lineTo(cx - h * .45f,
+                        cy + h * .85f);
+                path.close();
+                canvas.drawPath(path, p);
+                canvas.drawLine(cx,
+                        cy - h * .05f, cx,
+                        cy + h * .6f, p);
+                break;
+            case "edit":
+                path.moveTo(cx - h * .7f,
+                        cy + h * .8f);
+                path.lineTo(cx - h * .45f,
+                        cy + h * .25f);
+                path.lineTo(cx + h * .55f,
+                        cy - h * .75f);
+                path.lineTo(cx + h * .8f,
+                        cy - h * .5f);
+                path.lineTo(cx - h * .2f,
+                        cy + h * .5f);
+                path.close();
+                canvas.drawPath(path, p);
+                canvas.drawLine(cx - h * .8f,
+                        cy + h * .9f,
+                        cx + h * .4f,
+                        cy + h * .9f, p);
+                break;
+            case "share":
+                canvas.drawLine(cx - h * .55f,
+                        cy, cx + h * .5f,
+                        cy - h * .65f, p);
+                canvas.drawLine(cx - h * .55f,
+                        cy, cx + h * .5f,
+                        cy + h * .65f, p);
+                p.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(cx - h * .6f,
+                        cy, h * .28f, p);
+                canvas.drawCircle(cx + h * .6f,
+                        cy - h * .7f,
+                        h * .28f, p);
+                canvas.drawCircle(cx + h * .6f,
+                        cy + h * .7f,
+                        h * .28f, p);
+                break;
+            case "search":
+                canvas.drawCircle(cx - h * .15f,
+                        cy - h * .15f,
+                        h * .55f, p);
+                canvas.drawLine(cx + h * .3f,
+                        cy + h * .3f,
+                        cx + h * .8f,
+                        cy + h * .8f, p);
+                break;
+            case "camera":
+                canvas.drawRoundRect(
+                        new RectF(cx - h * .85f,
+                                cy - h * .55f,
+                                cx + h * .85f,
+                                cy + h * .7f),
+                        h * .2f, h * .2f, p);
+                canvas.drawCircle(cx, cy,
+                        h * .38f, p);
+                canvas.drawCircle(cx, cy,
+                        h * .16f, p);
+                canvas.drawLine(cx - h * .3f,
+                        cy - h * .55f,
+                        cx - h * .15f,
+                        cy - h * .85f, p);
+                canvas.drawLine(cx + h * .3f,
+                        cy - h * .55f,
+                        cx + h * .15f,
+                        cy - h * .85f, p);
+                break;
+            case "location":
+                path.moveTo(cx, cy + h * .9f);
+                path.cubicTo(cx - h * .75f,
+                        cy + h * .1f,
+                        cx - h * .55f,
+                        cy - h * .85f, cx,
+                        cy - h * .85f);
+                path.cubicTo(cx + h * .55f,
+                        cy - h * .85f,
+                        cx + h * .75f,
+                        cy + h * .1f, cx,
+                        cy + h * .9f);
+                canvas.drawPath(path, p);
+                canvas.drawCircle(cx,
+                        cy - h * .25f,
+                        h * .28f, p);
+                break;
+            case "message":
+                canvas.drawRoundRect(
+                        new RectF(cx - h * .85f,
+                                cy - h * .65f,
+                                cx + h * .85f,
+                                cy + h * .45f),
+                        h * .3f, h * .3f, p);
+                path.moveTo(cx - h * .3f,
+                        cy + h * .45f);
+                path.lineTo(cx - h * .45f,
+                        cy + h * .9f);
+                path.lineTo(cx + h * .1f,
+                        cy + h * .45f);
+                canvas.drawPath(path, p);
+                p.setStyle(Paint.Style.FILL);
+                for (int i = -1; i <= 1; i++) {
+                    canvas.drawCircle(
+                            cx + i * h * .42f,
+                            cy - h * .1f,
+                            h * .11f, p);
+                }
+                break;
+            case "call":
+                canvas.drawArc(new RectF(
+                        cx - h * .8f,
+                        cy - h * .8f,
+                        cx + h * .8f,
+                        cy + h * .8f),
+                        35f, 110f, false, p);
+                canvas.drawArc(new RectF(
+                        cx - h * .45f,
+                        cy - h * .45f,
+                        cx + h * .45f,
+                        cy + h * .45f),
+                        35f, 110f, false, p);
+                p.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(cx, cy,
+                        h * .18f, p);
+                break;
+            case "lock":
+                canvas.drawRoundRect(
+                        new RectF(cx - h * .65f,
+                                cy - h * .1f,
+                                cx + h * .65f,
+                                cy + h * .85f),
+                        h * .18f, h * .18f, p);
+                canvas.drawArc(new RectF(
+                        cx - h * .45f,
+                        cy - h * .9f,
+                        cx + h * .45f,
+                        cy + h * .15f),
+                        180f, 180f, false, p);
+                p.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(cx,
+                        cy + h * .3f,
+                        h * .16f, p);
+                break;
+            case "download":
+            case "upload": {
+                float dir = "download"
+                        .equals(kind) ? 1f : -1f;
+                canvas.drawLine(cx,
+                        cy - dir * h * .8f, cx,
+                        cy + dir * h * .45f, p);
+                path.moveTo(cx - h * .45f,
+                        cy + dir * h * .05f);
+                path.lineTo(cx,
+                        cy + dir * h * .55f);
+                path.lineTo(cx + h * .45f,
+                        cy + dir * h * .05f);
+                canvas.drawPath(path, p);
+                canvas.drawLine(cx - h * .8f,
+                        cy + h * .85f,
+                        cx + h * .8f,
+                        cy + h * .85f, p);
+                break;
+            }
+            case "video":
+                path.moveTo(cx - h * .45f,
+                        cy - h * .7f);
+                path.lineTo(cx + h * .75f, cy);
+                path.lineTo(cx - h * .45f,
+                        cy + h * .7f);
+                path.close();
+                p.setStyle(Paint.Style.FILL);
+                canvas.drawPath(path, p);
+                break;
+            case "audio":
+                canvas.drawLine(cx + h * .35f,
+                        cy - h * .8f,
+                        cx + h * .35f,
+                        cy + h * .45f, p);
+                canvas.drawLine(cx + h * .35f,
+                        cy - h * .8f,
+                        cx + h * .8f,
+                        cy - h * .55f, p);
+                p.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(cx + h * .1f,
+                        cy + h * .55f,
+                        h * .3f, p);
+                break;
+            case "file":
+                path.moveTo(cx - h * .85f,
+                        cy + h * .7f);
+                path.lineTo(cx - h * .85f,
+                        cy - h * .45f);
+                path.lineTo(cx - h * .25f,
+                        cy - h * .45f);
+                path.lineTo(cx, cy - h * .15f);
+                path.lineTo(cx + h * .85f,
+                        cy - h * .15f);
+                path.lineTo(cx + h * .85f,
+                        cy + h * .7f);
+                path.close();
+                canvas.drawPath(path, p);
+                canvas.drawLine(cx - h * .85f,
+                        cy + h * .05f,
+                        cx + h * .85f,
+                        cy + h * .05f, p);
+                break;
+            case "settings":
+                canvas.drawCircle(cx, cy,
+                        h * .38f, p);
+                for (int i = 0; i < 6; i++) {
+                    double a = i * Math.PI / 3;
+                    canvas.drawLine(
+                            cx + (float) Math.cos(a)
+                                    * h * .55f,
+                            cy + (float) Math.sin(a)
+                                    * h * .55f,
+                            cx + (float) Math.cos(a)
+                                    * h * .85f,
+                            cy + (float) Math.sin(a)
+                                    * h * .85f, p);
+                }
+                break;
+            case "home":
+                path.moveTo(cx - h * .85f,
+                        cy + h * .05f);
+                path.lineTo(cx, cy - h * .85f);
+                path.lineTo(cx + h * .85f,
+                        cy + h * .05f);
+                canvas.drawPath(path, p);
+                canvas.drawRect(cx - h * .55f,
+                        cy + h * .05f,
+                        cx + h * .55f,
+                        cy + h * .85f, p);
+                canvas.drawRect(cx - h * .18f,
+                        cy + h * .35f,
+                        cx + h * .18f,
+                        cy + h * .85f, p);
+                break;
+            case "back":
+                path.moveTo(cx + h * .8f,
+                        cy - h * .55f);
+                path.lineTo(cx - h * .55f,
+                        cy - h * .55f);
+                path.lineTo(cx - h * .55f,
+                        cy + h * .1f);
+                path.lineTo(cx + h * .35f,
+                        cy + h * .1f);
+                canvas.drawPath(path, p);
+                path.reset();
+                path.moveTo(cx - h * .15f,
+                        cy - h * .9f);
+                path.lineTo(cx - h * .75f,
+                        cy - h * .55f);
+                path.lineTo(cx - h * .15f,
+                        cy - h * .2f);
+                canvas.drawPath(path, p);
+                break;
+            case "add":
+                canvas.drawLine(cx, cy - h * .8f,
+                        cx, cy + h * .8f, p);
+                canvas.drawLine(cx - h * .8f,
+                        cy, cx + h * .8f,
+                        cy, p);
+                canvas.drawCircle(cx, cy,
+                        h * .92f, p);
+                break;
+            case "check":
+                path.moveTo(cx - h * .75f, cy);
+                path.lineTo(cx - h * .2f,
+                        cy + h * .6f);
+                path.lineTo(cx + h * .8f,
+                        cy - h * .65f);
+                canvas.drawPath(path, p);
+                break;
+            case "warn":
+                path.moveTo(cx, cy - h * .85f);
+                path.lineTo(cx + h * .85f,
+                        cy + h * .7f);
+                path.lineTo(cx - h * .85f,
+                        cy + h * .7f);
+                path.close();
+                canvas.drawPath(path, p);
+                canvas.drawLine(cx,
+                        cy - h * .3f, cx,
+                        cy + h * .25f, p);
+                p.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(cx,
+                        cy + h * .5f,
+                        h * .1f, p);
+                break;
+            case "info":
+                canvas.drawCircle(cx, cy,
+                        h * .85f, p);
+                canvas.drawLine(cx,
+                        cy - h * .05f, cx,
+                        cy + h * .55f, p);
+                p.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(cx,
+                        cy - h * .45f,
+                        h * .13f, p);
+                break;
+            case "refresh":
+                canvas.drawArc(new RectF(
+                        cx - h * .75f,
+                        cy - h * .75f,
+                        cx + h * .75f,
+                        cy + h * .75f),
+                        -60f, 300f, false, p);
+                path.moveTo(cx + h * .75f,
+                        cy - h * .35f);
+                path.lineTo(cx + h * .35f,
+                        cy - h * .75f);
+                path.lineTo(cx + h * .85f,
+                        cy - h * .85f);
+                canvas.drawPath(path, p);
+                break;
+            case "network":
+                for (int i = 0; i < 3; i++) {
+                    float r = h * (.35f + i * .3f);
+                    canvas.drawArc(new RectF(
+                            cx - r, cy - r + h * .45f,
+                            cx + r, cy + r + h * .45f),
+                            215f, 110f, false, p);
+                }
+                p.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(cx,
+                        cy + h * .55f,
+                        h * .14f, p);
+                break;
+            case "battery":
+                canvas.drawRoundRect(
+                        new RectF(cx - h * .85f,
+                                cy - h * .45f,
+                                cx + h * .65f,
+                                cy + h * .45f),
+                        h * .15f, h * .15f, p);
+                canvas.drawLine(cx + h * .85f,
+                        cy - h * .2f,
+                        cx + h * .85f,
+                        cy + h * .2f, p);
+                p.setStyle(Paint.Style.FILL);
+                canvas.drawRect(cx - h * .65f,
+                        cy - h * .25f,
+                        cx + h * .15f,
+                        cy + h * .25f, p);
+                break;
+            case "clock":
+                canvas.drawCircle(cx, cy,
+                        h * .85f, p);
+                canvas.drawLine(cx, cy, cx,
+                        cy - h * .55f, p);
+                canvas.drawLine(cx, cy,
+                        cx + h * .45f,
+                        cy + h * .2f, p);
+                break;
+            case "person":
+                canvas.drawCircle(cx,
+                        cy - h * .4f,
+                        h * .38f, p);
+                canvas.drawArc(new RectF(
+                        cx - h * .7f,
+                        cy - h * .05f,
+                        cx + h * .7f,
+                        cy + h * .95f),
+                        180f, 180f, false, p);
+                break;
+            case "star":
+                for (int i = 0; i < 5; i++) {
+                    double a = -Math.PI / 2
+                            + i * 2 * Math.PI / 5;
+                    double a2 = a + Math.PI / 5;
+                    float x1 = cx + (float)
+                            Math.cos(a) * h * .9f;
+                    float y1 = cy + (float)
+                            Math.sin(a) * h * .9f;
+                    float x2 = cx + (float)
+                            Math.cos(a2) * h * .42f;
+                    float y2 = cy + (float)
+                            Math.sin(a2) * h * .42f;
+                    if (i == 0) path.moveTo(x1, y1);
+                    else path.lineTo(x1, y1);
+                    path.lineTo(x2, y2);
+                }
+                path.close();
+                canvas.drawPath(path, p);
+                break;
+            case "eye":
+                path.moveTo(cx - h * .9f, cy);
+                path.cubicTo(cx - h * .4f,
+                        cy - h * .75f,
+                        cx + h * .4f,
+                        cy - h * .75f,
+                        cx + h * .9f, cy);
+                path.cubicTo(cx + h * .4f,
+                        cy + h * .75f,
+                        cx - h * .4f,
+                        cy + h * .75f,
+                        cx - h * .9f, cy);
+                canvas.drawPath(path, p);
+                canvas.drawCircle(cx, cy,
+                        h * .32f, p);
+                break;
+            case "flash":
+                path.moveTo(cx + h * .15f,
+                        cy - h * .9f);
+                path.lineTo(cx - h * .55f,
+                        cy + h * .15f);
+                path.lineTo(cx - h * .05f,
+                        cy + h * .15f);
+                path.lineTo(cx - h * .2f,
+                        cy + h * .9f);
+                path.lineTo(cx + h * .6f,
+                        cy - h * .2f);
+                path.lineTo(cx + h * .1f,
+                        cy - h * .2f);
+                path.close();
+                p.setStyle(Paint.Style.FILL);
+                canvas.drawPath(path, p);
+                break;
+            case "optics":
+                canvas.drawCircle(cx, cy,
+                        h * .8f, p);
+                canvas.drawCircle(cx, cy,
+                        h * .45f, p);
+                canvas.drawLine(cx - h * .9f,
+                        cy, cx - h * .55f,
+                        cy, p);
+                canvas.drawLine(cx + h * .55f,
+                        cy, cx + h * .9f,
+                        cy, p);
+                canvas.drawLine(cx,
+                        cy - h * .9f, cx,
+                        cy - h * .55f, p);
+                canvas.drawLine(cx,
+                        cy + h * .55f, cx,
+                        cy + h * .9f, p);
+                break;
+            default: // app grid
+                for (int r = 0; r < 2; r++) {
+                    for (int c = 0; c < 2; c++) {
+                        canvas.drawRoundRect(
+                                new RectF(
+                                        cx - h * .8f
+                                                + c * h * .9f,
+                                        cy - h * .8f
+                                                + r * h * .9f,
+                                        cx - h * .15f
+                                                + c * h * .9f,
+                                        cy - h * .15f
+                                                + r * h * .9f),
+                                h * .12f, h * .12f,
+                                p);
+                    }
+                }
+                break;
+        }
+        p.setStyle(Paint.Style.STROKE);
+        return true;
     }
 
     /** 16 mini motifs in a box of the
@@ -1119,6 +1831,14 @@ public final class CustomIcons291 {
         try {
             ensureDynamic(ctx, key);
             if (px < 8) px = 8;
+            Bitmap personal325 = PersonalIcons325.bitmapOriginal(ctx, key, px);
+            if (personal325 != null) return personal325;
+            // 3.328 Holographic 3D: Finder /
+            // settings / favorites / file
+            // kinds / actions bitmap road.
+            if (HolographicIcons328.selected(ctx)) {
+                return HolographicIcons328.bitmap(key, glyph, px, true, true);
+            }
             Bitmap bmp = Bitmap.createBitmap(
                     px, px,
                     Bitmap.Config.ARGB_8888);
@@ -1242,6 +1962,14 @@ public final class CustomIcons291 {
                 }
             } catch (Throwable ignored) {
             }
+            // 3.328: no neon badge overlay
+            // where Mac artwork is present.
+            if (PersonalIcons325.selected(ctx)
+                    && PersonalIcons325.slugFor(
+                            (String) label)
+                            != null) {
+                return;
+            }
             String key = puckKey292(item,
                     base.toString());
             ensureDynamic(ctx, key);
@@ -1268,6 +1996,11 @@ public final class CustomIcons291 {
         try {
             if (label == null || size < 10f
                     || !enabled(ctx)) {
+                return;
+            }
+            if (PersonalIcons325.selected(ctx)
+                    && PersonalIcons325.slugFor(
+                            label) != null) {
                 return;
             }
             String key;
@@ -1332,6 +2065,10 @@ public final class CustomIcons291 {
      *  FinderChrome.toolbarButton). */
     public static Drawable toolbarIcon(
             Context ctx, String desc) {
+        // 3.332: Finder top icons stable
+        // original across packs; null keeps
+        // the original glyph text.
+        if (true) return null;
         if (desc == null) return null;
         String key = null;
         if ("Back".equals(desc)) {
@@ -1357,6 +2094,7 @@ public final class CustomIcons291 {
      *  (smali FinderChrome.segmented). */
     public static Drawable viewModeIcon(
             Context ctx, String mode) {
+        if (true) return null; // 3.332 stable top
         if (mode == null) return null;
         return compoundKey(ctx,
                 "finder-view/" + slug(mode),

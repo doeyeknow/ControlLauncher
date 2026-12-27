@@ -88,11 +88,15 @@ public final class FinderFiles {
             return;
         }
         try {
-            TextView header = new TextView(activity);
-            header.setText("Control");
-            header.setTextSize(13f);
-            header.setPadding(24, 24, 24, 8);
-            sidebarBody.addView(header);
+            if (FinderPlugin325.on(activity)) {
+                sidebarBody.addView(FinderPlugin325.sidebarHeader325(activity, "Control"));
+            } else {
+                TextView header = new TextView(activity);
+                header.setText("Control");
+                header.setTextSize(13f);
+                header.setPadding(24, 24, 24, 8);
+                sidebarBody.addView(header);
+            }
             for (final String name : CONTROL_FOLDERS) {
                 // 3.291 custom unique icons:
                 // icon + label row when the
@@ -100,6 +104,16 @@ public final class FinderFiles {
                 // 3.287 emoji text row exactly.
                 final View row;
                 final TextView label291;
+                if (FinderPlugin325.on(activity)) {
+                    boolean sel325 = FinderEmbed.sidebarSelected(name, FinderEmbed.currentType());
+                    LinearLayout row325 = FinderPlugin325.sidebarRow325(activity, name, name, sel325,
+                            v -> FinderEmbed.show(activity, name),
+                            v -> { FinderEmbed.showNewTab(activity, name); return true; });
+                    row325.setTag(name);
+                    row325.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+                    sidebarBody.addView(row325);
+                    continue;
+                }
                 if (CustomIcons291
                         .enabled(activity)) {
                     LinearLayout lr =

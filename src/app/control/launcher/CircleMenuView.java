@@ -157,6 +157,7 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
     private boolean pulseAllowedCache;
     private final Choreographer.FrameCallback pulseFrame;
     private long pulseLastFrame;
+    private long pulseLastInvalidate324;
     private boolean pulseRunning;
     private final RectF scratchRect;
     private final Paint scrimPaint;
@@ -187,6 +188,7 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
     private static final int[] GLYPHS = {0, 1, 2, 3, 5, 7, 24, 15, 6, 14, 17, 18, 19, 20};
     private static final String[] LABELS = {"Home", "Browser", "Walkie", "Apps", "Activity", "Connections", "Location", "Camera", "Settings", "Wallet", "Files", "Messages", "Contacts", "Dialer"};
     private static volatile String perfSnapshot = "no frames yet";
+    private static boolean mainRingBreadcrumb326;
     private static final char[] DIAL_KEYS = {'1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'};
     private static final String[] DIAL_LETTERS = {"", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ", "", "+", ""};
 
@@ -377,6 +379,11 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
             ((ViewGroup) parent).removeView(this);
         }
         setPadding(0, 0, 0, 0);
+        // 3.324: no system focus-highlight
+        // rounded rectangle over the ring.
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            setDefaultFocusHighlightEnabled(false);
+        }
         viewGroup.addView(this, new FrameLayout.LayoutParams(-1, -1));
         sharedHostCloser = runnable;
     }
@@ -657,7 +664,37 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
                     return;
                 }
                 CircleMenuView.this.pulseLastFrame = j / PackingOptions.SEGMENT_LIMIT;
-                if (!CircleMenuView.this.fingerDown && CircleMenuView.this.spin.isSettled()) {
+                // 3.324: settled ring pulse redraws
+                // at ~30fps, not every vsync (spin/
+                // finger roads invalidate themselves).
+                // 3.337: while Wiggle runs, the
+                // settled interval follows the
+                // rate slider (10-100fps) so
+                // steps are not skipped by the
+                // 33ms cap; the display refresh
+                // rate still caps visible steps
+                // (Choreographer vsync).
+                long interval337 = 33L;
+                try {
+                    if (!IconPacks.WIGGLE_OFF.equals(
+                            IconPacks.wiggleMode335(
+                                    CircleMenuView.this
+                                            .getContext()))) {
+                        interval337 = Math.max(10L,
+                                Math.min(33L,
+                                        Math.round(1000.0
+                                                / IconPacks
+                                                        .wiggleRateFpsFloat337(
+                                                                CircleMenuView.this
+                                                                        .getContext()))));
+                    }
+                } catch (Throwable ignored) {
+                }
+                if (!CircleMenuView.this.fingerDown && CircleMenuView.this.spin.isSettled()
+                        && CircleMenuView.this.pulseLastFrame
+                                - CircleMenuView.this.pulseLastInvalidate324 >= interval337) {
+                    CircleMenuView.this.pulseLastInvalidate324 =
+                            CircleMenuView.this.pulseLastFrame;
                     CircleMenuView.this.invalidate();
                 }
                 Choreographer.getInstance().postFrameCallback(this);
@@ -707,6 +744,16 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
             public void run() {
                 long j;
                 if (CircleMenuView.this.volumeDir == 0 || !CircleMenuView.this.open) {
+                    return;
+                }
+                // 3.335: Camera/Location volume
+                // roads step themselves; the
+                // generic repeat must not also
+                // step (double rotation), but
+                // volumeDir stays set so tilt
+                // stays overridden while held.
+                if (RingZoom.cameraMenuActive297() || LocationMenu305.active305()) {
+                    CircleMenuView.this.volumeHandler.postDelayed(this, 120L);
                     return;
                 }
                 CircleMenuView.this.stepVolume(CircleMenuView.this.volumeDir);
@@ -896,33 +943,64 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
 
     @Override // app.control.launcher.RingVolumeKeys.Handler
     public boolean handleVolumeKey(int i, int i2, int i3) {
-        int i4;
-        if (!this.open || !Prefs.get(getContext()).getBoolean(Prefs.KEY_VOLUME_RING_ON, true)) {
+        if (!this.open) {
             return false;
         }
-        if (i == 24) {
-            i4 = 1;
-        } else {
-            i4 = i == 25 ? -1 : 0;
-        }
+        int i4 = i == 24 ? 1 : i == 25 ? -1 : 0;
         if (i4 == 0) {
             return false;
         }
+        // 3.335 (Tim): volume override is
+        // absolute on EVERY road (main,
+        // submenu, Walkie tune, Camera
+        // down-rotate/up-shutter, Location
+        // down-rotate/up-activate, volume-
+        // ring pref off). Press/hold/repeat:
+        // volumeDir set + tilt paused, so
+        // tilt cannot rotate or fight.
+        // Release: tilt re-baselines from
+        // the current hold, resumes at zero
+        // speed, no jump.
+        boolean changed335 = false;
         if (i2 == 0) {
-            if (i3 == 0 || this.volumeDir != i4) {
+            if (this.volumeDir != i4) {
                 this.volumeDir = i4;
                 this.volumeDownAt = SystemClock.uptimeMillis();
-                stepVolume(i4);
-                this.volumeHandler.removeCallbacks(this.volumeRepeat);
-                this.volumeHandler.postDelayed(this.volumeRepeat, 420L);
+                changed335 = true;
             }
-            return true;
-        }
-        if (i2 == 1 && this.volumeDir == i4) {
+            this.tiltMoving = false;
+            pauseTilt();
+        } else if (i2 == 1 && this.volumeDir != 0) {
             this.volumeDir = 0;
             this.volumeHandler.removeCallbacks(this.volumeRepeat);
+            // 3.336: always resume tilt on
+            // volume release (finger-down gate
+            // in onTilt still applies); a
+            // missed resume left tilt dead.
+            if (this.tiltController != null) {
+                this.tiltController.rebaseline335();
+            }
+        }
+        // 3.323 parity hooks before volume-ring pref gate.
+        if (RingZoom.cameraMenuActive297()) {
+            return RingZoom.cameraVolume298(this, i, i2, i3);
+        }
+        if (LocationMenu305.active305()) {
+            return LocationMenu305.handleVolume305(this, i, i2, i3);
+        }
+        if (!Prefs.get(getContext()).getBoolean(Prefs.KEY_VOLUME_RING_ON, true)) {
+            return false;
+        }
+        if (i2 == 0 && (i3 == 0 || changed335)) {
+            stepVolume(i4);
+            this.volumeHandler.removeCallbacks(this.volumeRepeat);
+            this.volumeHandler.postDelayed(this.volumeRepeat, 420L);
         }
         return true;
+    }
+
+    static String volumeOverrideMarker335() {
+        return "volume-override-tilt-3.335 wiggle-in-ring-3.336 tilt-resume-3.336 wiggle-selected-only-3.337";
     }
 
     public boolean isOpen() {
@@ -997,7 +1075,10 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
             }
             this.itemsLoading = z;
             rebuildLetterIndex();
-            this.spin.setOffset(0.0d);
+            // 3.338: All apps first (left),
+            // current/most-recent open app
+            // selected, red Close last (right).
+            this.spin.setOffset(this.items != null && this.items.size() > 2 ? 1.0d : 0.0d);
             invalidate();
         }
     }
@@ -1077,6 +1158,11 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
         this.inspectorLabel = null;
         this.items = null;
         this.itemsLoading = false;
+        if (!mainRingBreadcrumb326) {
+            mainRingBreadcrumb326 = true;
+            StartupGuard.breadcrumb(getContext(),
+                    "main-ring-repair-3.326 open parent=-1 items=null labels=14");
+        }
         rebuildLetterIndex();
         this.spin.setOffset(0.0d);
         this.gesture.begin();
@@ -1171,7 +1257,15 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
     /* JADX INFO: Access modifiers changed from: private */
     public void onTilt(double d, double d2) {
         int iItemCount;
-        if (!this.open || this.fingerDown || this.indexDragging || this.pttHeld || (iItemCount = itemCount()) <= 1 || this.itemsLoading) {
+        // 3.333 (Tim): volume buttons and
+        // touching the bottom slider override
+        // tilt rotation while active; tilt
+        // resumes smoothly after (TiltRing
+        // speed smoothing, no jump/fight).
+        // Camera/Walkie/Location volume roads
+        // are handled before this hook.
+        if (!this.open || this.fingerDown || this.indexDragging || this.volumeDir != 0 || this.pttHeld || (iItemCount = itemCount()) <= 1 || this.itemsLoading) {
+            this.tiltMoving = false;
             return;
         }
         if (d == 0.0d) {
@@ -1269,7 +1363,9 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
     }
 
     public boolean goBack() {
-        RingZoom.onGoBack(this);
+        if (RingZoom.onGoBack(this)) {
+            return true;
+        }
         if (!this.open || this.parent < 0) {
             return false;
         }
@@ -1455,7 +1551,9 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
         if (this.parent < 0) {
             return iFrontIndex >= 0 ? LABELS[iFrontIndex] : "Menu";
         }
-        if (!this.itemsLoading && iFrontIndex >= 0) {
+        if (!this.itemsLoading && this.items != null
+                && iFrontIndex >= 0
+                && iFrontIndex < this.items.size()) {
             return this.items.get(iFrontIndex).label;
         }
         return parentLabel(this.parent);
@@ -1492,7 +1590,7 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
     }
 
     private float letterStripHeight() {
-        return Ui.dp(getContext(), 44.0f);
+        return Ui.dp(getContext(), 50.0f);
     }
 
     private RectF letterIndexRect() {
@@ -1550,7 +1648,10 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
     }
 
     private float submenuStripHeight() {
-        return submenuStripVisible() ? Ui.dp(getContext(), 48.0f) : SkyCycle.ICE_SOLID_C;
+        // 3.337 (Tim): bigger slider icons
+        // -- strip 48 -> 60dp, grows upward
+        // (alphabet strip below unchanged).
+        return submenuStripVisible() ? Ui.dp(getContext(), 60.0f) : SkyCycle.ICE_SOLID_C;
     }
 
     private RectF submenuStripRect() {
@@ -1587,12 +1688,18 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
             for (int i = 0; i < this.items.size(); i++) {
                 RingItems.Item item = this.items.get(i);
                 // 3.317 camera parent 15: every item in strip (Modes only / all modes), no glyph dedupe.
-                if (!item.divider && item.glyph >= 0 && (this.parent == 15 || hashSet.add(Integer.valueOf(item.glyph)))) {
+                // 3.332 contacts parent 10: every
+                // contact in strip (initials/photo
+                // dock, windowed 7), no dedupe --
+                // shared glyph collapsed it to the
+                // main-labels strip before.
+                boolean contacts332 = this.parent == 10 && this.optionsParent < 0;
+                if (!item.divider && (contacts332 || (item.glyph >= 0 && (this.parent == 15 || hashSet.add(Integer.valueOf(item.glyph)))))) {
                     this.stripCats.add(new int[]{item.glyph, i});
                     this.stripCatLabels.add(item.label == null ? "" : item.label);
                 }
             }
-            if (this.parent == 15 ? (this.stripCats.size() < 1 || this.stripCats.size() > 24) : (this.stripCats.size() < 2 || this.stripCats.size() > 14)) {
+            if ((this.parent == 10 && this.optionsParent < 0) ? this.stripCats.size() < 1 : this.parent == 15 ? (this.stripCats.size() < 1 || this.stripCats.size() > 24) : (this.stripCats.size() < 2 || this.stripCats.size() > 14)) {
                 this.stripCats.clear();
                 this.stripCatLabels.clear();
             }
@@ -1632,7 +1739,7 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
         }
         if (contextualStrip()) {
             // M3 parity 3.321 dock window: tap slot -> windowed index
-            if (this.parent == 15 && iMax > 7) {
+            if ((this.parent == 15 || (this.parent == 10 && this.optionsParent < 0)) && iMax > 7) {
                 int iStart = Math.max(0, Math.min(frontIndex() - 3, iMax - 7));
                 int iSlot = (int) (((f - rectFSubmenuStripRect.left) / Math.max(1.0f, rectFSubmenuStripRect.width())) * 7);
                 if (iSlot < 0) iSlot = 0;
@@ -1692,11 +1799,22 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
     }
 
     private float platformRy() {
-        return SearchRingFit.capRyPx(getContext(), Math.min(Ui.dp(getContext(), 205.0f) * wheelScale(), Math.max(Ui.dp(getContext(), 60.0f), (wheelAvailHeight() - puckSize()) / 2.0f)), this.parent, puckSize(), wheelAvailHeight());
+        float ry332 = SearchRingFit.capRyPx(getContext(), Math.min(Ui.dp(getContext(), 205.0f) * wheelScale(), Math.max(Ui.dp(getContext(), 60.0f), (wheelAvailHeight() - puckSize()) / 2.0f)), this.parent, puckSize(), wheelAvailHeight());
+        if (this.optionsParent >= 0) {
+            // 3.332: neighbour pucks stay clear
+            // of dock strip/search above/below.
+            ry332 = Math.min(ry332, wheelAvailHeight() * 0.34f);
+        }
+        return ry332;
     }
 
     private float puckSize() {
         float fDp = Ui.dp(getContext(), 88.0f) * wheelScale();
+        if (this.optionsParent >= 0) {
+            // 3.332 contact submenu: smaller
+            // pucks, no overlap with dock/label.
+            fDp *= 0.80f;
+        }
         if (this.parent == 14) {
             fDp = Math.min(fDp, Math.max(Ui.dp(getContext(), 64.0f), wheelAvailHeight() * 0.3f));
         }
@@ -1926,6 +2044,9 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
 
     public boolean onMenuTouch(MotionEvent motionEvent) {
         RingZoom.onTouch(this, motionEvent);
+        if (RingZoom.miniTap330(this, motionEvent)) {
+            return true;
+        }
         int actionMasked = motionEvent.getActionMasked();
         if (actionMasked == 0 || actionMasked == 2) {
             cancelCenterAnim();
@@ -2786,7 +2907,7 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
     }
 
     private void choose(int i) {
-        if (CameraMenu294.ringChoose(this, i) || SettingsRing.ringChoose(this, i)) {
+        if (LocationMenu305.ringChoose(this, i) || CameraMenu294.ringChoose(this, i) || SettingsRing.ringChoose(this, i)) {
             return;
         }
         if (this.parent < 0) {
@@ -2946,6 +3067,15 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
                 drawMenu(canvas);
                 RingZoom.afterDraw(this, canvas);
             } catch (Throwable th) {
+                // 3.326: swallowed draw abort must
+                // be diagnosable (3.325 main-ring
+                // NPE hid here every frame).
+                if (!mainRingBreadcrumb326) {
+                    mainRingBreadcrumb326 = true;
+                    StartupGuard.breadcrumb(getContext(),
+                            "main-ring-repair-3.326 draw-abort "
+                            + th.getClass().getSimpleName());
+                }
                 RingZoom.afterDraw(this, canvas);
             }
             double dNanoTime = (System.nanoTime() - jNanoTime) / 1000000.0d;
@@ -2978,6 +3108,60 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
 
     private void drawMenu(Canvas canvas) {
         canvas.drawRect(SkyCycle.ICE_SOLID_C, SkyCycle.ICE_SOLID_C, getWidth(), getHeight(), this.scrimPaint);
+        // 3.335 (Tim): Wiggle Stereoscopy.
+        // Ring alternates 3 horizontal-angle
+        // views (-1/0/+1) in a locked loop
+        // at 10-15 fps (default 12, each
+        // angle ~83ms): foreground pucks/
+        // mini/dock/label shift +amplitude,
+        // backdrop/hologram layers shift
+        // opposite at half amplitude, brain
+        // reads depth/parallax pop with the
+        // wireframe interference. Input is
+        // NOT offset (hit roads unchanged,
+        // amplitude is a few dp). Pulse
+        // redraw (~30fps settled) drives
+        // steps; Power Saver / animator
+        // scale off = still centre view
+        // (battery cap). OFF = clean ring.
+        float wiggleX335 = 0f;
+        String wiggleMode335 =
+                IconPacks.WIGGLE_OFF;
+        try {
+            wiggleMode335 = IconPacks
+                    .wiggleMode335(getContext());
+            if (pulseAllowed()) {
+                wiggleX335 = Ui.dp(getContext(),
+                        IconPacks
+                                .wiggleOffsetDp335(
+                                        getContext(),
+                                        SystemClock
+                                                .uptimeMillis()));
+            }
+        } catch (Throwable ignored) {
+            wiggleX335 = 0f;
+        }
+        // Modes (Tim): wireframe-stereowiggle
+        // = globe layers only (RingZoom
+        // offsets the globe, icons still);
+        // wireframe-icon = both together
+        // (foreground +x, backdrop -x/2);
+        // wireframe-icon-depth = depth icon
+        // background -x/2, wireframe
+        // foreground (RingZoom globe extra
+        // +1.5x, net +x), backdrop -x.
+        // 3.336 (Tim screenshot: "icons came
+        // out of the ring"): NO whole-canvas
+        // foreground/background wiggle
+        // translate. Pucks, platform,
+        // backdrop, mini, dock, slider and
+        // label all draw in ONE transform so
+        // icons stay in their ring pucks;
+        // wiggle amplitude is applied only
+        // as local parallax inside each
+        // disc (RingZoom globe layer,
+        // capped to a fraction of disc
+        // radius). Input exact.
         RingZoom.beforeDraw(this, canvas);
         drawPucks(canvas);
         drawCenterLabel(canvas);
@@ -2988,12 +3172,14 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
         if (walkieMode()) {
             drawWalkiePtt(canvas);
         }
-        drawSlideArea(canvas);
-        if (this.letterIndexVisible) {
-            drawLetterIndex(canvas);
-        }
-        if (submenuStripVisible()) {
-            drawSubmenuStrip(canvas);
+        if (!CameraModule313.viewing319()) {
+            drawSlideArea(canvas);
+            if (this.letterIndexVisible) {
+                drawLetterIndex(canvas);
+            }
+            if (submenuStripVisible()) {
+                drawSubmenuStrip(canvas);
+            }
         }
     }
 
@@ -3099,7 +3285,7 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
         // M3 parity 3.321 dock window: camera strip max 7 cells centred
         int iStart321 = 0;
         int iVisible321 = iMax;
-        if (this.parent == 15 && iMax > 7) {
+        if ((this.parent == 15 || (this.parent == 10 && this.optionsParent < 0)) && iMax > 7) {
             iVisible321 = 7;
             iStart321 = Math.max(0, Math.min(iFrontIndex - 3, iMax - 7));
             fWidth = rectFSubmenuStripRect.width() / 7;
@@ -3151,7 +3337,9 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
                 } else {
                     i3 = Integer.MAX_VALUE;
                 }
-                boolean r13 = !((iFrontIndex < i19 || iFrontIndex >= i3) && (iFrontIndex < 0 || this.items == null || iFrontIndex >= this.items.size() || this.items.get(iFrontIndex).glyph != i18));
+                boolean r13 = (this.parent == 10 && this.optionsParent < 0)
+                        ? iFrontIndex == i19
+                        : !((iFrontIndex < i19 || iFrontIndex >= i3) && (iFrontIndex < 0 || this.items == null || iFrontIndex >= this.items.size() || this.items.get(iFrontIndex).glyph != i18));
                 int i21 = i19 + 2000;
                 i = i18;
                 str = str4;
@@ -3185,12 +3373,28 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
             // highlight condition is (selected || candidate). Restored to match.
             boolean highlighted = r12 || r19;
             Context context = getContext();
-            f = r19 ? 30.0f : r12 ? 26.0f : 15.0f;
+            // 3.335 slider icons only (Tim): no text
+            // labels under slider icons, so icons are
+            // larger and centred in the strip; the
+            // selected pin/pill label above the slider
+            // and alphabet letters are unchanged.
+            // 3.337 (Tim): bigger still (24/36/42dp
+            // in the 60dp strip), capped by cell
+            // width so the 14-icon main strip and
+            // dialer never overlap neighbours;
+            // fewer-icon submenus get full size.
+            f = r19 ? 42.0f : r12 ? 36.0f : 24.0f;
+            float cellDp337 = fWidth
+                    / Math.max(1.0f,
+                            Ui.dp(context, 1.0f));
+            float cap337 = cellDp337
+                    * (r19 ? 1.5f
+                            : r12 ? 1.25f : 0.95f);
+            if (f > cap337) {
+                f = Math.max(12.0f, cap337);
+            }
             fDp = Ui.dp(context, f);
-            float f7 = rectFSubmenuStripRect.top;
-            Context context2 = getContext();
-            f3 = highlighted ? 17.0f : 15.0f;
-            fDp2 = Ui.dp(context2, f3) + f7;
+            fDp2 = rectFSubmenuStripRect.centerY();
             if (highlighted) {
                 Paint paint = this.fill;
                 if (IconPacks.spectrumEnabled()) {
@@ -3200,7 +3404,7 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
                 }
                 paint.setColor(i4);
                 this.fill.setAlpha(r19 ? 255 : 200);
-                canvas.drawCircle(f6, fDp2, 0.72f * fDp, this.fill);
+                canvas.drawCircle(f6, fDp2, Math.min(0.72f * fDp, (rectFSubmenuStripRect.height() / 2.0f) - Ui.dp(getContext(), 2.0f)), this.fill);
             }
             Paint paint3 = this.stroke;
             if (highlighted) {
@@ -3211,7 +3415,42 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
             paint3.setColor(i6);
             this.stroke.setAlpha(255);
             this.stroke.setStrokeWidth(Math.max(1.4f, fDp * 0.09f));
-            if (i >= 0) {
+            RingItems.Item stripItem332 = (i15 != 0 && this.items != null
+                    && this.stripCats.get(i16)[1] < this.items.size())
+                    ? this.items.get(this.stripCats.get(i16)[1]) : null;
+            if (stripItem332 != null && stripItem332.initials != null) {
+                // 3.332 dock: contact photo round,
+                // else initials centred spectrum.
+                Drawable stripPhoto332 = stripItem332.resolveIcon();
+                if (stripPhoto332 != null) {
+                    int save332 = canvas.save();
+                    try {
+                        android.graphics.Path clip332 = new android.graphics.Path();
+                        clip332.addCircle(f6, fDp2, fDp * 0.46f, android.graphics.Path.Direction.CW);
+                        canvas.clipPath(clip332);
+                        float art332 = fDp * 0.56f;
+                        this.scratchRect.set(f6 - art332, fDp2 - art332, f6 + art332, fDp2 + art332);
+                        this.bitmapPaint.setAlpha(255);
+                        canvas.drawBitmap(iconBitmap(stripPhoto332), (Rect) null, this.scratchRect, this.bitmapPaint);
+                    } finally {
+                        canvas.restoreToCount(save332);
+                    }
+                } else {
+                    this.centerSub.setTextAlign(Paint.Align.CENTER);
+                    this.centerSub.setTextSize(fDp * (stripItem332.initials.length() > 1 ? 0.62f : 0.78f));
+                    this.centerSub.setColor(IconPacks.spectrumEnabled()
+                            ? IconPacks.spectrumColor(this.stripCats.get(i16)[1], Math.max(1, this.items.size()))
+                            : (highlighted ? Ui.ACCENT_INK : Ui.TEXT));
+                    this.centerSub.setAlpha(255);
+                    this.centerSub.setFakeBoldText(true);
+                    canvas.drawText(stripItem332.initials, f6, fDp2 + (fDp * 0.24f), this.centerSub);
+                    this.centerSub.setFakeBoldText(false);
+                }
+                i10 = i16;
+                i8 = iMax;
+                i9 = 255;
+                f4 = f6;
+            } else if (i >= 0) {
                 float f8 = fDp * 0.82f;
                 Paint paint4 = this.stroke;
                 int i24 = i14;
@@ -3223,8 +3462,15 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
                 i9 = 255;
                 int i29 = i16;
                 i8 = iMax;
-                PageGlyphs.draw(canvas, i28, f6, fDp2, f8, paint4, i29, i8);
-                CustomIcons291.drawDockBadge292(getContext(), canvas, str, i16, f6, fDp2, f8, color, i25 + i27 + i27);
+                // 3.327: Mac pack in dock/slider strip
+                // too (round, full-bleed); other packs
+                // keep glyph + detail badge.
+                if (HolographicIcons328.selected(getContext())) {
+                    HolographicIcons328.draw(canvas, str, i28, f6, fDp2, f8 * 1.18f, 255, true, false, IconPacks.spectrumColor(i29, i8));
+                } else if (!PersonalIcons325.drawRound(getContext(), canvas, str, f6, fDp2, f8 * 1.18f, 255)) {
+                    PageGlyphs.draw(canvas, i28, f6, fDp2, f8, paint4, i29, i8);
+                    CustomIcons291.drawDockBadge292(getContext(), canvas, str, i16, f6, fDp2, f8, color, i25 + i27 + i27);
+                }
                 i10 = i29;
                 f4 = f6;
             } else {
@@ -3252,40 +3498,7 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
                 canvas.drawText(String.valueOf(DIAL_KEYS[i10 - 1]), f4, fDp2 + (fDp * 0.34f), this.centerSub);
                 this.centerSub.setFakeBoldText(false);
             }
-            this.centerSub.setTextAlign(Paint.Align.CENTER);
-            TextPaint textPaint3 = this.centerSub;
-            Context context3 = getContext();
-            if (highlighted) {
-                f5 = 9.5f;
-            } else {
-                f5 = 7.5f;
-            }
-            textPaint3.setTextSize(Ui.dp(context3, f5));
-            TextPaint textPaint4 = this.centerSub;
-            if (highlighted) {
-                i11 = Ui.ACCENT;
-            } else {
-                i11 = Ui.DIM;
-            }
-            textPaint4.setColor(i11);
-            this.centerSub.setAlpha(i9);
-            TextPaint textPaint5 = this.centerSub;
-            z3 = highlighted;
-            textPaint5.setFakeBoldText(z3);
-            textPaint = this.centerSub;
-            float f9 = fWidth - 2.0f;
-            if (highlighted) {
-                fDp3 = Ui.dp(getContext(), SkyCycle.ICE_SOLID_C);
-            } else {
-                fDp3 = SkyCycle.ICE_SOLID_C;
-            }
-            fMax = Math.max(f9, fDp3);
-            fMeasureText = textPaint.measureText(str);
-            if (fMax < fMeasureText) {
-                fMeasureText = fMax / fMeasureText;
-                textPaint.setTextSize(textPaint.getTextSize() * fMeasureText);
-            }
-            canvas.drawText(ellipsize(str, textPaint, fMax), f4, rectFSubmenuStripRect.bottom - Ui.dp(getContext(), 4.0f), this.centerSub);
+            // 3.335: slider label text removed (icons only).
             i16 = i10 + 1;
             iMax = i8;
             i13 = 14;
@@ -3356,6 +3569,14 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
     }
 
     /* JADX WARN: Code duplicated, block: B:37:0x00d3  */
+    static String alphabetAlignMarker334() {
+        return "alphabet-align-3.334";
+    }
+
+    static String sliderIconsOnlyMarker335() {
+        return "slider-icons-only-3.335 slider-icons-bigger-3.337";
+    }
+
     private void drawLetterIndex(Canvas canvas) {
         int i;
         float fDp;
@@ -3377,60 +3598,144 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
         } else {
             i = -1;
         }
-        float f2 = 16.0f;
-        float fDp2 = Ui.dp(getContext(), 16.0f);
-        float fDp3 = rectFLetterIndexRect.bottom - Ui.dp(getContext(), 5.0f);
-        float f3 = rectFLetterIndexRect.top + (((fDp3 - rectFLetterIndexRect.top) - fDp2) / 2.0f);
-        float f4 = fDp2 / 2.0f;
-        float f5 = f3 + f4;
+        // 3.334 alphabet alignment (Tim screenshot):
+        // icon diameter was fixed 16dp in a ~12.5dp
+        // letter cell (art scaled 1.22x), so icons
+        // overlapped neighbours and read shifted
+        // against their letters; magnification lifted
+        // the letter alone into the icon row/dock
+        // labels. Now one cell geometry for touch,
+        // icon and letter: icon fits its cell, letter
+        // centred under it on the same x, active pair
+        // magnifies together, selected column pill.
+        float baseBaseline334 = rectFLetterIndexRect.bottom
+                - Ui.dp(getContext(), 6.0f);
+        float iconCy334 = rectFLetterIndexRect.top
+                + Ui.dp(getContext(), 15.0f);
+        float baseIconR334 = Math.min(
+                Ui.dp(getContext(), 8.0f),
+                Math.max(Ui.dp(getContext(), 4.0f),
+                        (fWidth - Ui.dp(getContext(),
+                                2.0f)) / 2.0f));
+        int focus334 = this.fingerDown
+                && this.activeLetter >= 0
+                ? this.activeLetter : i;
         this.centerSub.setTextAlign(Paint.Align.CENTER);
         int i3 = 0;
         while (i3 < 26) {
-            float f6 = rectFLetterIndexRect.left + ((i3 + 0.5f) * fWidth);
-            boolean z2 = this.letterFirst[i3] >= 0 ? true : z;
-            if (this.fingerDown && this.activeLetter >= 0) {
-                int iAbs = Math.abs(i3 - this.activeLetter);
-                if (iAbs == 0) {
-                    fDp = Ui.dp(getContext(), f2);
-                    f = 22.0f;
-                } else if (iAbs == 1) {
-                    fDp = Ui.dp(getContext(), 8.0f);
-                    f = f2;
-                } else if (iAbs == 2) {
-                    fDp = Ui.dp(getContext(), 3.0f);
-                    f = 13.0f;
-                } else {
-                    fDp = SkyCycle.ICE_SOLID_C;
-                    f = 11.0f;
+            float f6 = rectFLetterIndexRect.left
+                    + ((i3 + 0.5f) * fWidth);
+            boolean z2 = this.letterFirst[i3] >= 0;
+            int dist334 = focus334 < 0 ? 99
+                    : Math.abs(i3 - focus334);
+            float lift334;
+            float text334;
+            float iconR334;
+            if (this.fingerDown && dist334 == 0) {
+                lift334 = Ui.dp(getContext(), 6.0f);
+                text334 = 20.0f;
+                iconR334 = Math.min(
+                        Ui.dp(getContext(), 11.0f),
+                        fWidth * 0.70f);
+            } else if (this.fingerDown
+                    && dist334 == 1) {
+                lift334 = Ui.dp(getContext(), 3.0f);
+                text334 = 15.0f;
+                iconR334 = baseIconR334;
+            } else if (this.fingerDown
+                    && dist334 == 2) {
+                lift334 = Ui.dp(getContext(), 1.0f);
+                text334 = 12.5f;
+                iconR334 = baseIconR334 * 0.92f;
+            } else {
+                lift334 = 0.0f;
+                text334 = i3 == i ? 13.0f : 11.0f;
+                iconR334 = baseIconR334;
+            }
+            boolean selected334 = i3 == i
+                    || i3 == this.activeLetter;
+            int color334;
+            if (selected334
+                    && IconPacks.spectrumEnabled()) {
+                color334 = IconPacks.spectrumColor(
+                        i3, 26);
+            } else {
+                color334 = selected334
+                        ? Ui.ACCENT : Ui.DIM;
+            }
+            if (selected334) {
+                this.fill.setColor(color334);
+                this.fill.setAlpha(52);
+                float pillW334 = Math.max(fWidth,
+                        Ui.dp(getContext(), 15.0f));
+                RectF pill334 = new RectF(
+                        f6 - pillW334 / 2.0f,
+                        rectFLetterIndexRect.top
+                                + Ui.dp(getContext(),
+                                        2.0f),
+                        f6 + pillW334 / 2.0f,
+                        rectFLetterIndexRect.bottom
+                                - Ui.dp(getContext(),
+                                        2.0f));
+                canvas.drawRoundRect(pill334,
+                        pillW334 / 2.0f,
+                        pillW334 / 2.0f, this.fill);
+                this.fill.setAlpha(255);
+            }
+            float cy334 = iconCy334 - lift334;
+            if (z2 && (drawableResolveIcon = this.items
+                    .get(this.letterFirst[i3])
+                    .resolveIcon()) != null) {
+                int save334 = canvas.save();
+                try {
+                    android.graphics.Path clip334 =
+                            new android.graphics.Path();
+                    clip334.addCircle(f6, cy334,
+                            iconR334,
+                            android.graphics.Path
+                                    .Direction.CW);
+                    canvas.clipPath(clip334);
+                    float art334 = iconR334 * 1.18f;
+                    this.scratchRect.set(
+                            f6 - art334, cy334 - art334,
+                            f6 + art334, cy334 + art334);
+                    this.bitmapPaint.setAlpha(
+                            selected334 ? 255
+                                    : z2 ? 225 : 120);
+                    canvas.drawBitmap(
+                            iconBitmap(
+                                    drawableResolveIcon),
+                            (Rect) null,
+                            this.scratchRect,
+                            this.bitmapPaint);
+                    this.bitmapPaint.setAlpha(255);
+                } finally {
+                    canvas.restoreToCount(save334);
                 }
-            } else {
-                fDp = SkyCycle.ICE_SOLID_C;
-                f = 11.0f;
+            } else if (z2) {
+                // App group exists but no artwork:
+                // spectrum dot centred in the cell,
+                // never a blank/shifted slot.
+                this.fill.setColor(color334);
+                this.fill.setAlpha(selected334
+                        ? 255 : 170);
+                canvas.drawCircle(f6, cy334,
+                        Math.max(Ui.dp(getContext(),
+                                2.5f), iconR334 * 0.42f),
+                        this.fill);
+                this.fill.setAlpha(255);
             }
-            this.centerSub.setTextSize(Ui.dp(getContext(), f));
-            TextPaint textPaint = this.centerSub;
-            if (i3 == this.activeLetter && IconPacks.spectrumEnabled()) {
-                iSpectrumColor = IconPacks.spectrumColor(i3, 26);
-            } else {
-                iSpectrumColor = (i3 == this.activeLetter || i3 == i) ? Ui.ACCENT : Ui.DIM;
-            }
-            textPaint.setColor(iSpectrumColor);
-            TextPaint textPaint2 = this.centerSub;
-            if (i3 == i || i3 == this.activeLetter) {
-                i2 = 255;
-            } else {
-                i2 = z2 ? 220 : 90;
-            }
-            textPaint2.setAlpha(i2);
-            this.centerSub.setFakeBoldText(i3 == i || i3 == this.activeLetter);
-            canvas.drawText(String.valueOf((char) (i3 + 65)), f6, fDp3 - fDp, this.centerSub);
-            if (z2 && (drawableResolveIcon = this.items.get(this.letterFirst[i3]).resolveIcon()) != null) {
-                this.scratchRect.set(f6 - f4, f5 - f4, f6 + f4, f5 + f4);
-                canvas.drawBitmap(iconBitmap(drawableResolveIcon), (Rect) null, this.scratchRect, this.bitmapPaint);
-            }
+            this.centerSub.setTextSize(
+                    Ui.dp(getContext(), text334));
+            this.centerSub.setColor(color334);
+            this.centerSub.setAlpha(selected334
+                    ? 255 : z2 ? 220 : 90);
+            this.centerSub.setFakeBoldText(selected334);
+            canvas.drawText(String.valueOf(
+                    (char) (i3 + 65)), f6,
+                    baseBaseline334 - lift334,
+                    this.centerSub);
             i3++;
-            z = false;
-            f2 = 16.0f;
         }
         this.centerSub.setFakeBoldText(false);
         this.centerSub.setAlpha(255);
@@ -4026,6 +4331,11 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
                     float f20 = f3 / 2.0f;
                     hit2.rect.set(f19 - f20, fSin2 - f20, f19 + f20, fSin2 + f20);
                     i10 = (int) ((f17 * f17 * f17 * 242.0f) + 13.0f);
+                    if (this.optionsParent >= 0) {
+                        // 3.332: contact submenu back
+                        // icons readable, never blank.
+                        i10 = Math.max(i10, 110);
+                    }
                     if (this.parent < 0 || this.items == null || i52 >= this.items.size() || this.items.get(i52).action == null || this.items.get(i52).action.kind != 0) {
                         strSubstring = null;
                     } else {
@@ -4048,12 +4358,20 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
                         i13 = i53;
                     } else {
                         i24 = 3;
+                        boolean holo329 = HolographicIcons328.selected(getContext());
                         while (i24 >= 1) {
                             this.fill.setColor(iSpectrumColor);
                             int i54 = i8;
                             float f21 = i24;
-                            this.fill.setAlpha((int) (((44.0f * fPulsePhase) + 26.0f) / f21));
-                            canvas.drawCircle(f19, fSin2, ((f21 * 0.13f) + 0.56f + (0.05f * fPulsePhase)) * f3, this.fill);
+                            // 3.329: holo selected glow
+                            // smaller/softer, spectrum
+                            // colour dominant.
+                            this.fill.setAlpha(holo329
+                                    ? (int) (((16.0f * fPulsePhase) + 9.0f) / f21)
+                                    : (int) (((44.0f * fPulsePhase) + 26.0f) / f21));
+                            canvas.drawCircle(f19, fSin2, holo329
+                                    ? ((f21 * 0.07f) + 0.52f + (0.02f * fPulsePhase)) * f3
+                                    : ((f21 * 0.13f) + 0.56f + (0.05f * fPulsePhase)) * f3, this.fill);
                             i24--;
                             i8 = i54;
                             i53 = i53;
@@ -4061,8 +4379,12 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
                         i12 = i8;
                         i13 = i53;
                         this.stroke.setColor(iSpectrumColor);
-                        this.stroke.setAlpha((int) ((fPulsePhase * 110.0f) + 120.0f));
-                        this.stroke.setStrokeWidth(Ui.dp(getContext(), (fPulsePhase * 1.6f) + 2.0f));
+                        this.stroke.setAlpha(holo329
+                                ? (int) ((fPulsePhase * 50.0f) + 80.0f)
+                                : (int) ((fPulsePhase * 110.0f) + 120.0f));
+                        this.stroke.setStrokeWidth(Ui.dp(getContext(), holo329
+                                ? (fPulsePhase * 0.8f) + 1.4f
+                                : (fPulsePhase * 1.6f) + 2.0f));
                         canvas.drawCircle(f19, fSin2, ((fPulsePhase * 0.03f) + 0.54f) * f3, this.stroke);
                     }
                     this.fill.setColor(Ui.ACCENT);
@@ -4167,13 +4489,22 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
                             isDuplicateGlyph(i52);
                         }
                         z2 = false;
-                        drawLeafGlyph(canvas, item2, f19, f7, f23, i17, z2, i52, i11);
+                        drawLeafGlyph(canvas, item2, f19, f7, f23, i17, z2, i52, i11, i10);
                     } else {
                         this.stroke.setColor(i17);
                         this.stroke.setAlpha(i10);
                         this.stroke.setStrokeWidth(Math.max(1.4f, 0.07f * f3));
                         f7 = f6;
-                        PageGlyphs.draw(canvas, GLYPHS[i52], f19, f6, f3 * 0.72f, this.stroke, i52, GLYPHS.length);
+                        // Main ring invariant: parent < 0 and
+                        // items == null; labels live in LABELS.
+                        // 3.325 dereferenced items here and
+                        // crashed every main-ring draw.
+                        String mainLabel326 = LABELS[i52];
+                        if (HolographicIcons328.selected(getContext())) {
+                            HolographicIcons328.draw(canvas, mainLabel326, GLYPHS[i52], f19, f6, f3 * 0.88f, i10, true, false, iSpectrumColor);
+                        } else if (!CustomIcons291.enabled(getContext()) || !PersonalIcons325.drawRound(getContext(), canvas, mainLabel326, f19, f6, f3 * 0.88f, i10)) {
+                            PageGlyphs.draw(canvas, GLYPHS[i52], f19, f6, f3 * 0.72f, this.stroke, i52, GLYPHS.length);
+                        }
                     }
                     if (i18 >= 0) {
                         canvas.restoreToCount(i18);
@@ -4292,7 +4623,7 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
         return this.dupGlyphFlags[i];
     }
 
-    private void drawLeafGlyph(Canvas canvas, RingItems.Item item, float f, float f2, float f3, int i, boolean z, int i2, int i3) {
+    private void drawLeafGlyph(Canvas canvas, RingItems.Item item, float f, float f2, float f3, int i, boolean z, int i2, int i3, int alpha326) {
         int iSpectrumColor;
         if (!IconPacks.spectrumEnabled()) {
             iSpectrumColor = i;
@@ -4301,9 +4632,29 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
         }
         Drawable drawableResolveIcon = item.resolveIcon();
         if (drawableResolveIcon != null) {
+            // 3.330: app artwork full-bleed round;
+            // no square bitmap behind/inside puck.
             float f4 = f3 / 2.0f;
-            this.scratchRect.set(f - f4, f2 - f4, f + f4, f2 + f4);
-            canvas.drawBitmap(iconBitmap(drawableResolveIcon), (Rect) null, this.scratchRect, this.bitmapPaint);
+            int save330 = canvas.save();
+            try {
+                android.graphics.Path clip330 =
+                        new android.graphics.Path();
+                clip330.addCircle(f, f2, f4,
+                        android.graphics.Path
+                                .Direction.CW);
+                canvas.clipPath(clip330);
+                float art330 = f4 * 1.22f;
+                this.scratchRect.set(f - art330,
+                        f2 - art330, f + art330,
+                        f2 + art330);
+                this.bitmapPaint.setAlpha(alpha326);
+                canvas.drawBitmap(
+                        iconBitmap(drawableResolveIcon),
+                        (Rect) null, this.scratchRect,
+                        this.bitmapPaint);
+            } finally {
+                canvas.restoreToCount(save330);
+            }
         } else if (item.numberText != null) {
             Paint paint = this.numberPaint;
             if (!IconPacks.spectrumEnabled() && item.numberColor != 0) {
@@ -4314,6 +4665,18 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
             this.numberPaint.setFakeBoldText(true);
             canvas.drawText(item.numberText, f, f2 + (f3 * 0.22f), this.numberPaint);
             this.numberPaint.setFakeBoldText(false);
+        } else if (item.initials != null && !item.initials.isEmpty()) {
+            // 3.332: contact initials icon,
+            // centred, spectrum colour, depth
+            // alpha; selected wireframe globe
+            // draws over it (RingZoom road).
+            this.numberPaint.setColor(iSpectrumColor);
+            this.numberPaint.setAlpha(alpha326);
+            this.numberPaint.setTextAlign(Paint.Align.CENTER);
+            this.numberPaint.setTextSize(f3 * (item.initials.length() > 1 ? 0.52f : 0.62f));
+            this.numberPaint.setFakeBoldText(true);
+            canvas.drawText(item.initials, f, f2 + (f3 * 0.19f), this.numberPaint);
+            this.numberPaint.setFakeBoldText(false);
         } else if (z) {
             String upperCase = (item.label == null || item.label.isEmpty()) ? "?" : item.label.substring(0, 1).toUpperCase();
             this.numberPaint.setColor(iSpectrumColor);
@@ -4321,13 +4684,42 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
             this.numberPaint.setFakeBoldText(true);
             canvas.drawText(upperCase, f, f2 + (f3 * 0.22f), this.numberPaint);
             this.numberPaint.setFakeBoldText(false);
-        } else {
-            this.stroke.setColor(iSpectrumColor);
-            this.stroke.setStrokeWidth(Math.max(1.4f, 0.12f * f3));
-            int i4 = item.glyph;
-            Paint paint2 = this.stroke;
-            PageGlyphs.draw(canvas, i4, f, f2, f3, paint2, i2, i3);
-            CustomIcons291.drawPuckBadge291(getContext(), canvas, item, this.parent, f, f2, f3, paint2.getColor());
+        } else if (HolographicIcons328.selected(getContext())) {
+            HolographicIcons328.draw(canvas, item.label, item.glyph, f, f2, f3 * 1.22f, alpha326, true, false, iSpectrumColor);
+        } else if (!(!CustomIcons291.enabled(getContext()) || !PersonalIcons325.drawRound(getContext(), canvas, item.label, f, f2, f3 * 1.22f, alpha326))) {
+            if (PersonalIcons325.selected(getContext())) {
+                // Mac pack, no assigned artwork:
+                // original recreated spectrum
+                // icon -- every item has an
+                // icon, no neon overlay.
+                this.stroke.setColor(iSpectrumColor);
+                this.stroke.setAlpha(alpha326);
+                this.stroke.setStrokeWidth(Math.max(1.4f, 0.12f * f3));
+                CustomIcons291.drawIcon(canvas, "ring/" + this.parent + "/" + item.label, item.glyph, f, f2, f3 * 1.05f, this.stroke, iSpectrumColor);
+            } else {
+                this.stroke.setColor(iSpectrumColor);
+                this.stroke.setStrokeWidth(Math.max(1.4f, 0.12f * f3));
+                int i4 = item.glyph;
+                Paint paint2 = this.stroke;
+                PageGlyphs.draw(canvas, i4, f, f2, f3, paint2, i2, i3);
+                CustomIcons291.drawPuckBadge291(getContext(), canvas, item, this.parent, f, f2, f3, paint2.getColor());
+            }
+        }
+        // 3.332: never a blank puck -- items
+        // with no icon/number/initials/glyph
+        // draw their label initial.
+        if (drawableResolveIcon == null && item.numberText == null
+                && (item.initials == null || item.initials.isEmpty())
+                && item.glyph < 0 && !z) {
+            String letter332 = (item.label == null || item.label.isEmpty())
+                    ? "?" : item.label.substring(0, 1).toUpperCase();
+            this.numberPaint.setColor(iSpectrumColor);
+            this.numberPaint.setAlpha(alpha326);
+            this.numberPaint.setTextAlign(Paint.Align.CENTER);
+            this.numberPaint.setTextSize(f3 * 0.62f);
+            this.numberPaint.setFakeBoldText(true);
+            canvas.drawText(letter332, f, f2 + (f3 * 0.22f), this.numberPaint);
+            this.numberPaint.setFakeBoldText(false);
         }
         if (item.lockBadge) {
             float f5 = 0.34f * f3;

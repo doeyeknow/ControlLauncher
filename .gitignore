@@ -6,3 +6,5 @@ keystore-credentials*.txt
 *.apk
 *.idsig
 local.properties
+assets/personal-icons/
+personal-icons-325/

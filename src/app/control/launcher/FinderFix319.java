@@ -225,9 +225,11 @@ public final class FinderFix319 {
             Activity a) {
         View root = a.getWindow()
                 .getDecorView();
-        tidyButtons(a, root);
+        if (!FinderPlugin325.on(a)) {
+            tidyButtons(a, root);
+            ensureSelectButton(a, root);
+        }
         tidySidebar(a);
-        ensureSelectButton(a, root);
         ensureBar(a, root);
         applyRows(a);
         updateBar(a);
@@ -375,8 +377,9 @@ public final class FinderFix319 {
                             .LayoutParams) sidebar
                             .getLayoutParams();
             int want = dp(a,
-                    sidebarWidthDp319(
-                            widthDp));
+                    FinderPlugin325.on(a)
+                            ? (int) FinderPlugin325.sidebarWidthDp325(widthDp)
+                            : sidebarWidthDp319(widthDp));
             if (lp.width != want) {
                 lp.width = want;
                 sidebar.setLayoutParams(
@@ -532,7 +535,11 @@ public final class FinderFix319 {
         s.selecting = false;
         s.selected.clear();
         s.lastIndex = -1;
-        apply(a);
+        if (FinderPlugin325.on(a)) {
+            refreshList(a);
+        } else {
+            apply(a);
+        }
     }
 
     private static List<File> entryFiles(
@@ -572,10 +579,14 @@ public final class FinderFix319 {
     private static void refreshList(
             Activity a) {
         try {
-            java.lang.reflect.Method m =
-                    a.getClass()
-                            .getDeclaredMethod(
-                                    "applyFilterSortRender");
+            java.lang.reflect.Method m = null;
+            for (Class<?> c = a.getClass(); c != null && m == null; c = c.getSuperclass()) {
+                try {
+                    m = c.getDeclaredMethod("applyFilterSortRender");
+                } catch (NoSuchMethodException ignored2) {
+                }
+            }
+            if (m == null) return;
             m.setAccessible(true);
             m.invoke(a);
         } catch (Throwable ignored) {
@@ -602,7 +613,9 @@ public final class FinderFix319 {
         bar.setOrientation(
                 LinearLayout.VERTICAL);
         bar.setBackgroundColor(
-                0xF2141A22);
+                FinderPlugin325.on(a)
+                        ? 0xF7FFFFFF
+                        : 0xF2141A22);
         bar.setPadding(dp(a, 8),
                 dp(a, 6), dp(a, 8),
                 dp(a, 6));
@@ -612,7 +625,7 @@ public final class FinderFix319 {
         row1.setGravity(
                 Gravity.CENTER_VERTICAL);
         TextView count = new TextView(a);
-        count.setTextColor(Color.WHITE);
+        count.setTextColor(FinderPlugin325.on(a) ? FinderPlugin325.TEXT : Color.WHITE);
         count.setTextSize(14f);
         count.setSingleLine(true);
         row1.addView(count,
@@ -674,6 +687,10 @@ public final class FinderFix319 {
         b.setMinHeight(dp(a, 40));
         b.setPadding(dp(a, 8), 0,
                 dp(a, 8), 0);
+        if (FinderPlugin325.on(a)) {
+            b.setTextColor(FinderPlugin325.SELECTION);
+            b.setBackground(FinderPlugin325.rounded325(a, FinderPlugin325.SEGMENT_BG, 8f));
+        }
         b.setOnClickListener(click);
         LinearLayout.LayoutParams lp =
                 new LinearLayout
@@ -824,12 +841,22 @@ public final class FinderFix319 {
                                     idx);
                         });
             }
-            row.setBackgroundColor(
-                    s.selecting && s.selected
-                            .contains(file
-                                    .getAbsolutePath())
-                            ? 0x5535E0FF
-                            : Color.TRANSPARENT);
+            if (FinderPlugin325.on(a)) {
+                if (s.selecting && s.selected.contains(file.getAbsolutePath())) {
+                    row.setBackground(FinderPlugin325.rounded325(a, 0xFFDCEBFD, 6f));
+                }
+                // Not selecting / not selected:
+                // leave the photo row background
+                // (blue focus / alternating)
+                // untouched every loop.
+            } else {
+                row.setBackgroundColor(
+                        s.selecting && s.selected
+                                .contains(file
+                                        .getAbsolutePath())
+                                ? 0x5535E0FF
+                                : Color.TRANSPARENT);
+            }
             if (!"finder319wrapped"
                     .equals(row.getTag())) {
                 row.setTag(

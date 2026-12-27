@@ -1,7 +1,9 @@
 /* M1 provenance: jadx-no-source. jadx of 3.294; no Java source existed. Baseline 3.294/499. */
 package app.control.launcher;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
+import android.view.inputmethod.InputMethodManager;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -59,7 +61,10 @@ import org.json.JSONObject;
 public class FileManagerActivity extends ThemedActivity {
     public static final String EXTRA_PATH = "control.files_path";
     private static final String SURFACE = "files";
-    private Button backButton;
+    private View backButton;
+    private boolean plugin325;
+    private LinearLayout previewInfo325;
+    private TextView previewKind325;
     private File clipboard;
     private boolean clipboardCut;
     private LinearLayout columnBody;
@@ -67,7 +72,7 @@ public class FileManagerActivity extends ThemedActivity {
     private FileCoverFlowView cover;
     private File current;
     private int focusIndex;
-    private Button forwardButton;
+    private View forwardButton;
     private LinearLayout galleryBody;
     private Button grantButton;
     private LinearLayout iconBody;
@@ -84,6 +89,8 @@ public class FileManagerActivity extends ThemedActivity {
     private LinearLayout previewPane;
     private TextView previewTitle;
     private EditText searchInput;
+    private boolean searchOpen324;
+    private View searchToggle324;
     private LinearLayout segmentedHolder;
     private LinearLayout sidebar;
     private LinearLayout sidebarBody;
@@ -186,115 +193,105 @@ public class FileManagerActivity extends ThemedActivity {
     @Override // app.control.launcher.ThemedActivity, android.app.Activity
     protected void onCreate(Bundle bundle) {
         super.onCreate(bundle);
-        this.mode = FinderChrome.viewMode(this, "files", FinderChrome.VIEW_ICON);
+        this.plugin325 = FinderPlugin325.on(this);
+        FinderPlugin324.applyLight324(this);
+        this.mode = FinderChrome.viewMode(this, "files", this.plugin325 ? FinderChrome.VIEW_LIST : FinderChrome.VIEW_ICON);
+        if (this.plugin325 && !Prefs.get(this).getBoolean("finder_photo_325_list_default", false)) {
+            // One-time migration: Tim's first
+            // reference is List view.  Later
+            // user view-mode choices persist.
+            this.mode = FinderChrome.VIEW_LIST;
+            FinderChrome.setViewMode(this, "files", this.mode);
+            Prefs.get(this).edit().putBoolean("finder_photo_325_list_default", true)
+                    .putBoolean("finder_group_files", true)
+                    .putString("finder_sort_files", FinderChrome.SORT_DATE)
+                    .putBoolean("finder_sort_asc_files", false).apply();
+        }
         this.sidebarShown = Prefs.get(this).getBoolean("finder_files_sidebar", true);
         this.previewShown = Prefs.get(this).getBoolean("finder_files_preview", true);
+        float widthDp325 = getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density;
+        float heightDp325 = getResources().getDisplayMetrics().heightPixels / getResources().getDisplayMetrics().density;
         LinearLayout linearLayoutColumn = Ui.column(this);
-        linearLayoutColumn.setBackgroundColor(Ui.BG);
+        linearLayoutColumn.setBackgroundColor(this.plugin325 ? FinderPlugin325.CONTENT : Ui.BG);
+        if (this.plugin325) {
+            // Photo geometry: sidebar is a full-
+            // height left column; toolbar, tabs,
+            // stage, preview sheet and breadcrumb
+            // live only in the content column.
+            linearLayoutColumn.setOrientation(0);
+        }
         LinearLayout linearLayout = new LinearLayout(this);
         linearLayout.setOrientation(0);
         linearLayout.setGravity(16);
-        linearLayout.setBackgroundColor(FinderChrome.withAlpha(Ui.PANEL, 242));
-        linearLayout.setPadding(Ui.dp(this, 12.0f), Ui.dp(this, 8.0f), Ui.dp(this, 12.0f), Ui.dp(this, 8.0f));
-        linearLayout.addView(FinderChrome.trafficLights(this, new Runnable() { // from class: app.control.launcher.FileManagerActivity$$ExternalSyntheticLambda7
+        linearLayout.setBackgroundColor(this.plugin325 ? FinderPlugin325.TOOLBAR : FinderChrome.withAlpha(Ui.PANEL, 242));
+        linearLayout.setPadding(Ui.dp(this, this.plugin325 ? 8.0f : 12.0f), Ui.dp(this, this.plugin325 ? 7.0f : 8.0f), Ui.dp(this, this.plugin325 ? 8.0f : 12.0f), Ui.dp(this, this.plugin325 ? 3.0f : 8.0f));
+        View traffic325 = FinderChrome.trafficLights(this, new Runnable() {
             @Override // java.lang.Runnable
             public final void run() {
                 FileManagerActivity.this.finish();
             }
-        }, new Runnable() { // from class: app.control.launcher.FileManagerActivity$$ExternalSyntheticLambda11
+        }, new Runnable() {
             @Override // java.lang.Runnable
             public final void run() {
                 FileManagerActivity.this.lambda$onCreate$0();
             }
-        }, new Runnable() { // from class: app.control.launcher.FileManagerActivity$$ExternalSyntheticLambda12
+        }, new Runnable() {
             @Override // java.lang.Runnable
             public final void run() {
                 FileManagerActivity.this.lambda$onCreate$1();
             }
-        }));
-        this.backButton = FinderChrome.toolbarButton(this, "‹", "Back");
-        this.backButton.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.FileManagerActivity$$ExternalSyntheticLambda13
-            @Override // android.view.View.OnClickListener
-            public final void onClick(View view) {
-                FileManagerActivity.this.lambda$onCreate$2(view);
-            }
         });
-        linearLayout.addView(this.backButton);
-        this.forwardButton = FinderChrome.toolbarButton(this, "›", "Forward");
-        this.forwardButton.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.FileManagerActivity$$ExternalSyntheticLambda14
-            @Override // android.view.View.OnClickListener
-            public final void onClick(View view) {
-                FileManagerActivity.this.lambda$onCreate$3(view);
-            }
-        });
-        linearLayout.addView(this.forwardButton);
-        Button button = FinderChrome.toolbarButton(this, "◧", "Toggle sidebar");
-        button.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.FileManagerActivity$$ExternalSyntheticLambda15
-            @Override // android.view.View.OnClickListener
-            public final void onClick(View view) {
-                FileManagerActivity.this.lambda$onCreate$4(view);
-            }
-        });
-        linearLayout.addView(button);
-        this.titleLabel = Ui.text(this, "Files", 16.0f, Ui.TEXT);
-        this.titleLabel.setTypeface(Ui.typeface(this, 1));
+        if (!this.plugin325) {
+            linearLayout.addView(traffic325);
+        }
+        if (this.plugin325) {
+            this.backButton = FinderPlugin325.iconButton325(this, "back", "Back", false, new View.OnClickListener() { public void onClick(View v) { lambda$onCreate$2(v); } });
+            linearLayout.addView(this.backButton, new LinearLayout.LayoutParams(Ui.dp(this, 30.0f), Ui.dp(this, 34.0f)));
+            this.forwardButton = FinderPlugin325.iconButton325(this, "forward", "Forward", false, new View.OnClickListener() { public void onClick(View v) { lambda$onCreate$3(v); } });
+            linearLayout.addView(this.forwardButton, new LinearLayout.LayoutParams(Ui.dp(this, 30.0f), Ui.dp(this, 34.0f)));
+        } else {
+            this.backButton = FinderChrome.toolbarButton(this, "‹", "Back");
+            this.backButton.setOnClickListener(new View.OnClickListener() {
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    FileManagerActivity.this.lambda$onCreate$2(view);
+                }
+            });
+            linearLayout.addView(this.backButton);
+            this.forwardButton = FinderChrome.toolbarButton(this, "›", "Forward");
+            this.forwardButton.setOnClickListener(new View.OnClickListener() {
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    FileManagerActivity.this.lambda$onCreate$3(view);
+                }
+            });
+            linearLayout.addView(this.forwardButton);
+            Button button = FinderChrome.toolbarButton(this, "◧", "Toggle sidebar");
+            button.setOnClickListener(new View.OnClickListener() {
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    FileManagerActivity.this.lambda$onCreate$4(view);
+                }
+            });
+            linearLayout.addView(button);
+        }
+        this.titleLabel = this.plugin325 ? FinderPlugin325.text325(this, "Files", 17.0f, FinderPlugin325.TEXT, true) : Ui.text(this, "Files", 16.0f, Ui.TEXT);
+        if (!this.plugin325) this.titleLabel.setTypeface(Ui.typeface(this, 1));
         this.titleLabel.setSingleLine(true);
         this.titleLabel.setEllipsize(TextUtils.TruncateAt.END);
+        this.titleLabel.setPadding(Ui.dp(this, this.plugin325 ? 6.0f : 0.0f), 0, Ui.dp(this, 4.0f), 0);
         linearLayout.addView(this.titleLabel, new LinearLayout.LayoutParams(0, -2, 1.0f));
         this.segmentedHolder = new LinearLayout(this);
-        linearLayout.addView(this.segmentedHolder);
-        linearLayoutColumn.addView(linearLayout);
-        linearLayoutColumn.addView(hairline());
-        LinearLayout linearLayout2 = new LinearLayout(this);
-        linearLayout2.setOrientation(0);
-        linearLayout2.setGravity(16);
-        linearLayout2.setBackgroundColor(FinderChrome.withAlpha(Ui.PANEL, 242));
-        linearLayout2.setPadding(Ui.dp(this, 12.0f), Ui.dp(this, 4.0f), Ui.dp(this, 12.0f), Ui.dp(this, 8.0f));
-        linearLayout2.addView(actionButton("New Folder", new View.OnClickListener() { // from class: app.control.launcher.FileManagerActivity$$ExternalSyntheticLambda16
-            @Override // android.view.View.OnClickListener
-            public final void onClick(View view) {
-                FileManagerActivity.this.lambda$onCreate$5(view);
-            }
-        }));
-        linearLayout2.addView(actionButton("New File", new View.OnClickListener() { // from class: app.control.launcher.FileManagerActivity$$ExternalSyntheticLambda17
-            @Override // android.view.View.OnClickListener
-            public final void onClick(View view) {
-                FileManagerActivity.this.lambda$onCreate$6(view);
-            }
-        }));
-        linearLayout2.addView(actionButton("Paste", new View.OnClickListener() { // from class: app.control.launcher.FileManagerActivity$$ExternalSyntheticLambda18
-            @Override // android.view.View.OnClickListener
-            public final void onClick(View view) {
-                FileManagerActivity.this.lambda$onCreate$7(view);
-            }
-        }));
-        linearLayout2.addView(actionButton("Hotspot", new View.OnClickListener() { // from class: app.control.launcher.FileManagerActivity$$ExternalSyntheticLambda19
-            @Override // android.view.View.OnClickListener
-            public final void onClick(View view) {
-                FileManagerActivity.this.lambda$onCreate$8(view);
-            }
-        }));
-        Button button2 = FinderChrome.toolbarButton(this, "⇅ Sort", "Sort and group");
-        button2.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.FileManagerActivity$$ExternalSyntheticLambda8
-            @Override // android.view.View.OnClickListener
-            public final void onClick(View view) {
-                FileManagerActivity.this.lambda$onCreate$9(view);
-            }
-        });
-        linearLayout2.addView(button2);
-        Button button3 = FinderChrome.toolbarButton(this, "◨", "Toggle preview pane");
-        button3.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.FileManagerActivity$$ExternalSyntheticLambda9
-            @Override // android.view.View.OnClickListener
-            public final void onClick(View view) {
-                FileManagerActivity.this.lambda$onCreate$10(view);
-            }
-        });
-        linearLayout2.addView(button3);
+        if (!this.plugin325) {
+            linearLayout.addView(this.segmentedHolder);
+        }
         EditText editTextInput = Ui.input(this, "🔍 Search");
         this.searchInput = editTextInput;
-        CustomIcons291.decorateSearch292(editTextInput);
-        this.searchInput.setTextSize(14.0f);
-        this.searchInput.addTextChangedListener(new TextWatcher() { // from class: app.control.launcher.FileManagerActivity.1
+        if (!this.plugin325) {
+            CustomIcons291.decorateSearch292(editTextInput);
+        }
+        this.searchInput.setTextSize(this.plugin325 ? 13.0f : 14.0f);
+        this.searchInput.addTextChangedListener(new TextWatcher() {
             @Override // android.text.TextWatcher
             public void beforeTextChanged(CharSequence charSequence, int i, int i2, int i3) {
             }
@@ -309,34 +306,133 @@ public class FileManagerActivity extends ThemedActivity {
             public void afterTextChanged(Editable editable) {
             }
         });
-        linearLayout2.addView(this.searchInput, new LinearLayout.LayoutParams(0, -2, 1.0f));
-        linearLayoutColumn.addView(linearLayout2);
-        linearLayoutColumn.addView(hairline());
+        if (this.plugin325) {
+            this.searchInput.setHint("Search");
+            this.searchInput.setHintTextColor(FinderPlugin325.FAINT);
+            this.searchInput.setTextColor(FinderPlugin325.TEXT);
+            this.searchInput.setSingleLine(true);
+            this.searchInput.setBackground(FinderPlugin325.rounded325(this, FinderPlugin325.SEARCH_BG, 8.0f));
+            this.searchInput.setPadding(Ui.dp(this, 10.0f), Ui.dp(this, 6.0f), Ui.dp(this, 8.0f), Ui.dp(this, 6.0f));
+            this.searchInput.setVisibility(View.GONE);
+            this.searchInput.setHighlightColor(0);
+            this.searchInput.setShadowLayer(0f, 0f, 0f, 0);
+            this.searchInput.clearFocus();
+            LinearLayout.LayoutParams searchLp325 = new LinearLayout.LayoutParams(0, Ui.dp(this, 32.0f));
+            searchLp325.setMargins(Ui.dp(this, 4.0f), 0, Ui.dp(this, 2.0f), 0);
+            linearLayout.addView(this.searchInput, searchLp325);
+            this.searchToggle324 = FinderPlugin325.iconButton325(this, "search", "Search", false, new View.OnClickListener() { public void onClick(View v) { toggleSearch324(!FileManagerActivity.this.searchOpen324); } });
+            linearLayout.addView(this.searchToggle324, new LinearLayout.LayoutParams(Ui.dp(this, 34.0f), Ui.dp(this, 34.0f)));
+        }
+        // Second toolbar row.  Plugin: segmented
+        // view modes + group/share/tags/actions
+        // pill groups exactly as the photos.
+        // Legacy action buttons are still built
+        // (same features) but hidden in plugin;
+        // Actions menu invokes them.
+        LinearLayout linearLayout2 = new LinearLayout(this);
+        linearLayout2.setOrientation(0);
+        linearLayout2.setGravity(16);
+        linearLayout2.setBackgroundColor(this.plugin325 ? FinderPlugin325.TOOLBAR : FinderChrome.withAlpha(Ui.PANEL, 242));
+        linearLayout2.setPadding(Ui.dp(this, this.plugin325 ? 8.0f : 12.0f), Ui.dp(this, this.plugin325 ? 2.0f : 4.0f), Ui.dp(this, this.plugin325 ? 8.0f : 12.0f), Ui.dp(this, this.plugin325 ? 7.0f : 8.0f));
+        LinearLayout hiddenActions325 = new LinearLayout(this);
+        hiddenActions325.setOrientation(0);
+        hiddenActions325.addView(actionButton("New Folder", new View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                FileManagerActivity.this.lambda$onCreate$5(view);
+            }
+        }));
+        hiddenActions325.addView(actionButton("New File", new View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                FileManagerActivity.this.lambda$onCreate$6(view);
+            }
+        }));
+        hiddenActions325.addView(actionButton("Paste", new View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                FileManagerActivity.this.lambda$onCreate$7(view);
+            }
+        }));
+        hiddenActions325.addView(actionButton("Hotspot", new View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                FileManagerActivity.this.lambda$onCreate$8(view);
+            }
+        }));
+        Button button2 = FinderChrome.toolbarButton(this, "⇅ Sort", "Sort and group");
+        button2.setOnClickListener(new View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                FileManagerActivity.this.lambda$onCreate$9(view);
+            }
+        });
+        hiddenActions325.addView(button2);
+        Button button3 = FinderChrome.toolbarButton(this, "◨", "Toggle preview pane");
+        button3.setOnClickListener(new View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                FileManagerActivity.this.lambda$onCreate$10(view);
+            }
+        });
+        hiddenActions325.addView(button3);
+        if (this.plugin325) {
+            linearLayout2.addView(this.segmentedHolder);
+            View spacer325 = new View(this);
+            linearLayout2.addView(spacer325, new LinearLayout.LayoutParams(0, 1, 1.0f));
+            LinearLayout group325 = FinderPlugin325.pillGroup325(this);
+            group325.addView(FinderPlugin325.iconButton325(this, "group", "Group and sort", false, new View.OnClickListener() { public void onClick(View v) { lambda$onCreate$9(v); } }), new LinearLayout.LayoutParams(Ui.dp(this, 34.0f), Ui.dp(this, 30.0f)));
+            linearLayout2.addView(group325);
+            LinearLayout tools325 = FinderPlugin325.pillGroup325(this);
+            LinearLayout.LayoutParams toolsLp325 = new LinearLayout.LayoutParams(-2, -2);
+            toolsLp325.setMargins(Ui.dp(this, 6.0f), 0, 0, 0);
+            tools325.addView(FinderPlugin325.iconButton325(this, "share", "Sharing", false, new View.OnClickListener() { public void onClick(View v) { shareFocused324(); } }), new LinearLayout.LayoutParams(Ui.dp(this, 32.0f), Ui.dp(this, 30.0f)));
+            tools325.addView(FinderPlugin325.iconButton325(this, "tag", "Tags", false, new View.OnClickListener() { public void onClick(View v) { tagsFocused324(); } }), new LinearLayout.LayoutParams(Ui.dp(this, 32.0f), Ui.dp(this, 30.0f)));
+            tools325.addView(FinderPlugin325.iconButton325(this, "actions", "Actions", false, new View.OnClickListener() { public void onClick(View v) { actions325(); } }), new LinearLayout.LayoutParams(Ui.dp(this, 32.0f), Ui.dp(this, 30.0f)));
+            linearLayout2.addView(tools325, toolsLp325);
+            hiddenActions325.setVisibility(View.GONE);
+        } else {
+            linearLayout2.addView(hiddenActions325);
+            this.searchInput.setHint("🔍 Search");
+            linearLayout2.addView(this.searchInput, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        }
         Button button4 = Ui.button(this, "Allow access to all files", true);
         this.grantButton = button4;
-        CustomIcons291.decorateGrantButton292(button4);
-        this.grantButton.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.FileManagerActivity$$ExternalSyntheticLambda10
+        if (!this.plugin325) {
+            CustomIcons291.decorateGrantButton292(button4);
+        } else {
+            this.grantButton.setTextSize(12.0f);
+            this.grantButton.setTextColor(FinderPlugin325.SELECTION);
+            this.grantButton.setBackground(FinderPlugin325.rounded325(this, 0xFFEAF3FE, 8.0f));
+        }
+        this.grantButton.setOnClickListener(new View.OnClickListener() {
             @Override // android.view.View.OnClickListener
             public final void onClick(View view) {
                 FileManagerActivity.this.lambda$onCreate$11(view);
             }
         });
-        linearLayoutColumn.addView(this.grantButton, Ui.wrap(12, 8, 12, 0, this));
         LinearLayout linearLayout3 = new LinearLayout(this);
         linearLayout3.setOrientation(0);
         this.sidebar = new LinearLayout(this);
         this.sidebar.setOrientation(1);
-        this.sidebar.setBackgroundColor(FinderChrome.sidebarColor());
+        this.sidebar.setBackgroundColor(this.plugin325 ? FinderPlugin325.SIDEBAR : FinderChrome.sidebarColor(this));
+        if (this.plugin325) {
+            LinearLayout trafficRow325 = new LinearLayout(this);
+            trafficRow325.setOrientation(0);
+            trafficRow325.setGravity(16);
+            trafficRow325.setPadding(Ui.dp(this, 14.0f), Ui.dp(this, 15.0f), Ui.dp(this, 8.0f), Ui.dp(this, 8.0f));
+            trafficRow325.addView(traffic325);
+            this.sidebar.addView(trafficRow325, new LinearLayout.LayoutParams(-1, Ui.dp(this, 46.0f)));
+        }
         ScrollView scrollView = new ScrollView(this);
+        scrollView.setVerticalScrollBarEnabled(false);
         this.sidebarBody = new LinearLayout(this);
         this.sidebarBody.setOrientation(1);
-        this.sidebarBody.setPadding(Ui.dp(this, 8.0f), Ui.dp(this, 4.0f), Ui.dp(this, 8.0f), Ui.dp(this, 12.0f));
+        this.sidebarBody.setPadding(Ui.dp(this, 8.0f), Ui.dp(this, this.plugin325 ? 2.0f : 4.0f), Ui.dp(this, 8.0f), Ui.dp(this, 12.0f));
         scrollView.addView(this.sidebarBody);
         this.sidebar.addView(scrollView, new LinearLayout.LayoutParams(-1, -1));
-        linearLayout3.addView(this.sidebar, new LinearLayout.LayoutParams(Ui.dp(this, 168.0f), -1));
-        linearLayout3.addView(vHairline());
         this.stage = new FrameLayout(this);
-        this.stage.setBackgroundColor(Ui.BG);
+        this.stage.setBackgroundColor(this.plugin325 ? FinderPlugin325.CONTENT : Ui.BG);
         this.iconScroll = new ScrollView(this);
         this.iconBody = new LinearLayout(this);
         this.iconBody.setOrientation(1);
@@ -346,6 +442,7 @@ public class FileManagerActivity extends ThemedActivity {
         this.listScroll = new ScrollView(this);
         this.listBody = new LinearLayout(this);
         this.listBody.setOrientation(1);
+        this.listBody.setBackgroundColor(this.plugin325 ? FinderPlugin325.CONTENT : 0);
         this.listScroll.addView(this.listBody);
         this.stage.addView(this.listScroll, new FrameLayout.LayoutParams(-1, -1));
         this.columnScroll = new HorizontalScrollView(this);
@@ -355,9 +452,10 @@ public class FileManagerActivity extends ThemedActivity {
         this.stage.addView(this.columnScroll, new FrameLayout.LayoutParams(-1, -1));
         this.galleryBody = new LinearLayout(this);
         this.galleryBody.setOrientation(1);
+        this.galleryBody.setBackgroundColor(this.plugin325 ? FinderPlugin325.CONTENT : 0);
         this.stage.addView(this.galleryBody, new FrameLayout.LayoutParams(-1, -1));
         this.cover = new FileCoverFlowView(this);
-        this.cover.setListener(new FileCoverFlowView.Listener() { // from class: app.control.launcher.FileManagerActivity.2
+        this.cover.setListener(new FileCoverFlowView.Listener() {
             @Override // app.control.launcher.FileCoverFlowView.Listener
             public void onOpen(int i) {
                 if (i >= 0 && i < FileManagerActivity.this.entries.size()) {
@@ -386,30 +484,92 @@ public class FileManagerActivity extends ThemedActivity {
             }
         });
         this.stage.addView(this.cover, new FrameLayout.LayoutParams(-1, -1));
-        linearLayout3.addView(this.stage, new LinearLayout.LayoutParams(0, -1, 1.0f));
         this.previewPane = buildPreviewPane();
-        linearLayout3.addView(vHairline());
-        linearLayout3.addView(this.previewPane, new LinearLayout.LayoutParams(Ui.dp(this, 190.0f), -1));
-        linearLayoutColumn.addView(linearLayout3, new LinearLayout.LayoutParams(-1, 0, 1.0f));
-        linearLayoutColumn.addView(hairline());
         HorizontalScrollView horizontalScrollView = new HorizontalScrollView(this);
-        horizontalScrollView.setBackgroundColor(FinderChrome.withAlpha(Ui.PANEL, 242));
+        horizontalScrollView.setHorizontalScrollBarEnabled(false);
+        horizontalScrollView.setBackgroundColor(this.plugin325 ? FinderPlugin325.CONTENT : FinderChrome.withAlpha(Ui.PANEL, 242));
         this.pathBar = new LinearLayout(this);
         this.pathBar.setOrientation(0);
         this.pathBar.setGravity(16);
-        this.pathBar.setPadding(Ui.dp(this, 10.0f), Ui.dp(this, 5.0f), Ui.dp(this, 10.0f), Ui.dp(this, 5.0f));
+        this.pathBar.setPadding(Ui.dp(this, 8.0f), Ui.dp(this, 4.0f), Ui.dp(this, 8.0f), Ui.dp(this, 4.0f));
         horizontalScrollView.addView(this.pathBar);
-        linearLayoutColumn.addView(horizontalScrollView);
-        linearLayoutColumn.addView(hairline());
-        this.statusLabel = Ui.text(this, "", 12.0f, Ui.DIM);
-        this.statusLabel.setGravity(17);
-        this.statusLabel.setBackgroundColor(FinderChrome.withAlpha(Ui.PANEL, 242));
-        this.statusLabel.setPadding(Ui.dp(this, 10.0f), Ui.dp(this, 5.0f), Ui.dp(this, 10.0f), Ui.dp(this, 7.0f));
-        linearLayoutColumn.addView(this.statusLabel);
+        this.statusLabel = this.plugin325 ? FinderPlugin325.text325(this, "", 11.0f, FinderPlugin325.DIM, false) : Ui.text(this, "", 12.0f, Ui.DIM);
+        this.statusLabel.setSingleLine(true);
+        this.statusLabel.setEllipsize(TextUtils.TruncateAt.END);
+        this.statusLabel.setGravity(this.plugin325 ? 21 : 17);
+        this.statusLabel.setPadding(Ui.dp(this, 8.0f), Ui.dp(this, 5.0f), Ui.dp(this, 10.0f), Ui.dp(this, 6.0f));
+        if (this.plugin325) {
+            // Content column.  Stage parent stays
+            // a LinearLayout so FinderEmbed can
+            // wrap it with the contained tab bar
+            // without touching toolbar/sidebar.
+            LinearLayout right325 = new LinearLayout(this);
+            right325.setOrientation(1);
+            right325.setBackgroundColor(FinderPlugin325.CONTENT);
+            right325.addView(linearLayout);
+            right325.addView(linearLayout2);
+            right325.addView(hairline());
+            right325.addView(this.grantButton, Ui.wrap(10, 6, 10, 2, this));
+            right325.addView(hiddenActions325);
+            right325.addView(this.stage, new LinearLayout.LayoutParams(-1, 0, 1.0f));
+            if (FinderPlugin325.previewSide325(widthDp325)) {
+                // Wide window: preview is a side
+                // pane inside a row under toolbar.
+                // Portrait uses the sheet below.
+                LinearLayout stageRow325 = new LinearLayout(this);
+                stageRow325.setOrientation(0);
+                right325.removeView(this.stage);
+                stageRow325.addView(this.stage, new LinearLayout.LayoutParams(0, -1, 1.0f));
+                stageRow325.addView(vHairline());
+                stageRow325.addView(this.previewPane, new LinearLayout.LayoutParams(Ui.dp(this, 248.0f), -1));
+                right325.addView(stageRow325, new LinearLayout.LayoutParams(-1, 0, 1.0f));
+            } else {
+                right325.addView(hairline());
+                right325.addView(this.previewPane, new LinearLayout.LayoutParams(-1, Ui.dp(this, FinderPlugin325.previewHeightDp325(heightDp325))));
+            }
+            right325.addView(hairline());
+            LinearLayout bottom325 = new LinearLayout(this);
+            bottom325.setOrientation(0);
+            bottom325.setGravity(16);
+            bottom325.setBackgroundColor(FinderPlugin325.CONTENT);
+            bottom325.addView(horizontalScrollView, new LinearLayout.LayoutParams(0, Ui.dp(this, 30.0f), 1.0f));
+            bottom325.addView(this.statusLabel, new LinearLayout.LayoutParams(Ui.dp(this, 92.0f), -2));
+            right325.addView(bottom325, new LinearLayout.LayoutParams(-1, Ui.dp(this, 30.0f)));
+            linearLayoutColumn.addView(this.sidebar, new LinearLayout.LayoutParams(Ui.dp(this, FinderPlugin325.sidebarWidthDp325(widthDp325)), -1));
+            linearLayoutColumn.addView(vHairline());
+            linearLayoutColumn.addView(right325, new LinearLayout.LayoutParams(0, -1, 1.0f));
+        } else {
+            linearLayoutColumn.addView(linearLayout);
+            linearLayoutColumn.addView(hairline());
+            linearLayoutColumn.addView(linearLayout2);
+            linearLayoutColumn.addView(hairline());
+            linearLayoutColumn.addView(this.grantButton, Ui.wrap(12, 8, 12, 0, this));
+            linearLayout3.addView(this.sidebar, new LinearLayout.LayoutParams(Ui.dp(this, 168.0f), -1));
+            linearLayout3.addView(vHairline());
+            linearLayout3.addView(this.stage, new LinearLayout.LayoutParams(0, -1, 1.0f));
+            linearLayout3.addView(vHairline());
+            linearLayout3.addView(this.previewPane, new LinearLayout.LayoutParams(Ui.dp(this, 190.0f), -1));
+            linearLayoutColumn.addView(linearLayout3, new LinearLayout.LayoutParams(-1, 0, 1.0f));
+            linearLayoutColumn.addView(hairline());
+            linearLayoutColumn.addView(horizontalScrollView);
+            linearLayoutColumn.addView(hairline());
+            this.statusLabel.setBackgroundColor(FinderChrome.withAlpha(Ui.PANEL, 242));
+            linearLayoutColumn.addView(this.statusLabel);
+        }
         rebuildSegmented();
         refreshAccessUi();
         applyChromeVisibility();
-        setContentView(linearLayoutColumn);
+        if (this.plugin325) {
+            FrameLayout window325 = new FrameLayout(this);
+            window325.setBackgroundColor(FinderPlugin325.WINDOW_EDGE);
+            window325.setPadding(Ui.dp(this, 4.0f), Ui.dp(this, 4.0f), Ui.dp(this, 4.0f), Ui.dp(this, 4.0f));
+            linearLayoutColumn.setBackground(FinderPlugin325.rounded325(this, FinderPlugin325.CONTENT, 18.0f));
+            linearLayoutColumn.setClipToOutline(true);
+            window325.addView(linearLayoutColumn, new FrameLayout.LayoutParams(-1, -1));
+            setContentView(window325);
+        } else {
+            setContentView(linearLayoutColumn);
+        }
         String stringExtra = getIntent() == null ? null : getIntent().getStringExtra(EXTRA_PATH);
         File file = stringExtra != null ? new File(stringExtra) : null;
         if (file != null && file.isDirectory()) {
@@ -511,14 +671,14 @@ public class FileManagerActivity extends ThemedActivity {
 
     private View hairline() {
         View view = new View(this);
-        view.setBackgroundColor(Ui.LINE);
+        view.setBackgroundColor(this.plugin325 ? FinderPlugin325.SEPARATOR : Ui.LINE);
         view.setLayoutParams(new LinearLayout.LayoutParams(-1, Math.max(1, Ui.dp(this, 1.0f))));
         return view;
     }
 
     private View vHairline() {
         View view = new View(this);
-        view.setBackgroundColor(Ui.LINE);
+        view.setBackgroundColor(this.plugin325 ? FinderPlugin325.SEPARATOR : Ui.LINE);
         view.setLayoutParams(new LinearLayout.LayoutParams(Math.max(1, Ui.dp(this, 1.0f)), -1));
         return view;
     }
@@ -532,9 +692,10 @@ public class FileManagerActivity extends ThemedActivity {
     }
 
     private LinearLayout buildPreviewPane() {
+        if (this.plugin325) return buildPreviewPane325();
         LinearLayout linearLayout = new LinearLayout(this);
         linearLayout.setOrientation(1);
-        linearLayout.setBackgroundColor(FinderChrome.sidebarColor());
+        linearLayout.setBackgroundColor(FinderPlugin324.on(this) ? FinderPlugin324.PREVIEW : FinderChrome.sidebarColor());
         linearLayout.setPadding(Ui.dp(this, 14.0f), Ui.dp(this, 14.0f), Ui.dp(this, 14.0f), Ui.dp(this, 14.0f));
         FrameLayout frameLayout = new FrameLayout(this);
         this.previewIcon = new FinderChrome.IconView(this, 0, "");
@@ -580,7 +741,121 @@ public class FileManagerActivity extends ThemedActivity {
         });
         CustomIcons291.decoratePreviewButton292(button3);
         linearLayout.addView(button3, Ui.wrap(0, 8, 0, 0, this));
+        if (FinderPlugin324.on(this)) {
+            LinearLayout row324 = new LinearLayout(this);
+            row324.setOrientation(0);
+            Button rotate324 = Ui.button(this, "Rotate Left", false);
+            rotate324.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { rotateFocused324(); } });
+            row324.addView(rotate324, new LinearLayout.LayoutParams(0, -2, 1.0f));
+            Button markup324 = Ui.button(this, "Markup", false);
+            markup324.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { markupFocused324(); } });
+            row324.addView(markup324, new LinearLayout.LayoutParams(0, -2, 1.0f));
+            Button more324 = Ui.button(this, "More...", false);
+            more324.setOnClickListener(v -> actions324());
+            row324.addView(more324, new LinearLayout.LayoutParams(0, -2, 1.0f));
+            linearLayout.addView(row324, Ui.wrap(0, 8, 0, 0, this));
+        }
         return linearLayout;
+    }
+
+    private LinearLayout buildPreviewPane325() {
+        LinearLayout pane = new LinearLayout(this);
+        pane.setOrientation(1);
+        pane.setBackgroundColor(FinderPlugin325.PREVIEW);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(1);
+        body.setPadding(Ui.dp(this, 16.0f), Ui.dp(this, 12.0f), Ui.dp(this, 16.0f), Ui.dp(this, 8.0f));
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(0);
+        head.setGravity(16);
+        FrameLayout thumbBox = new FrameLayout(this);
+        this.previewIcon = new FinderChrome.IconView(this, 0, "");
+        thumbBox.addView(this.previewIcon, new FrameLayout.LayoutParams(Ui.dp(this, 46.0f), Ui.dp(this, 46.0f), 17));
+        this.previewImage = new ImageView(this);
+        this.previewImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        this.previewImage.setVisibility(8);
+        thumbBox.addView(this.previewImage, new FrameLayout.LayoutParams(Ui.dp(this, 46.0f), Ui.dp(this, 46.0f), 17));
+        head.addView(thumbBox, new LinearLayout.LayoutParams(Ui.dp(this, 50.0f), Ui.dp(this, 50.0f)));
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(1);
+        this.previewTitle = FinderPlugin325.text325(this, "No selection", 15.0f, FinderPlugin325.TEXT, true);
+        this.previewTitle.setSingleLine(true);
+        this.previewTitle.setEllipsize(TextUtils.TruncateAt.END);
+        titles.addView(this.previewTitle);
+        this.previewKind325 = FinderPlugin325.text325(this, "", 12.0f, FinderPlugin325.DIM, false);
+        this.previewKind325.setSingleLine(true);
+        this.previewKind325.setEllipsize(TextUtils.TruncateAt.END);
+        this.previewKind325.setPadding(0, Ui.dp(this, 3.0f), 0, 0);
+        titles.addView(this.previewKind325);
+        LinearLayout.LayoutParams titlesLp = new LinearLayout.LayoutParams(0, -2, 1.0f);
+        titlesLp.setMargins(Ui.dp(this, 10.0f), 0, 0, 0);
+        head.addView(titles, titlesLp);
+        body.addView(head);
+        LinearLayout infoHead = new LinearLayout(this);
+        infoHead.setOrientation(0);
+        infoHead.setGravity(16);
+        infoHead.setPadding(0, Ui.dp(this, 14.0f), 0, Ui.dp(this, 4.0f));
+        infoHead.addView(FinderPlugin325.text325(this, "Information", 13.5f, FinderPlugin325.TEXT, true), new LinearLayout.LayoutParams(0, -2, 1.0f));
+        TextView showMore = FinderPlugin325.text325(this, "Show More", 12.0f, FinderPlugin325.SELECTION, false);
+        showMore.setClickable(true);
+        showMore.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+            Entry e = focused();
+            if (e != null) showDetails(e);
+        } });
+        infoHead.addView(showMore);
+        body.addView(infoHead);
+        this.previewInfo325 = new LinearLayout(this);
+        this.previewInfo325.setOrientation(1);
+        body.addView(this.previewInfo325);
+        this.previewMeta = FinderPlugin325.text325(this, "", 11.0f, FinderPlugin325.FAINT, false);
+        this.previewMeta.setVisibility(8);
+        body.addView(this.previewMeta);
+        scroll.addView(body);
+        pane.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1.0f));
+        pane.addView(hairline());
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(0);
+        actions.setGravity(17);
+        actions.setPadding(Ui.dp(this, 10.0f), Ui.dp(this, 6.0f), Ui.dp(this, 10.0f), Ui.dp(this, 8.0f));
+        actions.addView(previewAction325("rotate", "Rotate Left", new View.OnClickListener() { public void onClick(View v) { rotateFocused324(); } }), new LinearLayout.LayoutParams(0, -2, 1.0f));
+        actions.addView(previewAction325("edit", "Markup", new View.OnClickListener() { public void onClick(View v) { markupFocused324(); } }), new LinearLayout.LayoutParams(0, -2, 1.0f));
+        actions.addView(previewAction325("actions", "More...", new View.OnClickListener() { public void onClick(View v) { actions325(); } }), new LinearLayout.LayoutParams(0, -2, 1.0f));
+        pane.addView(actions);
+        return pane;
+    }
+
+    private View previewAction325(String icon, String label, View.OnClickListener click) {
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(1);
+        col.setGravity(17);
+        col.setClickable(true);
+        col.setContentDescription(label);
+        col.addView(new FinderPlugin325.Icon325(this, icon, FinderPlugin325.ICON), new LinearLayout.LayoutParams(Ui.dp(this, 22.0f), Ui.dp(this, 22.0f)));
+        TextView t = FinderPlugin325.text325(this, label, 11.5f, FinderPlugin325.DIM, false);
+        t.setGravity(17);
+        t.setPadding(0, Ui.dp(this, 3.0f), 0, 0);
+        col.addView(t);
+        col.setOnClickListener(click);
+        return col;
+    }
+
+    private void previewInfoRow325(String label, String value) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(0);
+        row.setGravity(16);
+        row.setPadding(0, Ui.dp(this, 5.0f), 0, Ui.dp(this, 5.0f));
+        row.addView(FinderPlugin325.text325(this, label, 12.0f, FinderPlugin325.DIM, false), new LinearLayout.LayoutParams(Ui.dp(this, 86.0f), -2));
+        TextView v = FinderPlugin325.text325(this, value, 12.0f, FinderPlugin325.TEXT, false);
+        v.setGravity(21);
+        v.setSingleLine(true);
+        v.setEllipsize(TextUtils.TruncateAt.END);
+        row.addView(v, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        this.previewInfo325.addView(row);
+        View line = new View(this);
+        line.setBackgroundColor(FinderPlugin325.SEPARATOR);
+        this.previewInfo325.addView(line, new LinearLayout.LayoutParams(-1, Math.max(1, Ui.dp(this, 0.7f))));
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -607,8 +882,171 @@ public class FileManagerActivity extends ThemedActivity {
         }
     }
 
+    // ---- 3.324 Finder plugin actions ----
+    private void toggleSearch324(boolean open) {
+        this.searchOpen324 = open;
+        if (this.searchInput == null) return;
+        if (open) {
+            this.searchInput.setVisibility(View.VISIBLE);
+            ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
+            anim.setDuration(220L);
+            anim.addUpdateListener(a -> {
+                float f = (Float) a.getAnimatedValue();
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) this.searchInput.getLayoutParams();
+                lp.width = Ui.dp(this, FinderPlugin325.searchWidthDp325(f, getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density));
+                this.searchInput.setLayoutParams(lp);
+            });
+            anim.start();
+            this.searchInput.requestFocus();
+            InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) imm.showSoftInput(this.searchInput, InputMethodManager.SHOW_IMPLICIT);
+        } else {
+            ValueAnimator anim = ValueAnimator.ofFloat(1f, 0f);
+            anim.setDuration(180L);
+            anim.addUpdateListener(a -> {
+                float f = (Float) a.getAnimatedValue();
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) this.searchInput.getLayoutParams();
+                lp.width = Ui.dp(this, FinderPlugin325.searchWidthDp325(f, getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density));
+                this.searchInput.setLayoutParams(lp);
+                if (f <= 0.01f) this.searchInput.setVisibility(View.GONE);
+            });
+            anim.start();
+            this.searchInput.setText("");
+            this.searchInput.clearFocus();
+            InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(this.searchInput.getWindowToken(), 0);
+        }
+    }
+
+    private void shareFocused324() {
+        java.util.List<File> sel = FinderFix319.selectedFiles(this);
+        if (sel != null && !sel.isEmpty()) {
+            share(sel.get(0));
+            return;
+        }
+        Entry e = focused();
+        if (e != null) share(e.file);
+        else toast("Select a file to share");
+    }
+
+    private void tagsFocused324() {
+        Entry e = focused();
+        if (e == null) { toast("Select a file to tag"); return; }
+        EditText input = Ui.input(this, "Add Tags...");
+        input.setText(FinderPlugin324.tags324(this, e.file));
+        Ui.dialogBuilder(this).setTitle("Tags")
+                .setView(input)
+                .setPositiveButton("Save", (d, w) -> {
+                    FinderPlugin324.setTags324(this, e.file, input.getText().toString());
+                    updatePreview();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void actions324() {
+        Entry e = focused();
+        if (e != null) showActions(e.file);
+        else toast("Select a file");
+    }
+
+    /** Photo Actions ellipsis: every prior
+     *  Finder feature stays reachable without
+     *  a second text-button toolbar row. */
+    private void actions325() {
+        String[] items = new String[]{
+                "New Folder", "New File", "Paste",
+                "Share folder over hotspot",
+                "Select multiple items",
+                "Sort and group",
+                this.sidebarShown ? "Hide sidebar" : "Show sidebar",
+                this.previewShown ? "Hide preview pane" : "Show preview pane",
+                "Cover Flow",
+                "Open selected", "Get Info",
+                "More actions for selected"};
+        Ui.dialogBuilder(this).setTitle("Actions")
+                .setItems(items, (d, which) -> {
+                    switch (which) {
+                        case 0: promptNewFolder(); break;
+                        case 1: promptNewFile(); break;
+                        case 2: pasteHere(); break;
+                        case 3:
+                            if (this.current == null) toast("Open a folder first, then share it over hotspot.");
+                            else shareOverHotspot(this.current);
+                            break;
+                        case 4: FinderFix319.enterSelection(this, -1); break;
+                        case 5: lambda$onCreate$9(null); break;
+                        case 6: lambda$onCreate$4(null); break;
+                        case 7: lambda$onCreate$10(null); break;
+                        case 8: lambda$rebuildSegmented$15(FinderChrome.VIEW_COVER); break;
+                        case 9: {
+                            Entry e = focused();
+                            if (e != null) openEntry(e);
+                            break;
+                        }
+                        case 10: {
+                            Entry e = focused();
+                            if (e != null) showDetails(e);
+                            break;
+                        }
+                        default: actions324(); break;
+                    }
+                }).show();
+    }
+
+    private void markupFocused324() {
+        Entry e = focused();
+        if (e == null || e.dir) { toast("Select an image"); return; }
+        try {
+            Intent i = new Intent(this, ImageEditor319.class);
+            i.setDataAndType(Uri.fromFile(e.file), "image/*");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            startActivity(i);
+        } catch (Throwable t) {
+            toast("No editor for file");
+        }
+    }
+
+    private void rotateFocused324() {
+        Entry e = focused();
+        if (e == null || e.dir) { toast("Select an image"); return; }
+        new Thread(() -> {
+            try {
+                Bitmap bmp = BitmapFactory.decodeFile(e.file.getAbsolutePath());
+                if (bmp == null) throw new IllegalStateException("not image");
+                android.graphics.Matrix m = new android.graphics.Matrix();
+                m.postRotate(-90f);
+                Bitmap out = Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), m, true);
+                String name = e.file.getName();
+                int dot = name.lastIndexOf('.');
+                String base = dot > 0 ? name.substring(0, dot) : name;
+                File dest = new File(e.file.getParentFile(), base + "-rotated.jpg");
+                java.io.FileOutputStream fos = new java.io.FileOutputStream(dest);
+                out.compress(Bitmap.CompressFormat.JPEG, 92, fos);
+                fos.close();
+                runOnUiThread(() -> { toast("Rotated copy saved"); if (this.current != null) show(this.current); });
+            } catch (Throwable t) {
+                runOnUiThread(() -> toast("Rotate failed"));
+            }
+        }, "finder-rotate-324").start();
+    }
+
     private void rebuildSegmented() {
         this.segmentedHolder.removeAllViews();
+        if (this.plugin325) {
+            LinearLayout group = FinderPlugin325.pillGroup325(this);
+            String[][] modes = new String[][]{
+                    {FinderChrome.VIEW_ICON, "Icons"},
+                    {FinderChrome.VIEW_LIST, "List"},
+                    {FinderChrome.VIEW_COLUMN, "Columns"},
+                    {FinderChrome.VIEW_GALLERY, "Gallery"}};
+            for (String[] m : modes) {
+                final String mode325 = m[0];
+                group.addView(FinderPlugin325.iconButton325(this, mode325, m[1] + " view", mode325.equals(this.mode), new View.OnClickListener() { public void onClick(View v) { lambda$rebuildSegmented$15(mode325); } }), new LinearLayout.LayoutParams(Ui.dp(this, 34.0f), Ui.dp(this, 30.0f)));
+            }
+            this.segmentedHolder.addView(group);
+            return;
+        }
         this.segmentedHolder.addView(FinderChrome.segmented(this, new String[][]{new String[]{FinderChrome.VIEW_ICON, "⊞"}, new String[]{FinderChrome.VIEW_LIST, "☰"}, new String[]{FinderChrome.VIEW_COLUMN, "▥"}, new String[]{FinderChrome.VIEW_GALLERY, "▦"}, new String[]{FinderChrome.VIEW_COVER, "3D"}}, this.mode, new FinderChrome.ModeListener() { // from class: app.control.launcher.FileManagerActivity$$ExternalSyntheticLambda44
             @Override // app.control.launcher.FinderChrome.ModeListener
             public final void onMode(String str) {
@@ -631,7 +1069,9 @@ public class FileManagerActivity extends ThemedActivity {
         if (this.sidebar != null) {
             this.sidebar.setVisibility(this.sidebarShown ? 0 : 8);
         }
-        boolean z = (!this.previewShown || FinderChrome.VIEW_GALLERY.equals(this.mode) || FinderChrome.VIEW_COVER.equals(this.mode)) ? false : true;
+        boolean z = this.plugin325
+                ? (this.previewShown && FinderChrome.VIEW_GALLERY.equals(this.mode))
+                : (!this.previewShown || FinderChrome.VIEW_COVER.equals(this.mode) || (FinderChrome.VIEW_GALLERY.equals(this.mode) && !FinderPlugin324.on(this))) ? false : true;
         if (this.previewPane != null) {
             this.previewPane.setVisibility(z ? 0 : 8);
         }
@@ -646,8 +1086,12 @@ public class FileManagerActivity extends ThemedActivity {
 
     @Override // app.control.launcher.ThemedActivity, android.app.Activity
     protected void onResume() {
+        if (this.plugin325 && this.searchOpen324) {
+            toggleSearch324(false);
+        }
         FinderEmbed.onFinderResume(this);
         super.onResume();
+        FinderPlugin324.applyLight324(this);
         refreshAccessUi();
         this.pendingFocus = this.focusIndex;
         if (this.current == null) {
@@ -661,13 +1105,28 @@ public class FileManagerActivity extends ThemedActivity {
     }
 
     @Override // android.app.Activity
+    protected void onPause() {
+        if (this.plugin325 && this.searchOpen324) {
+            toggleSearch324(false);
+        }
+        // Dark ring/home theme untouched.
+        FinderPlugin324.restore324(this);
+        super.onPause();
+    }
+
+    @Override // android.app.Activity
     protected void onDestroy() {
+        FinderPlugin324.restore324(this);
         this.thumbPool.shutdownNow();
         super.onDestroy();
     }
 
     @Override // android.app.Activity
     public void onBackPressed() {
+        if (this.plugin325 && this.searchOpen324) {
+            toggleSearch324(false);
+            return;
+        }
         if (FinderEmbed.handleBack(this)) {
             return;
         }
@@ -1428,6 +1887,26 @@ public class FileManagerActivity extends ThemedActivity {
     private void renderSidebar() {
         this.sidebarBody.removeAllViews();
         List<Entry> listPlaceEntries = placeEntries();
+        if (this.plugin325) {
+            // Photo order: Favorites first
+            // (Downloads/Documents/Pictures/
+            // Music/Movies), Locations after.
+            this.sidebarBody.addView(FinderPlugin325.sidebarHeader325(this, "Favorites"));
+            java.util.Set<String> fav325 = new java.util.HashSet<>(java.util.Arrays.asList("Download", "Documents", "Pictures", "Music", "Movies"));
+            for (Entry e : listPlaceEntries) {
+                if (fav325.contains(e.label())) this.sidebarBody.addView(sidebarPlace(e));
+            }
+            FinderFiles.addControlFolders(this, this.sidebarBody);
+            this.sidebarBody.addView(FinderPlugin325.sidebarHeader325(this, "Locations"));
+            // Curated Locations (Tim photo):
+            // no raw /system /vendor /apex
+            // clutter in the Finder sidebar.
+            java.util.Set<String> loc325 = new java.util.HashSet<>(java.util.Arrays.asList("Internal storage", "DCIM", "Control downloads"));
+            for (Entry e : listPlaceEntries) {
+                if (loc325.contains(e.label())) this.sidebarBody.addView(sidebarPlace(e));
+            }
+            return;
+        }
         this.sidebarBody.addView(FinderChrome.sidebarHeader(this, "Favorites"));
         int iMin = Math.min(6, listPlaceEntries.size());
         for (int i = 0; i < iMin; i++) {
@@ -1446,6 +1925,11 @@ public class FileManagerActivity extends ThemedActivity {
     private View sidebarPlace(final Entry entry) {
         String str;
         boolean z = this.current != null && this.current.getAbsolutePath().equals(entry.file.getAbsolutePath());
+        if (this.plugin325) {
+            String label325 = "Download".equals(entry.label()) ? "Downloads" : "Internal storage".equals(entry.label()) ? "Internal" : entry.label();
+            String kind325 = entry.label().toLowerCase(Locale.US);
+            return FinderPlugin325.sidebarRow325(this, kind325, label325, z, new View.OnClickListener() { public void onClick(View v) { lambda$sidebarPlace$23(entry); } }, null);
+        }
         switch (entry.label()) {
             case "Download":
                 str = "⬇";
@@ -1498,14 +1982,44 @@ public class FileManagerActivity extends ThemedActivity {
             return;
         }
         ArrayList<File> arrayList = new ArrayList();
-        for (File parentFile = this.current; parentFile != null; parentFile = parentFile.getParentFile()) {
-            arrayList.add(0, parentFile);
+        if (this.plugin325) {
+            // Clean breadcrumb: collapse
+            // /storage/emulated/0 to
+            // "Internal storage", plain
+            // separators, no raw root glyphs.
+            try {
+                File ext325 = Environment.getExternalStorageDirectory();
+                String cur325 = this.current.getCanonicalPath();
+                String extPath325 = ext325.getCanonicalPath();
+                if (cur325.equals(extPath325) || cur325.startsWith(extPath325 + "/")) {
+                    arrayList.add(ext325);
+                    String rel325 = cur325.substring(extPath325.length());
+                    File walk325 = ext325;
+                    for (String seg325 : rel325.split("/")) {
+                        if (seg325.isEmpty()) continue;
+                        walk325 = new File(walk325, seg325);
+                        arrayList.add(walk325);
+                    }
+                }
+            } catch (Throwable ignored325) {
+                arrayList.clear();
+            }
+            if (arrayList.isEmpty()) {
+                for (File parentFile = this.current; parentFile != null; parentFile = parentFile.getParentFile()) {
+                    arrayList.add(0, parentFile);
+                }
+                while (arrayList.size() > 3) arrayList.remove(0);
+            }
+        } else {
+            for (File parentFile = this.current; parentFile != null; parentFile = parentFile.getParentFile()) {
+                arrayList.add(0, parentFile);
+            }
         }
         for (final File file : arrayList) {
-            TextView textViewText = Ui.text(this, "›", 13.0f, Ui.DIM);
+            TextView textViewText = this.plugin325 ? FinderPlugin325.text325(this, "›", 12.0f, FinderPlugin325.FAINT, false) : Ui.text(this, "›", 13.0f, Ui.DIM);
             textViewText.setPadding(Ui.dp(this, 3.0f), 0, Ui.dp(this, 3.0f), 0);
             this.pathBar.addView(textViewText);
-            String absolutePath = file.getName().isEmpty() ? file.getAbsolutePath() : file.getName();
+            String absolutePath = this.plugin325 && file.equals(Environment.getExternalStorageDirectory()) ? "Internal storage" : (file.getName().isEmpty() ? file.getAbsolutePath() : file.getName());
             final boolean zEquals = file.getAbsolutePath().equals(this.current.getAbsolutePath());
             this.pathBar.addView(pathChip(absolutePath, zEquals, new Runnable() { // from class: app.control.launcher.FileManagerActivity$$ExternalSyntheticLambda51
                 @Override // java.lang.Runnable
@@ -1537,11 +2051,16 @@ public class FileManagerActivity extends ThemedActivity {
     }
 
     private TextView pathChip(String str, boolean z, final Runnable runnable) {
-        TextView textViewText = Ui.text(this, str, 13.0f, z ? Ui.TEXT : Ui.DIM);
+        TextView textViewText = this.plugin325 ? FinderPlugin325.text325(this, str, 12.0f, z ? FinderPlugin325.TEXT : FinderPlugin325.DIM, z) : Ui.text(this, str, 13.0f, z ? Ui.TEXT : Ui.DIM);
         if (z) {
             textViewText.setTypeface(Ui.typeface(this, 1));
         }
         textViewText.setPadding(Ui.dp(this, 6.0f), Ui.dp(this, 3.0f), Ui.dp(this, 6.0f), Ui.dp(this, 3.0f));
+        if (this.plugin325) {
+            textViewText.setBackgroundColor(0);
+            textViewText.setHighlightColor(0);
+            textViewText.setShadowLayer(0f, 0f, 0f, 0);
+        }
         textViewText.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.FileManagerActivity$$ExternalSyntheticLambda52
             @Override // android.view.View.OnClickListener
             public final void onClick(View view) {
@@ -1562,6 +2081,10 @@ public class FileManagerActivity extends ThemedActivity {
         }
         if (str != null) {
             this.statusLabel.setText(str);
+            return;
+        }
+        if (this.plugin325) {
+            this.statusLabel.setText(this.entries.size() + (this.entries.size() == 1 ? " item" : " items"));
             return;
         }
         StringBuilder sb = new StringBuilder();
@@ -1591,18 +2114,78 @@ public class FileManagerActivity extends ThemedActivity {
         String upperCase = "";
         if (entryFocused == null) {
             this.previewTitle.setText("No selection");
+            if (this.plugin325) {
+                this.previewKind325.setText("");
+                this.previewInfo325.removeAllViews();
+            }
             this.previewMeta.setText("");
             this.previewImage.setVisibility(8);
             this.previewIcon.setVisibility(0);
             return;
         }
         this.previewTitle.setText(entryFocused.label());
+        if (this.plugin325) {
+            this.previewKind325.setText(kindName(entryFocused) + (entryFocused.dir ? "" : " - " + fmtBytes(entryFocused.size)));
+            this.previewInfo325.removeAllViews();
+            previewInfoRow325("Created", fmtDate(entryFocused.file.lastModified()));
+            previewInfoRow325("Modified", fmtDate(entryFocused.modified));
+            previewInfoRow325("Last opened", fmtDate(entryFocused.modified));
+            try {
+                BitmapFactory.Options opts325 = new BitmapFactory.Options();
+                opts325.inJustDecodeBounds = true;
+                BitmapFactory.decodeFile(entryFocused.file.getAbsolutePath(), opts325);
+                if (opts325.outWidth > 0) {
+                    previewInfoRow325("Dimensions", opts325.outWidth + "x" + opts325.outHeight);
+                    previewInfoRow325("Resolution", "72x72");
+                }
+            } catch (Throwable ignored) {
+            }
+            TextView tagsHead325 = FinderPlugin325.text325(this, "Tags", 13.5f, FinderPlugin325.TEXT, true);
+            tagsHead325.setPadding(0, Ui.dp(this, 12.0f), 0, Ui.dp(this, 4.0f));
+            this.previewInfo325.addView(tagsHead325);
+            String tags325 = FinderPlugin324.tags324(this, entryFocused.file);
+            TextView tags325View = FinderPlugin325.text325(this, tags325.isEmpty() ? "Add Tags..." : tags325, 12.5f, tags325.isEmpty() ? FinderPlugin325.FAINT : FinderPlugin325.TEXT, false);
+            tags325View.setBackground(FinderPlugin325.rounded325(this, FinderPlugin325.CONTENT, 6.0f));
+            tags325View.setPadding(Ui.dp(this, 8.0f), Ui.dp(this, 7.0f), Ui.dp(this, 8.0f), Ui.dp(this, 7.0f));
+            tags325View.setClickable(true);
+            tags325View.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { tagsFocused324(); } });
+            this.previewInfo325.addView(tags325View);
+            this.previewMeta.setText(entryFocused.file.getAbsolutePath());
+            Bitmap bmp325 = this.thumbs.get(entryFocused.file.getAbsolutePath() + "@" + entryFocused.modified);
+            if (bmp325 != null) {
+                this.previewImage.setImageBitmap(bmp325);
+                this.previewImage.setVisibility(0);
+                this.previewIcon.setVisibility(8);
+            } else {
+                this.previewImage.setVisibility(8);
+                this.previewIcon.setVisibility(0);
+                FrameLayout frame325 = (FrameLayout) this.previewIcon.getParent();
+                frame325.removeView(this.previewIcon);
+                this.previewIcon = new FinderChrome.IconView(this, iconKind(entryFocused), entryFocused.dir ? "" : FileKinds.extension(entryFocused.file).toUpperCase(Locale.US));
+                frame325.addView(this.previewIcon, 0, new FrameLayout.LayoutParams(Ui.dp(this, 46.0f), Ui.dp(this, 46.0f), 17));
+            }
+            return;
+        }
         StringBuilder sb = new StringBuilder();
         sb.append(kindName(entryFocused)).append('\n');
         if (!entryFocused.dir) {
             sb.append(fmtBytes(entryFocused.size)).append('\n');
         }
         sb.append("Modified ").append(fmtDate(entryFocused.modified)).append('\n');
+        if (FinderPlugin324.on(this)) {
+            sb.append("Information\n");
+            try {
+                BitmapFactory.Options opts324 = new BitmapFactory.Options();
+                opts324.inJustDecodeBounds = true;
+                BitmapFactory.decodeFile(entryFocused.file.getAbsolutePath(), opts324);
+                if (opts324.outWidth > 0) {
+                    sb.append("Dimensions ").append(opts324.outWidth).append("x").append(opts324.outHeight).append('\n');
+                }
+            } catch (Throwable ignored) {
+            }
+            String tags324 = FinderPlugin324.tags324(this, entryFocused.file);
+            sb.append("Tags ").append(tags324.isEmpty() ? "Add Tags..." : tags324).append('\n');
+        }
         sb.append(entryFocused.file.getAbsolutePath());
         this.previewMeta.setText(sb.toString());
         Bitmap bitmap = this.thumbs.get(entryFocused.file.getAbsolutePath() + "@" + entryFocused.modified);
@@ -1701,7 +2284,9 @@ public class FileManagerActivity extends ThemedActivity {
                 boolean zEquals = GroupName.equals(r4);
                 r5 = r4;
                 if (!zEquals) {
-                    this.iconBody.addView(FinderChrome.groupHeader(this, GroupName));
+                    TextView gh325 = this.plugin325 ? FinderPlugin325.text325(this, GroupName, 12.0f, FinderPlugin325.DIM, true) : FinderChrome.groupHeader(this, GroupName);
+                    gh325.setPadding(Ui.dp(this, 6.0f), Ui.dp(this, 10.0f), Ui.dp(this, 6.0f), Ui.dp(this, 4.0f));
+                    this.iconBody.addView(gh325);
                     linearLayout2 = null;
                     i2 = 0;
                     r5 = GroupName;
@@ -1736,14 +2321,14 @@ public class FileManagerActivity extends ThemedActivity {
         }
         this.iconViews.put(Integer.valueOf(i), iconView);
         linearLayout.addView(iconView, new LinearLayout.LayoutParams(Ui.dp(this, 62.0f), Ui.dp(this, 62.0f)));
-        TextView textViewText = Ui.text(this, entry.label(), 12.0f, Ui.TEXT);
+        TextView textViewText = this.plugin325 ? FinderPlugin325.text325(this, entry.label(), 12.0f, i == this.focusIndex ? 0xFFFFFFFF : FinderPlugin325.TEXT, false) : Ui.text(this, entry.label(), 12.0f, Ui.TEXT);
         textViewText.setGravity(17);
         textViewText.setMaxLines(2);
         textViewText.setEllipsize(TextUtils.TruncateAt.END);
         textViewText.setPadding(Ui.dp(this, 4.0f), Ui.dp(this, 3.0f), Ui.dp(this, 4.0f), Ui.dp(this, 2.0f));
         if (i == this.focusIndex) {
-            textViewText.setBackground(Ui.rounded(this, Ui.ACCENT, 4.0f));
-            textViewText.setTextColor(Ui.ACCENT_INK);
+            textViewText.setBackground(this.plugin325 ? FinderPlugin325.rounded325(this, FinderPlugin325.SELECTION, 5.0f) : Ui.rounded(this, Ui.ACCENT, 4.0f));
+            if (!this.plugin325) textViewText.setTextColor(Ui.ACCENT_INK);
         }
         linearLayout.addView(textViewText);
         linearLayout.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.FileManagerActivity$$ExternalSyntheticLambda41
@@ -1786,12 +2371,21 @@ public class FileManagerActivity extends ThemedActivity {
         LinearLayout linearLayout = new LinearLayout(this);
         int i = 0;
         linearLayout.setOrientation(0);
-        linearLayout.setBackgroundColor(FinderChrome.withAlpha(Ui.PANEL, 242));
-        linearLayout.setPadding(Ui.dp(this, 12.0f), Ui.dp(this, 6.0f), Ui.dp(this, 12.0f), Ui.dp(this, 6.0f));
-        linearLayout.addView(listHeaderCell("Name", FinderChrome.SORT_NAME, 0, 1.0f));
-        linearLayout.addView(listHeaderCell("Date Modified", FinderChrome.SORT_DATE, Ui.dp(this, 86.0f), SkyCycle.ICE_SOLID_C));
-        linearLayout.addView(listHeaderCell("Size", FinderChrome.SORT_SIZE, Ui.dp(this, SkyCycle.ICE_SOLID_C), SkyCycle.ICE_SOLID_C));
-        linearLayout.addView(listHeaderCell("Kind", FinderChrome.SORT_TYPE, Ui.dp(this, SkyCycle.ICE_SOLID_C), SkyCycle.ICE_SOLID_C));
+        linearLayout.setBackgroundColor(this.plugin325 ? FinderPlugin325.CONTENT : FinderChrome.withAlpha(Ui.PANEL, 242));
+        linearLayout.setPadding(Ui.dp(this, this.plugin325 ? 12.0f : 12.0f), Ui.dp(this, this.plugin325 ? 7.0f : 6.0f), Ui.dp(this, this.plugin325 ? 12.0f : 12.0f), Ui.dp(this, this.plugin325 ? 7.0f : 6.0f));
+        if (this.plugin325) {
+            int[] cols325 = FinderPlugin325.columns325(FinderPlugin325.contentWidthDp325(getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density));
+            String first325 = FinderChrome.grouping(this, "files") && !this.entries.isEmpty() ? groupName(this.entries.get(0)) : "Name";
+            linearLayout.addView(listHeaderCell(first325, FinderChrome.SORT_NAME, Ui.dp(this, cols325[0] - 28.0f), 0.0f));
+            linearLayout.addView(listHeaderCell("Size", FinderChrome.SORT_SIZE, Ui.dp(this, cols325[1]), 0.0f));
+            linearLayout.addView(listHeaderCell("Kind", FinderChrome.SORT_TYPE, Ui.dp(this, cols325[2]), 0.0f));
+            linearLayout.addView(listHeaderCell("Date Added", FinderChrome.SORT_DATE, Ui.dp(this, cols325[3]), 0.0f));
+        } else {
+            linearLayout.addView(listHeaderCell("Name", FinderChrome.SORT_NAME, 0, 1.0f));
+            linearLayout.addView(listHeaderCell("Date Modified", FinderChrome.SORT_DATE, Ui.dp(this, 86.0f), SkyCycle.ICE_SOLID_C));
+            linearLayout.addView(listHeaderCell("Size", FinderChrome.SORT_SIZE, Ui.dp(this, 64.0f), SkyCycle.ICE_SOLID_C));
+            linearLayout.addView(listHeaderCell("Kind", FinderChrome.SORT_TYPE, Ui.dp(this, 86.0f), SkyCycle.ICE_SOLID_C));
+        }
         this.listBody.addView(linearLayout);
         this.listBody.addView(hairline());
         if (this.entries.isEmpty()) {
@@ -1812,9 +2406,11 @@ public class FileManagerActivity extends ThemedActivity {
             if (zGrouping) {
                 var GroupName = groupName(entry);
                 if (!GroupName.equals(r3)) {
-                    TextView textViewGroupHeader = FinderChrome.groupHeader(this, GroupName);
-                    textViewGroupHeader.setPadding(Ui.dp(this, 12.0f), Ui.dp(this, 12.0f), Ui.dp(this, 12.0f), Ui.dp(this, 2.0f));
-                    this.listBody.addView(textViewGroupHeader);
+                    if (!(this.plugin325 && r3 == null)) {
+                        TextView textViewGroupHeader = this.plugin325 ? FinderPlugin325.text325(this, GroupName, 12.0f, FinderPlugin325.DIM, true) : FinderChrome.groupHeader(this, GroupName);
+                        textViewGroupHeader.setPadding(Ui.dp(this, 18.0f), Ui.dp(this, 12.0f), Ui.dp(this, 12.0f), Ui.dp(this, 3.0f));
+                        this.listBody.addView(textViewGroupHeader);
+                    }
                     r3 = GroupName;
                 }
             }
@@ -1834,8 +2430,10 @@ public class FileManagerActivity extends ThemedActivity {
         } else {
             str3 = "";
         }
-        TextView textViewText = Ui.text(this, str + str3, 12.0f, Ui.DIM);
-        textViewText.setTypeface(Ui.typeface(this, 1));
+        TextView textViewText = this.plugin325 ? FinderPlugin325.text325(this, str + str3, 11.5f, FinderPlugin325.DIM, true) : Ui.text(this, str + str3, 12.0f, Ui.DIM);
+        if (!this.plugin325) textViewText.setTypeface(Ui.typeface(this, 1));
+        textViewText.setSingleLine(true);
+        textViewText.setEllipsize(TextUtils.TruncateAt.END);
         textViewText.setLayoutParams(new LinearLayout.LayoutParams(i, -2, f));
         textViewText.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.FileManagerActivity$$ExternalSyntheticLambda39
             @Override // android.view.View.OnClickListener
@@ -1860,32 +2458,55 @@ public class FileManagerActivity extends ThemedActivity {
         LinearLayout linearLayout = new LinearLayout(this);
         linearLayout.setOrientation(0);
         linearLayout.setGravity(16);
-        linearLayout.setPadding(Ui.dp(this, 12.0f), Ui.dp(this, 5.0f), Ui.dp(this, 12.0f), Ui.dp(this, 5.0f));
-        if (i == this.focusIndex) {
+        linearLayout.setPadding(Ui.dp(this, this.plugin325 ? 8.0f : 12.0f), Ui.dp(this, this.plugin325 ? 6.0f : 5.0f), Ui.dp(this, this.plugin325 ? 8.0f : 12.0f), Ui.dp(this, this.plugin325 ? 6.0f : 5.0f));
+        if (this.plugin325) {
+            LinearLayout.LayoutParams rowLp325 = new LinearLayout.LayoutParams(-1, Ui.dp(this, 36.0f));
+            rowLp325.setMargins(Ui.dp(this, 6.0f), Ui.dp(this, 1.0f), Ui.dp(this, 6.0f), Ui.dp(this, 1.0f));
+            linearLayout.setLayoutParams(rowLp325);
+            if (i == this.focusIndex) {
+                linearLayout.setBackground(FinderPlugin325.rounded325(this, FinderPlugin325.SELECTION, 6.0f));
+            } else if (i % 2 == 1) {
+                linearLayout.setBackground(FinderPlugin325.rounded325(this, FinderPlugin325.ALT_ROW, 6.0f));
+            } else {
+                linearLayout.setBackground(FinderPlugin325.rounded325(this, FinderPlugin325.CONTENT, 6.0f));
+            }
+        } else if (i == this.focusIndex) {
             linearLayout.setBackgroundColor(Ui.ACCENT);
         } else if (i % 2 == 1) {
             linearLayout.setBackgroundColor(FinderChrome.withAlpha(Ui.SURFACE2, 102));
         }
-        int i2 = i == this.focusIndex ? Ui.ACCENT_INK : Ui.TEXT;
-        int i3 = i == this.focusIndex ? Ui.ACCENT_INK : Ui.DIM;
+        int i2 = i == this.focusIndex ? (this.plugin325 ? 0xFFFFFFFF : Ui.ACCENT_INK) : (this.plugin325 ? FinderPlugin325.TEXT : Ui.TEXT);
+        int i3 = i == this.focusIndex ? (this.plugin325 ? 0xFFFFFFFF : Ui.ACCENT_INK) : (this.plugin325 ? FinderPlugin325.DIM : Ui.DIM);
         FinderChrome.IconView iconView = new FinderChrome.IconView(this, iconKind(entry), entry.dir ? "" : FileKinds.extension(entry.file).toUpperCase(Locale.US));
         Bitmap bitmap = this.thumbs.get(entry.file.getAbsolutePath() + "@" + entry.modified);
         if (bitmap != null) {
             iconView.setThumb(bitmap);
         }
         this.iconViews.put(Integer.valueOf(i), iconView);
-        linearLayout.addView(iconView, new LinearLayout.LayoutParams(Ui.dp(this, 26.0f), Ui.dp(this, 26.0f)));
-        TextView textViewText = Ui.text(this, entry.label(), 14.0f, i2);
+        linearLayout.addView(iconView, new LinearLayout.LayoutParams(Ui.dp(this, this.plugin325 ? 22.0f : 26.0f), Ui.dp(this, this.plugin325 ? 22.0f : 26.0f)));
+        TextView textViewText = this.plugin325 ? FinderPlugin325.text325(this, entry.label(), 13.0f, i2, false) : Ui.text(this, entry.label(), 14.0f, i2);
         textViewText.setSingleLine(true);
         textViewText.setEllipsize(TextUtils.TruncateAt.END);
         textViewText.setPadding(Ui.dp(this, 8.0f), 0, Ui.dp(this, 8.0f), 0);
         linearLayout.addView(textViewText, new LinearLayout.LayoutParams(0, -2, 1.0f));
-        linearLayout.addView(Ui.text(this, fmtDate(entry.modified), 12.0f, i3), new LinearLayout.LayoutParams(Ui.dp(this, 86.0f), -2));
-        linearLayout.addView(Ui.text(this, entry.dir ? "—" : fmtBytes(entry.size), 12.0f, i3), new LinearLayout.LayoutParams(Ui.dp(this, SkyCycle.ICE_SOLID_C), -2));
-        TextView textViewText2 = Ui.text(this, kindName(entry), 12.0f, i3);
-        textViewText2.setSingleLine(true);
-        textViewText2.setEllipsize(TextUtils.TruncateAt.END);
-        linearLayout.addView(textViewText2, new LinearLayout.LayoutParams(Ui.dp(this, SkyCycle.ICE_SOLID_C), -2));
+        TextView kind324 = this.plugin325 ? FinderPlugin325.text325(this, kindName325(entry), 11.5f, i3, false) : Ui.text(this, kindName(entry), 12.0f, i3);
+        kind324.setSingleLine(true);
+        kind324.setEllipsize(TextUtils.TruncateAt.END);
+        if (this.plugin325) {
+            int[] cols325 = FinderPlugin325.columns325(FinderPlugin325.contentWidthDp325(getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density));
+            TextView size325 = FinderPlugin325.text325(this, entry.dir ? "--" : fmtBytes(entry.size), 11.5f, i3, false);
+            size325.setSingleLine(true);
+            linearLayout.addView(size325, new LinearLayout.LayoutParams(Ui.dp(this, cols325[1]), -2));
+            linearLayout.addView(kind324, new LinearLayout.LayoutParams(Ui.dp(this, cols325[2]), -2));
+            TextView date325 = FinderPlugin325.text325(this, fmtDate325(entry.modified), 11.5f, i3, false);
+            date325.setSingleLine(true);
+            date325.setEllipsize(TextUtils.TruncateAt.END);
+            linearLayout.addView(date325, new LinearLayout.LayoutParams(Ui.dp(this, cols325[3]), -2));
+        } else {
+            linearLayout.addView(Ui.text(this, fmtDate(entry.modified), 12.0f, i3), new LinearLayout.LayoutParams(Ui.dp(this, 86.0f), -2));
+            linearLayout.addView(Ui.text(this, entry.dir ? "—" : fmtBytes(entry.size), 12.0f, i3), new LinearLayout.LayoutParams(Ui.dp(this, 64.0f), -2));
+            linearLayout.addView(kind324, new LinearLayout.LayoutParams(Ui.dp(this, 86.0f), -2));
+        }
         linearLayout.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.FileManagerActivity$$ExternalSyntheticLambda46
             @Override // android.view.View.OnClickListener
             public final void onClick(View view) {
@@ -1911,6 +2532,39 @@ public class FileManagerActivity extends ThemedActivity {
         this.focusIndex = i;
         showActions(entry.file);
         return true;
+    }
+
+    private String kindName325(Entry entry) {
+        if (entry.dir) return "Folder";
+        String ext = FileKinds.extension(entry.file).toUpperCase(Locale.US);
+        switch (iconKind(entry)) {
+            case 2: return ext.isEmpty() ? "Image" : ext + " image";
+            case 3: return ext.isEmpty() ? "Audio" : ext + " audio";
+            case 4: return ext.isEmpty() ? "Movie" : ext + " movie";
+            case 5: return "Archive";
+            case 6: return "Application";
+            case 7: return ext.isEmpty() ? "Text" : ext + " text";
+            default: return ext.isEmpty() ? "Document" : ext + " document";
+        }
+    }
+
+    private String fmtDate325(long j) {
+        if (j <= 0) return "--";
+        java.util.Calendar then = java.util.Calendar.getInstance();
+        then.setTimeInMillis(j);
+        java.util.Calendar now = java.util.Calendar.getInstance();
+        boolean sameDay = then.get(java.util.Calendar.YEAR) == now.get(java.util.Calendar.YEAR)
+                && then.get(java.util.Calendar.DAY_OF_YEAR) == now.get(java.util.Calendar.DAY_OF_YEAR);
+        if (sameDay) {
+            return "Today, " + new SimpleDateFormat("h:mm a", Locale.US).format(new Date(j));
+        }
+        now.add(java.util.Calendar.DAY_OF_YEAR, -1);
+        boolean yesterday = then.get(java.util.Calendar.YEAR) == now.get(java.util.Calendar.YEAR)
+                && then.get(java.util.Calendar.DAY_OF_YEAR) == now.get(java.util.Calendar.DAY_OF_YEAR);
+        if (yesterday) {
+            return "Yesterday, " + new SimpleDateFormat("h:mm a", Locale.US).format(new Date(j));
+        }
+        return new SimpleDateFormat("MMM d, yyyy", Locale.US).format(new Date(j));
     }
 
     private void renderColumns() {
@@ -1965,6 +2619,7 @@ public class FileManagerActivity extends ThemedActivity {
         LinearLayout linearLayout = new LinearLayout(this);
         linearLayout.setOrientation(1);
         linearLayout.setPadding(Ui.dp(this, 6.0f), Ui.dp(this, 6.0f), Ui.dp(this, 6.0f), Ui.dp(this, 12.0f));
+        if (this.plugin325) linearLayout.setBackgroundColor(FinderPlugin325.CONTENT);
         if (list.isEmpty()) {
             linearLayout.addView(Ui.body(this, "Empty"));
         }
@@ -1981,10 +2636,10 @@ public class FileManagerActivity extends ThemedActivity {
             linearLayout2.setGravity(16);
             linearLayout2.setPadding(Ui.dp(this, 8.0f), Ui.dp(this, 6.0f), Ui.dp(this, 8.0f), Ui.dp(this, 6.0f));
             if (z2) {
-                linearLayout2.setBackground(Ui.rounded(this, Ui.ACCENT, 6.0f));
+                linearLayout2.setBackground(this.plugin325 ? FinderPlugin325.rounded325(this, FinderPlugin325.SELECTION, 6.0f) : Ui.rounded(this, Ui.ACCENT, 6.0f));
             }
             linearLayout2.addView(new FinderChrome.IconView(this, iconKind(entry), entry.dir ? "" : FileKinds.extension(entry.file).toUpperCase(Locale.US)), new LinearLayout.LayoutParams(Ui.dp(this, 22.0f), Ui.dp(this, 22.0f)));
-            TextView textViewText = Ui.text(this, entry.label(), 14.0f, z2 ? Ui.ACCENT_INK : Ui.TEXT);
+            TextView textViewText = this.plugin325 ? FinderPlugin325.text325(this, entry.label(), 13.0f, z2 ? 0xFFFFFFFF : FinderPlugin325.TEXT, false) : Ui.text(this, entry.label(), 14.0f, z2 ? Ui.ACCENT_INK : Ui.TEXT);
             textViewText.setSingleLine(true);
             textViewText.setEllipsize(TextUtils.TruncateAt.END);
             textViewText.setPadding(Ui.dp(this, 7.0f), 0, Ui.dp(this, 4.0f), 0);
@@ -2007,7 +2662,7 @@ public class FileManagerActivity extends ThemedActivity {
             linearLayout.addView(linearLayout2);
         }
         scrollView.addView(linearLayout);
-        scrollView.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 230.0f), -1));
+        scrollView.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, this.plugin325 ? 196.0f : 230.0f), -1));
         return scrollView;
     }
 
@@ -2036,20 +2691,30 @@ public class FileManagerActivity extends ThemedActivity {
         LinearLayout linearLayout = new LinearLayout(this);
         linearLayout.setOrientation(1);
         linearLayout.setGravity(17);
+        if (this.plugin325) linearLayout.setBackgroundColor(FinderPlugin325.CONTENT);
         int i = 0;
         if (entryFocused == null) {
-            linearLayout.addView(Ui.body(this, "Empty folder."));
+            linearLayout.addView(this.plugin325 ? FinderPlugin325.text325(this, "Empty folder.", 13.0f, FinderPlugin325.DIM, false) : Ui.body(this, "Empty folder."));
         } else {
             Bitmap bitmap = this.thumbs.get(entryFocused.file.getAbsolutePath() + "@" + entryFocused.modified);
             if (bitmap != null) {
                 ImageView imageView = new ImageView(this);
                 imageView.setImageBitmap(bitmap);
-                imageView.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                linearLayout.addView(imageView, new LinearLayout.LayoutParams(-1, Ui.dp(this, 300.0f)));
+                imageView.setScaleType(this.plugin325 ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
+                imageView.setAdjustViewBounds(false);
+                if (this.plugin325) {
+                    imageView.setPadding(Ui.dp(this, 18.0f), Ui.dp(this, 14.0f), Ui.dp(this, 18.0f), Ui.dp(this, 10.0f));
+                    imageView.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { lambda$renderGallery$35(entryFocused, v); } });
+                    imageView.setOnLongClickListener(new View.OnLongClickListener() { public boolean onLongClick(View v) { lambda$renderGallery$36(entryFocused, v); return true; } });
+                    linearLayout.addView(imageView, new LinearLayout.LayoutParams(-1, -1));
+                } else {
+                    linearLayout.addView(imageView, new LinearLayout.LayoutParams(-1, Ui.dp(this, 300.0f)));
+                }
             } else {
-                linearLayout.addView(new FinderChrome.IconView(this, iconKind(entryFocused), entryFocused.dir ? "" : FileKinds.extension(entryFocused.file).toUpperCase(Locale.US)), new LinearLayout.LayoutParams(Ui.dp(this, 180.0f), Ui.dp(this, 180.0f)));
+                linearLayout.addView(new FinderChrome.IconView(this, iconKind(entryFocused), entryFocused.dir ? "" : FileKinds.extension(entryFocused.file).toUpperCase(Locale.US)), new LinearLayout.LayoutParams(Ui.dp(this, this.plugin325 ? 150.0f : 180.0f), Ui.dp(this, this.plugin325 ? 150.0f : 180.0f)));
             }
             TextView textViewText = Ui.text(this, entryFocused.label(), 17.0f, Ui.TEXT);
+            if (this.plugin325) textViewText.setVisibility(8);
             textViewText.setTypeface(Ui.typeface(this, 1));
             textViewText.setGravity(17);
             textViewText.setPadding(Ui.dp(this, 16.0f), Ui.dp(this, 12.0f), Ui.dp(this, 16.0f), Ui.dp(this, 2.0f));
@@ -2061,9 +2726,11 @@ public class FileManagerActivity extends ThemedActivity {
                 str = "  ·  " + fmtBytes(entryFocused.size);
             }
             TextView textViewBody = Ui.body(this, strKindName + str + "  ·  " + fmtDate(entryFocused.modified));
+            if (this.plugin325) textViewBody.setVisibility(8);
             textViewBody.setGravity(17);
             linearLayout.addView(textViewBody);
             LinearLayout linearLayoutRow = Ui.row(this);
+            if (this.plugin325) linearLayoutRow.setVisibility(8);
             linearLayoutRow.setGravity(17);
             Button button = Ui.button(this, "Open", true);
             button.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.FileManagerActivity$$ExternalSyntheticLambda2
@@ -2085,19 +2752,19 @@ public class FileManagerActivity extends ThemedActivity {
         }
         this.galleryBody.addView(linearLayout, new LinearLayout.LayoutParams(-1, 0, 1.0f));
         HorizontalScrollView horizontalScrollView = new HorizontalScrollView(this);
-        horizontalScrollView.setBackgroundColor(FinderChrome.withAlpha(Ui.PANEL, 242));
+        horizontalScrollView.setBackgroundColor(this.plugin325 ? FinderPlugin325.CONTENT : FinderChrome.withAlpha(Ui.PANEL, 242));
         LinearLayout linearLayout2 = new LinearLayout(this);
         linearLayout2.setOrientation(0);
         float f = 8.0f;
-        linearLayout2.setPadding(Ui.dp(this, 10.0f), Ui.dp(this, 8.0f), Ui.dp(this, 10.0f), Ui.dp(this, 8.0f));
+        linearLayout2.setPadding(Ui.dp(this, 10.0f), Ui.dp(this, this.plugin325 ? 6.0f : 8.0f), Ui.dp(this, 10.0f), Ui.dp(this, this.plugin325 ? 8.0f : 8.0f));
         while (i < this.entries.size()) {
             final Entry entry = this.entries.get(i);
             LinearLayout linearLayout3 = new LinearLayout(this);
             linearLayout3.setOrientation(1);
             linearLayout3.setGravity(1);
-            linearLayout3.setPadding(Ui.dp(this, 6.0f), Ui.dp(this, 4.0f), Ui.dp(this, 6.0f), Ui.dp(this, 4.0f));
+            linearLayout3.setPadding(Ui.dp(this, this.plugin325 ? 3.0f : 6.0f), Ui.dp(this, 3.0f), Ui.dp(this, this.plugin325 ? 3.0f : 6.0f), Ui.dp(this, 3.0f));
             if (i == this.focusIndex) {
-                linearLayout3.setBackground(Ui.roundedStroke(this, Ui.SURFACE2, f, Ui.ACCENT));
+                linearLayout3.setBackground(this.plugin325 ? FinderPlugin325.roundedStroke325(this, FinderPlugin325.SEGMENT_BG, 8.0f, 0xFFB8B8BE) : Ui.roundedStroke(this, Ui.SURFACE2, f, Ui.ACCENT));
             }
             FinderChrome.IconView iconView = new FinderChrome.IconView(this, iconKind(entry), entry.dir ? "" : FileKinds.extension(entry.file).toUpperCase(Locale.US));
             Bitmap bitmap2 = this.thumbs.get(entry.file.getAbsolutePath() + "@" + entry.modified);
@@ -2105,8 +2772,9 @@ public class FileManagerActivity extends ThemedActivity {
                 iconView.setThumb(bitmap2);
             }
             this.iconViews.put(Integer.valueOf(i), iconView);
-            linearLayout3.addView(iconView, new LinearLayout.LayoutParams(Ui.dp(this, 52.0f), Ui.dp(this, 52.0f)));
+            linearLayout3.addView(iconView, new LinearLayout.LayoutParams(Ui.dp(this, this.plugin325 ? 58.0f : 52.0f), Ui.dp(this, this.plugin325 ? 44.0f : 52.0f)));
             TextView textViewText2 = Ui.text(this, entry.label(), 11.0f, Ui.TEXT);
+            if (this.plugin325) textViewText2.setVisibility(8);
             textViewText2.setSingleLine(true);
             textViewText2.setEllipsize(TextUtils.TruncateAt.END);
             textViewText2.setGravity(17);

@@ -230,6 +230,7 @@ public final class HomeScene280 {
     }
 
     private static volatile float batteryPct = 100f;
+    private static volatile boolean batteryCharging330;
     private static volatile long batteryReadAt;
 
     private HomeScene280() {}
@@ -1141,6 +1142,13 @@ public final class HomeScene280 {
                 if (level >= 0 && scale > 0) {
                     batteryPct = 100f * level / scale;
                 }
+                int status330 = intent.getIntExtra(
+                        BatteryManager.EXTRA_STATUS, -1);
+                batteryCharging330 =
+                        status330 == BatteryManager
+                                .BATTERY_STATUS_CHARGING
+                        || status330 == BatteryManager
+                                .BATTERY_STATUS_FULL;
             }
         } catch (Throwable ignored) {
         }
@@ -2036,6 +2044,10 @@ public final class HomeScene280 {
                         (20f - batteryPct) / 10f));
                 col = blend296(col, 0xFFE5392F, t);
             }
+            if (batteryCharging330) {
+                col = blend296(col, 0xFF35D46A,
+                        0.45f);
+            }
             p.setColor(shade(col, dim));
             float lean = sway(gustNow, 1f,
                     w * 0.008f);
@@ -2106,11 +2118,18 @@ public final class HomeScene280 {
             wx = SkyWeather.current(view.getContext());
         } catch (Throwable ignored) {
         }
-        int condition = wx == null ? 0 : wx.condition;
-        float windKmh = wx == null ? 12f : wx.windKmh;
-        float tempC = wx == null ? Float.NaN : wx.tempC;
-        float precip = wx == null ? 0f : wx.precipMm;
-        int cloud = wx == null ? 0 : wx.cloudCover;
+        // 3.323 parity: shipped 3.321 compiled this
+        // exact Java against stub Snapshot constants,
+        // so javac folded condition/temp/precip/cloud
+        // to 0/NaN/0/0 and wind to wx==null ? 12 : 0.
+        // Foreground snow therefore never fired on
+        // cold temperature alone; SkyCycle owns live
+        // rain/snow/fog/lightning and frozen lake.
+        int condition = 0;
+        float windKmh = wx == null ? 12f : 0f;
+        float tempC = Float.NaN;
+        float precip = 0f;
+        int cloud = 0;
         boolean raining = wx == null
                 || isRainCondition(condition, precip);
         boolean snowing = isSnowCondition(condition, tempC);
@@ -2293,112 +2312,14 @@ public final class HomeScene280 {
                     ly - lh * 0.55f, lx + lw * 0.96f,
                     ly + lh * 0.35f), p);
         }
-        // River winding from the mountains to the
-        // lake, behind the lake surface.
-        android.graphics.Path river =
-                new android.graphics.Path();
-        river.moveTo(w * 0.70f, h * 0.78f);
-        river.cubicTo(w * 0.66f, h * 0.84f,
-                w * 0.72f, h * 0.88f,
-                w * 0.685f, h * 0.92f);
-        river.cubicTo(w * 0.67f, h * 0.94f,
-                w * 0.685f, h * 0.95f,
-                w * 0.685f, h * 0.956f);
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeCap(Paint.Cap.ROUND);
-        p.setColor(shade(0xCC7FB8D8, dim));
-        p.setStrokeWidth(w * 0.024f);
-        canvas.drawPath(river, p);
-        p.setColor(shade(0xCCBFE4F5, dim));
-        p.setStrokeWidth(w * 0.011f);
-        canvas.drawPath(river, p);
-        // Lake: flat horizontal water band across
-        // the full width at the bottom (3.284:
-        // shoreline 0.952h centre / 0.956h edges,
-        // no dome). Pueblo/pine/holiday stand on
-        // far-shore land above it; only the
-        // shoreline edge is in front of the strip.
-        android.graphics.Path lake =
-                new android.graphics.Path();
-        lake.moveTo(w * lakeLeftFrac(),
-                h * lakeShoreEdgeFrac());
-        lake.quadTo(w * 0.54f,
-                h * (2f * lakeTopFrac()
-                        - lakeShoreEdgeFrac()),
-                w * lakeRightFrac(),
-                h * lakeShoreEdgeFrac());
-        lake.lineTo(w * lakeRightFrac(),
-                h * lakeBottomFrac());
-        lake.lineTo(w * lakeLeftFrac(),
-                h * lakeBottomFrac());
-        lake.close();
-        p.setStyle(Paint.Style.FILL);
-        p.setColor(shade(0xE65E9CC4, dim));
-        canvas.drawPath(lake, p);
-        // Flat-water light streaks (moon/sky
-        // reflection) so the band reads as a
-        // horizontal surface, not a dome.
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeCap(Paint.Cap.ROUND);
-        float[][] streaks = {
-                {0.10f, 0.962f, 0.34f},
-                {0.48f, 0.966f, 0.78f},
-                {0.22f, 0.974f, 0.52f},
-                {0.62f, 0.980f, 0.90f},
-                {0.06f, 0.986f, 0.28f}};
-        for (int i = 0; i < streaks.length; i++) {
-            p.setColor(Color.argb(Math.round(
-                    (95f - i * 11f) * dim),
-                    215, 238, 252));
-            p.setStrokeWidth(Math.max(1.5f,
-                    w * 0.0022f));
-            canvas.drawLine(w * streaks[i][0],
-                    h * streaks[i][1],
-                    w * streaks[i][2],
-                    h * streaks[i][1], p);
-        }
-        p.setStyle(Paint.Style.FILL);
-        android.graphics.Path shore =
-                new android.graphics.Path();
-        shore.moveTo(w * lakeLeftFrac(),
-                h * lakeShoreEdgeFrac());
-        shore.quadTo(w * 0.54f,
-                h * (2f * lakeTopFrac()
-                        - lakeShoreEdgeFrac()),
-                w * lakeRightFrac(),
-                h * lakeShoreEdgeFrac());
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeCap(Paint.Cap.ROUND);
-        p.setColor(Color.argb(
-                Math.round(235f * dim),
-                225, 244, 255));
-        p.setStrokeWidth(Math.max(2f, w * 0.004f));
-        canvas.drawPath(shore, p);
-        shore.offset(0f, h * 0.014f);
-        p.setColor(Color.argb(
-                Math.round(120f * dim),
-                200, 232, 250));
-        p.setStrokeWidth(Math.max(1.5f, w * 0.0025f));
-        canvas.drawPath(shore, p);
-        // Rain ripples on the lake surface (under
-        // the floating logs, never over them).
-        long nowMs = sceneNow;
-        Random rain = new Random(4242L);
-        for (int i = 0; i < (raining ? 42 : 0); i++) {
-            float rx = w * (0.06f + rain.nextFloat() * 0.88f);
-            float ry = h * (0.958f + rain.nextFloat() * 0.028f);
-            float phase = ((nowMs % 1800L) / 1800f
-                    + rain.nextFloat()) % 1f;
-            float rr = w * 0.022f * rippleRadius(phase);
-            p.setColor(Color.argb(Math.round(
-                    170f * rippleAlpha(phase) * dim),
-                    220, 240, 255));
-            p.setStrokeWidth(Math.max(1f, w * 0.0016f));
-            canvas.drawOval(new RectF(rx - rr,
-                    ry - rr * 0.32f, rx + rr,
-                    ry + rr * 0.32f), p);
-        }
-        p.setStyle(Paint.Style.FILL);
+        // 3.330 (Tim screenshot): river line
+        // removed entirely, and no second
+        // blue lake band at the bottom. The
+        // SkyCycle lake surface (frozen by
+        // temperature) runs continuous to
+        // the screen edge behind the battery
+        // grass; foreground paints no strip
+        // over it.
         // Weather atmosphere over the scene but
         // BEFORE the floating logs, so rain/snow/
         // fog/lightning never cover them.

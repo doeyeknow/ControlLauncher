@@ -850,6 +850,16 @@ public final class FinderEmbed {
             owner = activity;
             tabBar = cached.tabBar;
             paneHost = cached.paneHost;
+            if (FinderPlugin325.on(activity)) {
+                tabBar.setBackgroundColor(FinderPlugin325.TOOLBAR);
+                if (tabBar.getParent() instanceof View) {
+                    ((View) tabBar.getParent()).setBackgroundColor(FinderPlugin325.TOOLBAR);
+                }
+                paneHost.setBackgroundColor(FinderPlugin325.CONTENT);
+                if (paneHost.getParent() instanceof View) {
+                    ((View) paneHost.getParent()).setBackgroundColor(FinderPlugin325.CONTENT);
+                }
+            }
             if (tabs.isEmpty()) {
                 tabs.add(new TabState());
                 currentIndex = 0;
@@ -881,16 +891,16 @@ public final class FinderEmbed {
         mainRow.removeView(stage);
         LinearLayout right = new LinearLayout(activity);
         right.setOrientation(LinearLayout.VERTICAL);
-        right.setBackgroundColor(Color.BLACK);
+        right.setBackgroundColor(FinderPlugin325.on(activity) ? FinderPlugin325.CONTENT : Color.BLACK);
         right.setTag("finder-right-pane-3.198");
         android.widget.HorizontalScrollView tabScroll =
                 new android.widget
                         .HorizontalScrollView(activity);
-        tabScroll.setBackground(macBar());
+        tabScroll.setBackgroundColor(FinderPlugin325.on(activity) ? FinderPlugin325.TOOLBAR : 0); if (!FinderPlugin325.on(activity)) tabScroll.setBackground(macBar());
         tabScroll.setHorizontalScrollBarEnabled(false);
         tabBar = new LinearLayout(activity);
         tabBar.setOrientation(LinearLayout.HORIZONTAL);
-        tabBar.setBackground(macBar());
+        tabBar.setBackgroundColor(FinderPlugin325.on(activity) ? FinderPlugin325.TOOLBAR : 0); if (!FinderPlugin325.on(activity)) tabBar.setBackground(macBar());
         tabBar.setPadding(dp(activity, 6),
                 dp(activity, 6), dp(activity, 6), 0);
         tabScroll.addView(tabBar);
@@ -898,11 +908,11 @@ public final class FinderEmbed {
                 .LayoutParams(-1, dp(activity, 38)));
         FrameLayout rightStage =
                 new FrameLayout(activity);
-        rightStage.setBackgroundColor(Color.BLACK);
+        rightStage.setBackgroundColor(FinderPlugin325.on(activity) ? FinderPlugin325.CONTENT : Color.BLACK);
         rightStage.addView(stage, new FrameLayout
                 .LayoutParams(-1, -1));
         paneHost = new FrameLayout(activity);
-        paneHost.setBackgroundColor(Color.BLACK);
+        paneHost.setBackgroundColor(FinderPlugin325.on(activity) ? FinderPlugin325.CONTENT : Color.BLACK);
         paneHost.setVisibility(View.GONE);
         rightStage.addView(paneHost, new FrameLayout
                 .LayoutParams(-1, -1));
@@ -946,12 +956,20 @@ public final class FinderEmbed {
                 }
                 boolean sel = sidebarSelected(
                         (String) tag, current);
-                child.setBackgroundColor(sel
-                        ? MAC_SELECTION
-                        : Color.TRANSPARENT);
+                if (FinderPlugin325.on(activity)) {
+                    child.setBackground(sel
+                            ? FinderPlugin325.rounded325(activity, FinderPlugin325.SIDEBAR_SEL, 7f)
+                            : null);
+                } else {
+                    child.setBackgroundColor(sel
+                            ? MAC_SELECTION
+                            : Color.TRANSPARENT);
+                }
                 if (child instanceof TextView) {
                     ((TextView) child).setTextColor(
-                            sel ? Color.WHITE
+                            FinderPlugin325.on(activity)
+                                    ? FinderPlugin325.TEXT
+                                    : sel ? Color.WHITE
                                     : 0xFFDDDDDD);
                 } else if (child
                         instanceof ViewGroup) {
@@ -969,7 +987,9 @@ public final class FinderEmbed {
                                 TextView) {
                             ((TextView) sub)
                                     .setTextColor(
-                                            sel
+                                            FinderPlugin325.on(activity)
+                                            ? FinderPlugin325.TEXT
+                                            : sel
                                             ? Color.WHITE
                                             : 0xFFDDDDDD);
                         }
@@ -991,6 +1011,21 @@ public final class FinderEmbed {
     private static void fitFinderColumns(
             Activity activity) {
         try {
+            if (FinderPlugin325.on(activity)) {
+                float widthDp325 = activity.getResources().getDisplayMetrics().widthPixels
+                        / activity.getResources().getDisplayMetrics().density;
+                View sidebar325 = fieldView(activity, "sidebar");
+                if (sidebar325 != null && sidebar325.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                    LinearLayout.LayoutParams lp325 = (LinearLayout.LayoutParams) sidebar325.getLayoutParams();
+                    lp325.width = dp(activity, (int) FinderPlugin325.sidebarWidthDp325(widthDp325));
+                    sidebar325.setLayoutParams(lp325);
+                }
+                View preview325 = fieldView(activity, "previewPane");
+                if (preview325 != null && !"Files".equals(currentType())) {
+                    preview325.setVisibility(View.GONE);
+                }
+                return;
+            }
             float widthDp = activity.getResources()
                     .getDisplayMetrics().widthPixels
                     / activity.getResources()
@@ -1035,6 +1070,13 @@ public final class FinderEmbed {
 
     private static GradientDrawable macTab(
             Activity a, boolean active) {
+        if (FinderPlugin325.on(a)) {
+            GradientDrawable g325 = new GradientDrawable();
+            g325.setColor(active ? FinderPlugin325.SEGMENT_BG : FinderPlugin325.TOOLBAR);
+            g325.setCornerRadius(dp(a, 7));
+            if (active) g325.setStroke(1, FinderPlugin325.SEPARATOR);
+            return g325;
+        }
         GradientDrawable g = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 active ? new int[]{0xFFFFFFFF,
@@ -1103,7 +1145,10 @@ public final class FinderEmbed {
             TextView label = new TextView(activity);
             label.setText(tabTitle(tabs.get(i)));
             label.setTextSize(13f);
-            label.setTextColor(MAC_TEXT);
+            label.setTextColor(FinderPlugin325.on(activity) ? FinderPlugin325.TEXT : MAC_TEXT);
+            label.setBackgroundColor(0);
+            label.setHighlightColor(0);
+            label.setShadowLayer(0f, 0f, 0f, 0);
             if (sel) {
                 label.setTypeface(null,
                         android.graphics.Typeface
@@ -1118,14 +1163,22 @@ public final class FinderEmbed {
             if (CustomIcons291.enabled(
                     activity)) {
                 String type = tabs.get(i).type;
+                String tabKey326 = "finder/" + type;
+                if ("Files".equals(type)) {
+                    String ttl326 = tabTitle(tabs.get(i));
+                    if (ttl326 != null && !ttl326.isEmpty()
+                            && !"Files".equals(ttl326)
+                            && !"Places".equals(ttl326)) {
+                        tabKey326 = "finder/" + ttl326;
+                    }
+                }
                 android.graphics.Bitmap bmp =
                         CustomIcons291.bitmap(
                                 activity,
-                                "finder/" + type,
+                                tabKey326,
                                 CustomIcons291
                                         .glyphOf(
-                                                "finder/"
-                                                        + type,
+                                                tabKey326,
                                                 17),
                                 dp(activity, 18),
                                 0xFF0A84FF);
@@ -1149,7 +1202,8 @@ public final class FinderEmbed {
             tab.addView(label);
             TextView close = new TextView(activity);
             close.setText(" \u00D7");
-            if (CustomIcons291.enabled(
+            if (!FinderPlugin325.on(activity)
+                    && CustomIcons291.enabled(
                     activity)) {
                 android.graphics.drawable.Drawable
                         cd = CustomIcons291
@@ -1183,7 +1237,8 @@ public final class FinderEmbed {
         }
         TextView plus = new TextView(activity);
         plus.setText("+");
-        if (CustomIcons291.enabled(activity)) {
+        if (!FinderPlugin325.on(activity)
+                && CustomIcons291.enabled(activity)) {
             android.graphics.drawable.Drawable pd =
                     CustomIcons291.compoundKey(
                             activity,
@@ -1199,7 +1254,7 @@ public final class FinderEmbed {
             }
         }
         plus.setTextSize(18f);
-        plus.setTextColor(MAC_TEXT);
+        plus.setTextColor(FinderPlugin325.on(activity) ? FinderPlugin325.DIM : MAC_TEXT);
         plus.setGravity(Gravity.CENTER);
         plus.setPadding(dp(activity, 12), 0,
                 dp(activity, 12), 0);
@@ -1299,7 +1354,7 @@ public final class FinderEmbed {
             TabState tabState) {
         String tab = tabState.type;
         ScrollView scroll = new ScrollView(activity);
-        scroll.setBackgroundColor(Color.BLACK);
+        scroll.setBackgroundColor(FinderPlugin325.on(activity) ? FinderPlugin325.CONTENT : Color.BLACK);
         LinearLayout body = new LinearLayout(activity);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(16, 8, 16, 32);
@@ -1320,11 +1375,47 @@ public final class FinderEmbed {
         return scroll;
     }
 
+    /** 3.330: Finder app icons rounded clean
+     *  (squircle clip, no square backing tile);
+     *  Holographic pack keeps its round rim. */
+    private static android.graphics.drawable.Drawable
+            finderAppIcon330(Activity a,
+                    android.graphics.drawable.Drawable d,
+                    String pkg) {
+        if (d == null) return null;
+        if (HolographicIcons328.selected(a)) {
+            return IconPacks.wrapAppIcon(a, d, pkg);
+        }
+        return FinderPlugin325.on(a)
+                ? new IconPacks.MaskedIcon(d, 2)
+                : d;
+    }
+
+    private static void whiteText330(View v) {
+        if (v instanceof TextView) {
+            ((TextView) v).setTextColor(
+                    Color.WHITE);
+        } else if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0;
+                    i < g.getChildCount(); i++) {
+                whiteText330(g.getChildAt(i));
+            }
+        }
+    }
+
     private static TextView text(Activity a, String s,
             float size) {
         TextView t = new TextView(a);
         t.setText(s);
-        t.setTextColor(Color.WHITE);
+        // 3.330: Finder light window labels are
+        // plain dark text. White text here made
+        // high-contrast black pills in app grid.
+        t.setTextColor(FinderPlugin325.on(a)
+                ? FinderPlugin325.TEXT : Color.WHITE);
+        t.setBackgroundColor(0);
+        t.setHighlightColor(0);
+        t.setShadowLayer(0f, 0f, 0f, 0);
         t.setTextSize(size);
         t.setPadding(16, 14, 16, 14);
         return t;
@@ -1625,7 +1716,7 @@ public final class FinderEmbed {
         if (sub != null) {
             TextView st = text(activity, sub, 11f);
             st.setGravity(Gravity.CENTER);
-            st.setTextColor(0xFFAAAAAA);
+            st.setTextColor(FinderPlugin325.on(activity) ? FinderPlugin325.DIM : 0xFFAAAAAA);
             cell.addView(st);
         }
         cell.setClickable(true);
@@ -1695,6 +1786,7 @@ public final class FinderEmbed {
                 if (t == selected) {
                     r.setBackgroundColor(
                             MAC_SELECTION);
+                    whiteText330(r);
                 }
                 r.setClickable(true);
                 r.setOnClickListener(v -> {
@@ -1713,7 +1805,7 @@ public final class FinderEmbed {
                     activity);
             preview.setOrientation(
                     LinearLayout.VERTICAL);
-            preview.setBackgroundColor(0xFF1A1A1A);
+            preview.setBackgroundColor(FinderPlugin325.on(activity) ? FinderPlugin325.PREVIEW : 0xFF1A1A1A);
             preview.setPadding(12, 12, 12, 12);
             preview.addView(bigIcon(activity,
                     "\uD83D\uDCC1",
@@ -1821,6 +1913,7 @@ public final class FinderEmbed {
                 if (i == selected) {
                     r.setBackgroundColor(
                             MAC_SELECTION);
+                    whiteText330(r);
                 }
                 r.setClickable(true);
                 r.setOnClickListener(v -> {
@@ -1840,7 +1933,7 @@ public final class FinderEmbed {
                     thread.bodies.get(selected)
                             + "\n\nTap preview to open",
                     15f);
-            preview.setBackgroundColor(0xFF1A1A1A);
+            preview.setBackgroundColor(FinderPlugin325.on(activity) ? FinderPlugin325.PREVIEW : 0xFF1A1A1A);
             preview.setClickable(true);
             preview.setOnClickListener(v ->
                     openMessageFile(activity,
@@ -2286,7 +2379,8 @@ public final class FinderEmbed {
             final String action = labels[i];
             items.add(new LongPressRingMenu.Item(
                     action, glyphs[i], () ->
-                    runInspectorAction(activity, pkg,
+                    runInspectorAction(activity,
+                            body, tab, pkg,
                             label, action),
                     "lp-app/"
                             + CustomIcons291
@@ -2315,6 +2409,15 @@ public final class FinderEmbed {
     private static void runInspectorAction(
             Activity activity, String pkg,
             String label, String action) {
+        runInspectorAction(activity, null,
+                null, pkg, label, action);
+    }
+
+    private static void runInspectorAction(
+            Activity activity,
+            LinearLayout body, TabState tab,
+            String pkg,
+            String label, String action) {
         try {
             android.content.Intent it = null;
             if (action.endsWith("lock app")) {
@@ -2337,8 +2440,24 @@ public final class FinderEmbed {
                         Toast.LENGTH_SHORT).show();
                 return;
             } else if ("Decompile".equals(action)) {
-                it = InspectorGuard.decompileIntent(
-                        activity, pkg, label);
+                // 3.332 (Tim: fix the decompiler
+                // and make it work again):
+                // restore the exact prior working
+                // road -- Decompile opens the
+                // full decompiler directly
+                // (ResourceEditor, auto-convert,
+                // all functions), contained in
+                // the Finder task. No panel
+                // workaround. Failure toasts and
+                // Finder stays open.
+                StartupGuard.breadcrumb(activity,
+                        "decompiler-open-3.332 "
+                                + pkg);
+                it = InspectorGuard
+                        .decompileIntent(
+                                activity,
+                                pkg, label);
+                if (it == null) return;
             } else if ("Activities".equals(action)) {
                 it = new android.content.Intent();
                 it.setClassName(activity,
@@ -2581,6 +2700,146 @@ public final class FinderEmbed {
         }
     }
 
+    /** 3.330 contained decompiler panel:
+     *  progress -> results/errors in the
+     *  Finder pane, Back breadcrumb,
+     *  explicit full-decompiler button
+     *  (existing ResourceEditor view and
+     *  functions preserved). */
+    private static void showDecompiler330(
+            final Activity activity,
+            final LinearLayout body,
+            final TabState tab,
+            final String pkg,
+            final String label) {
+        tab.detail = true;
+        body.removeAllViews();
+        StartupGuard.breadcrumb(activity,
+                "decompiler-contained-3.330 "
+                        + pkg);
+        TextView title = text(activity,
+                "Decompiler \u00b7 " + label
+                        + "\n" + pkg, 16f);
+        body.addView(title);
+        final TextView status = text(activity,
+                "Reading APK\u2026", 14f);
+        body.addView(status);
+        android.widget.ProgressBar bar =
+                new android.widget.ProgressBar(
+                        activity);
+        body.addView(bar);
+        LinearLayout row = new LinearLayout(
+                activity);
+        row.setOrientation(
+                LinearLayout.HORIZONTAL);
+        android.widget.Button back =
+                new android.widget.Button(
+                        activity);
+        back.setText("Back");
+        back.setOnClickListener(v -> {
+            tab.detail = false;
+            body.removeAllViews();
+            buildApps(activity, body,
+                    true, tab);
+        });
+        row.addView(back);
+        android.widget.Button full =
+                new android.widget.Button(
+                        activity);
+        full.setText("Open full decompiler");
+        full.setOnClickListener(v -> {
+            try {
+                activity.startActivity(
+                        InspectorGuard
+                                .decompileIntent(
+                                        activity,
+                                        pkg,
+                                        label));
+            } catch (Throwable t) {
+                status.setText(
+                        "Full decompiler failed: "
+                                + t);
+            }
+        });
+        row.addView(full);
+        body.addView(row);
+        new Thread(() -> {
+            String result;
+            try {
+                android.content.pm.PackageInfo pi =
+                        activity
+                                .getPackageManager()
+                                .getPackageInfo(
+                                        pkg,
+                                        android.content.pm
+                                                .PackageManager
+                                                .GET_META_DATA);
+                java.io.File apk = new java.io.File(
+                        pi.applicationInfo
+                                .sourceDir);
+                int dex = 0, entries = 0;
+                long dexBytes = 0;
+                try (java.util.zip.ZipFile z =
+                        new java.util.zip.ZipFile(
+                                apk)) {
+                    java.util.Enumeration<
+                            ? extends java.util.zip
+                                    .ZipEntry> en =
+                            z.entries();
+                    while (en.hasMoreElements()) {
+                        java.util.zip.ZipEntry e =
+                                en.nextElement();
+                        entries++;
+                        if (e.getName()
+                                .endsWith(".dex")) {
+                            dex++;
+                            dexBytes += Math.max(
+                                    0L, e.getSize());
+                        }
+                    }
+                }
+                boolean debuggable =
+                        (pi.applicationInfo.flags
+                                & android.content.pm
+                                        .ApplicationInfo
+                                        .FLAG_DEBUGGABLE)
+                                != 0;
+                result = "Version: "
+                        + pi.versionName + " ("
+                        + pi.versionCode + ")\n"
+                        + "APK: " + apk.length()
+                        + " bytes\n"
+                        + "Entries: " + entries
+                        + "\nDex files: " + dex
+                        + " (" + dexBytes
+                        + " bytes)\n"
+                        + "Debuggable: "
+                        + (debuggable
+                                ? "yes"
+                                : "no \u2014 full "
+                                        + "decompiler "
+                                        + "can convert "
+                                        + "(clone, data "
+                                        + "kept)")
+                        + "\n\nReady. Open full "
+                        + "decompiler for classes, "
+                        + "debugger, backup/restore "
+                        + "and repack roads.";
+            } catch (Throwable t) {
+                result = "Could not read this "
+                        + "app: " + t
+                        + "\nBack returns to the "
+                        + "app list; Finder stays "
+                        + "open.";
+            }
+            final String r = result;
+            activity.runOnUiThread(() -> {
+                bar.setVisibility(8);
+                status.setText(r);
+            });
+        }, "finder-decompiler-330").start();
+    }
+
     private static void buildApps(
             final Activity activity,
             LinearLayout body,
@@ -2638,6 +2897,7 @@ public final class FinderEmbed {
                 if (ri == selected) {
                     row.setBackgroundColor(
                             MAC_SELECTION);
+                    whiteText330(row);
                 }
                 row.setOnClickListener(v -> {
                     tab.previewKey = pkg;
@@ -2659,12 +2919,13 @@ public final class FinderEmbed {
                     LinearLayout.VERTICAL);
             preview.setGravity(
                     Gravity.CENTER_HORIZONTAL);
-            preview.setBackgroundColor(0xFF1A1A1A);
+            preview.setBackgroundColor(FinderPlugin325.on(activity) ? FinderPlugin325.PREVIEW : 0xFF1A1A1A);
             preview.setPadding(12, 16, 12, 16);
             try {
                 ImageView big = new ImageView(activity);
-                big.setImageDrawable(
-                        selected.loadIcon(pm));
+                big.setImageDrawable(finderAppIcon330(
+                        activity,
+                        selected.loadIcon(pm), selPkg));
                 preview.addView(big,
                         new LinearLayout.LayoutParams(
                                 dp(activity, 96),
@@ -2729,7 +2990,8 @@ public final class FinderEmbed {
             cell.setPadding(6, 12, 6, 12);
             try {
                 ImageView icon = new ImageView(activity);
-                icon.setImageDrawable(ri.loadIcon(pm));
+                icon.setImageDrawable(finderAppIcon330(
+                        activity, ri.loadIcon(pm), pkg));
                 cell.addView(icon,
                         new LinearLayout.LayoutParams(
                                 dp(activity, 56),
@@ -2766,7 +3028,8 @@ public final class FinderEmbed {
         row.setPadding(8, 6, 8, 6);
         try {
             ImageView icon = new ImageView(activity);
-            icon.setImageDrawable(ri.loadIcon(pm));
+            icon.setImageDrawable(finderAppIcon330(
+                    activity, ri.loadIcon(pm), pkg));
             row.addView(icon, new LinearLayout
                     .LayoutParams(dp(activity, 36),
                             dp(activity, 36)));

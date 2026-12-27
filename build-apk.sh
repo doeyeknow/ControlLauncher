@@ -10,8 +10,8 @@ source ./env.sh
 BT="$ANDROID_HOME/build-tools/34.0.0"
 ANDROID_JAR="$ANDROID_HOME/platforms/android-34/android.jar"
 R8JAR="$ANDROID_HOME/cmdline-tools/latest/lib/r8.jar"
-VERSION_CODE=527
-VERSION_NAME="3.322"
+VERSION_CODE=543
+VERSION_NAME="3.338"
 B="build/manual"
 MODE="${1:-full}"
 rm -rf "$B/classes" "$B/dex" "$B/gen" "$B/nativelibs"
@@ -44,7 +44,7 @@ echo "== package + align (unsigned)"
 mkdir -p "$B/nativelibs/lib"
 cp -r native-libs/arm64-v8a native-libs/armeabi-v7a "$B/nativelibs/lib/"
 (cd "$B/nativelibs" && zip -9 -q "../control-unsigned.apk" -r lib)
-"$BT/zipalign" -f -p 4 "$B/control-unsigned.apk" "$B/control-3.322-source-unsigned.apk" || exit 1
-"$BT/aapt2" dump badging "$B/control-3.322-source-unsigned.apk" | head -3
-ls -lh "$B/control-3.322-source-unsigned.apk"
+"$BT/zipalign" -f -p 4 "$B/control-unsigned.apk" "$B/control-3.338-source-unsigned.apk" || exit 1
+"$BT/aapt2" dump badging "$B/control-3.338-source-unsigned.apk" | head -3
+ls -lh "$B/control-3.338-source-unsigned.apk"
 echo "BUILD-OK unsigned (NOT installable over 3.294/3.295; release signing is post-M2, on Tim go)"

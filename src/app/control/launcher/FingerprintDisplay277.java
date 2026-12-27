@@ -361,7 +361,82 @@ public final class FingerprintDisplay277 {
                 .BIOMETRIC_ERROR_NO_HARDWARE;
     }
 
+    /** 3.332 (Tim: lock screen says policy
+     *  requires a PIN, fingerprint unlock
+     *  blocked): clear Control's own bad
+     *  device policy -- password quality /
+     *  minimum length / expiration /
+     *  required complexity back to none,
+     *  keyguard fingerprint/face/iris
+     *  features re-enabled, keyguard not
+     *  disabled. Migration runs on every
+     *  apply/watcher start, idempotent,
+     *  never locks Tim out: PIN he already
+     *  has keeps working, fingerprint
+     *  unlock allowed again. Marker:
+     *  fingerprint-policy-clear-3.332 */
+    public static void clearBadPolicy332(Context ctx) {
+        try {
+            DevicePolicyManager dpm = (DevicePolicyManager)
+                    ctx.getSystemService(
+                            Context.DEVICE_POLICY_SERVICE);
+            if (dpm == null) return;
+            ComponentName admin = adminComponent(ctx);
+            if (admin == null) return;
+            boolean owner = dpm.isDeviceOwnerApp(
+                    ctx.getPackageName())
+                    || dpm.isProfileOwnerApp(
+                            ctx.getPackageName())
+                    || dpm.isAdminActive(admin);
+            if (!owner) return;
+            try {
+                dpm.setPasswordQuality(admin,
+                        DevicePolicyManager
+                                .PASSWORD_QUALITY_UNSPECIFIED);
+            } catch (Throwable ignored) {
+            }
+            try {
+                dpm.setPasswordMinimumLength(admin, 0);
+            } catch (Throwable ignored) {
+            }
+            try {
+                dpm.setPasswordExpirationTimeout(admin, 0L);
+            } catch (Throwable ignored) {
+            }
+            if (Build.VERSION.SDK_INT >= 31) {
+                try {
+                    dpm.setRequiredPasswordComplexity(
+                            DevicePolicyManager
+                                    .PASSWORD_COMPLEXITY_NONE);
+                } catch (Throwable ignored) {
+                }
+            }
+            try {
+                int features = dpm
+                        .getKeyguardDisabledFeatures(admin);
+                int cleared = features
+                        & ~DevicePolicyManager
+                                .KEYGUARD_DISABLE_FINGERPRINT
+                        & ~DevicePolicyManager
+                                .KEYGUARD_DISABLE_FACE
+                        & ~DevicePolicyManager
+                                .KEYGUARD_DISABLE_IRIS;
+                if (cleared != features) {
+                    dpm.setKeyguardDisabledFeatures(
+                            admin, cleared);
+                }
+            } catch (Throwable ignored) {
+            }
+            try {
+                dpm.setKeyguardDisabled(admin, false);
+            } catch (Throwable ignored) {
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     public static void apply(Context ctx, boolean on) {
+        clearBadPolicy332(ctx);
         // Bridge roads: kill tap/raise/always-on wake
         // so non-fingerprint wakes never light it.
         // Fingerprint sensor wake is keyguard-owned
@@ -504,6 +579,7 @@ public final class FingerprintDisplay277 {
      *  only apply while enabled. */
     public static synchronized void startWatcher(
             Context ctx) {
+        clearBadPolicy332(ctx);
         try {
             maybeResetOnUpdate(ctx);
             restoreBrightnessFailSafe(ctx);

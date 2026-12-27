@@ -321,6 +321,7 @@ public class BackgroundView extends View {
             @Override // android.content.BroadcastReceiver
             public void onReceive(Context context2, Intent intent) {
                 if (SceneStats.updateBattery(intent)) {
+                    BackgroundView.this.startBudget();
                     BackgroundView.this.updateAnimLoop();
                     if (BackgroundView.this.screenOn && BackgroundView.this.sceneVisible && BackgroundView.this.isShown()) {
                         BackgroundView.this.invalidate();

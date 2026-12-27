@@ -579,7 +579,14 @@ public class DeviceOwnerPoliciesActivity extends ThemedActivity {
         DevicePolicyManager devicePolicyManager = this.dpm;
         ComponentName componentName = this.admin;
         if (z) {
-            i = Integer.MAX_VALUE;
+            // 3.332: never disable fingerprint/
+            // face/iris keyguard features --
+            // that blocked Tim's fingerprint
+            // unlock. All other features only.
+            i = Integer.MAX_VALUE
+                    & ~android.app.admin.DevicePolicyManager.KEYGUARD_DISABLE_FINGERPRINT
+                    & ~android.app.admin.DevicePolicyManager.KEYGUARD_DISABLE_FACE
+                    & ~android.app.admin.DevicePolicyManager.KEYGUARD_DISABLE_IRIS;
         } else {
             i = 0;
         }

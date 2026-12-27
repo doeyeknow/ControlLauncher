@@ -461,16 +461,22 @@ public final class ApkRepack {
                 byte[] bArr2 = (byte[]) eocd.bytes.clone();
                 put32(bArr2, 16, length);
                 ensureParent(file2);
-                randomAccessFile = new RandomAccessFile(file2, "rw");
+                // 3.333 EOF fix: input and output
+                // must be separate handles. The
+                // merged variable copied from the
+                // just-truncated output file ->
+                // "unexpected end of file" on
+                // every clone/repackage sign.
+                RandomAccessFile out333 =
+                        new RandomAccessFile(file2, "rw");
                 try {
-                    randomAccessFile.setLength(0L);
-                    copyRange(randomAccessFile, 0L, jSigningBlockStart, randomAccessFile);
-                    randomAccessFile.write(bArrBuildSigningBlock);
-                    randomAccessFile.write(range);
-                    randomAccessFile.write(bArr2);
-                    randomAccessFile.close();
+                    out333.setLength(0L);
+                    copyRange(randomAccessFile, 0L, jSigningBlockStart, out333);
+                    out333.write(bArrBuildSigningBlock);
+                    out333.write(range);
+                    out333.write(bArr2);
                 } finally {
-                    randomAccessFile.close();
+                    out333.close();
                 }
             } catch (Throwable th) {
                 randomAccessFile.close();

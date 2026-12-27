@@ -165,6 +165,13 @@ public final class FinderChrome {
         return withAlpha(Ui.PANEL, 230);
     }
 
+    public static int sidebarColor(
+            Context context) {
+        return FinderPlugin324.on(context)
+                ? FinderPlugin324.SIDEBAR
+                : sidebarColor();
+    }
+
     public static TextView sidebarHeader(Context context, String str) {
         TextView textViewText = Ui.text(context, str, 11.0f, Ui.DIM);
         textViewText.setTypeface(Ui.typeface(context, 1));
@@ -177,13 +184,14 @@ public final class FinderChrome {
         linearLayout.setOrientation(0);
         linearLayout.setGravity(16);
         linearLayout.setPadding(Ui.dp(context, 10.0f), Ui.dp(context, 7.0f), Ui.dp(context, 10.0f), Ui.dp(context, 7.0f));
+        boolean plugin = FinderPlugin324.on(context);
         if (z) {
-            linearLayout.setBackground(Ui.rounded(context, Ui.ACCENT, 6.0f));
+            linearLayout.setBackground(Ui.rounded(context, plugin ? FinderPlugin324.SIDEBAR_SEL : Ui.ACCENT, 6.0f));
         }
-        TextView textViewText = Ui.text(context, str, 14.0f, z ? Ui.ACCENT_INK : Ui.ACCENT);
+        TextView textViewText = Ui.text(context, str, 14.0f, z && !plugin ? Ui.ACCENT_INK : plugin ? FinderPlugin324.SELECTION : Ui.ACCENT);
         textViewText.setGravity(17);
         linearLayout.addView(CustomIcons291.sidebarPlaceView292(textViewText, context, str2, z), new LinearLayout.LayoutParams(Ui.dp(context, 22.0f), -2));
-        TextView textViewText2 = Ui.text(context, str2, 14.0f, z ? Ui.ACCENT_INK : Ui.TEXT);
+        TextView textViewText2 = Ui.text(context, str2, 14.0f, z && !plugin ? Ui.ACCENT_INK : Ui.TEXT);
         textViewText2.setSingleLine(true);
         textViewText2.setEllipsize(TextUtils.TruncateAt.END);
         linearLayout.addView(textViewText2, new LinearLayout.LayoutParams(0, -2, 1.0f));
@@ -334,10 +342,20 @@ public final class FinderChrome {
                 canvas.clipPath(path);
                 canvas.drawBitmap(this.thumb, (Rect) null, rectF, this.paint);
                 canvas.restore();
-            } else if (this.kind == 0) {
-                drawFolder(canvas, f, f2, fMin);
             } else {
-                drawDoc(canvas, f, f2, fMin);
+                // 3.324 dimensional style: soft
+                // shadow + top highlight behind
+                // folder/document artwork.
+                this.paint.setStyle(Paint.Style.FILL);
+                this.paint.setColor(0x33000000);
+                canvas.drawRoundRect(new RectF(f + 0.08f * fMin, f2 + 0.10f * fMin, f + 0.92f * fMin, f2 + 0.94f * fMin), 0.18f * fMin, 0.18f * fMin, this.paint);
+                if (this.kind == 0) {
+                    drawFolder(canvas, f, f2, fMin);
+                } else {
+                    drawDoc(canvas, f, f2, fMin);
+                }
+                this.paint.setColor(0x26FFFFFF);
+                canvas.drawRoundRect(new RectF(f + 0.14f * fMin, f2 + 0.08f * fMin, f + 0.86f * fMin, f2 + 0.34f * fMin), 0.12f * fMin, 0.12f * fMin, this.paint);
             }
             if (this.badgeCount > 0) {
                 String strValueOf = this.badgeCount > 99 ? "99+" : String.valueOf(this.badgeCount);

@@ -24,6 +24,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class AppListStore {
     static final String FILE_NAME = "app-list-cache.json";
     private static List<InstalledApps.Entry> snapshot;
+    private static int snapshotGeneration;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Object LOCK = new Object();
     private static final AtomicBoolean REFRESHING = new AtomicBoolean(false);
@@ -46,6 +47,12 @@ public final class AppListStore {
         LISTENERS.remove(listener);
     }
 
+    public static int snapshotGeneration() {
+        synchronized (LOCK) {
+            return snapshotGeneration;
+        }
+    }
+
     public static List<InstalledApps.Entry> cached(Context context) {
         synchronized (LOCK) {
             if (snapshot != null) {
@@ -54,10 +61,12 @@ public final class AppListStore {
             List<InstalledApps.Entry> file = readFile(context);
             if (file != null) {
                 snapshot = file;
+                snapshotGeneration++;
                 return new ArrayList(snapshot);
             }
             List<InstalledApps.Entry> listScan = scan(context);
             snapshot = listScan;
+            snapshotGeneration++;
             writeFile(context, listScan);
             return new ArrayList(snapshot);
         }
@@ -85,6 +94,7 @@ public final class AppListStore {
                 List<InstalledApps.Entry> file = snapshot != null ? snapshot : readFile(context);
                 if (file == null || !AppListCodec.same(toCodec(file), toCodec(listScan))) {
                     snapshot = listScan;
+                    snapshotGeneration++;
                     writeFile(context, listScan);
                     changed = true;
                 }

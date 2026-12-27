@@ -621,7 +621,30 @@ public final class CameraModule313 {
     // viewfinder; recents must not
     // clear every Camera open) ----
     public static final int
-            CAPTURE_CAP319 = 12;
+            CAPTURE_CAP319 = 200;
+    /** 3.330 (Tim): main Camera menu
+     *  shows only the last 3 captures;
+     *  Gallery submenu shows all. */
+    public static final int
+            MAIN_CAPTURES330 = 3;
+    public static String
+            gallery330Marker() {
+        return "camera-gallery-3.330";
+    }
+    public static java.util.List<String>
+            mainKeys330(int captureCount) {
+        java.util.List<String> out =
+                new ArrayList<>();
+        out.add("modes");
+        int n = Math.max(0, Math.min(
+                MAIN_CAPTURES330,
+                captureCount));
+        for (int i = 0; i < n; i++) {
+            out.add("capture");
+        }
+        out.add("gallery");
+        return out;
+    }
     /** Strip-safe total (smali
      *  contextualStrip parent-15 cap). */
     public static final int
@@ -819,6 +842,7 @@ public final class CameraModule313 {
             selectShowsCapture319(
                     int lvl, int action) {
         return (lvl == LV_MAIN
+                || lvl == LV_GALLERY
                 || lvl == LV_MODES)
                 && action
                         == ACT_CAPTURE_ITEM;
@@ -859,14 +883,16 @@ public final class CameraModule313 {
         float d = density > 0f
                 && Float.isFinite(density)
                 ? density : 1f;
-        float w = 88f * d;
-        float h = 40f * d;
-        float y = cy + r + 36f * d
+        // 3.324 (Tim): icon-only viewer
+        // buttons, no text pills.
+        float w = 56f * d;
+        float h = 56f * d;
+        float y = cy + r + 40f * d
                 - h / 2f;
         float[][] out = new float[3][4];
         for (int i = 0; i < 3; i++) {
             float bcx = cx
-                    + (i - 1) * 96f * d;
+                    + (i - 1) * 76f * d;
             out[i] = new float[]{
                     bcx - w / 2f, y,
                     bcx + w / 2f, y + h};
@@ -1246,6 +1272,7 @@ public final class CameraModule313 {
     public static final int LV_VIDEO = 4;
     public static final int LV_SETTINGS = 5;
     public static final int LV_MODES = 1;
+    public static final int LV_GALLERY = 6;
 
     public static final int ACT_ENTER = 0;
     public static final int ACT_CAPTURE = 1;
@@ -1299,6 +1326,9 @@ public final class CameraModule313 {
 
     public static String levelName313(
             int level) {
+        if (level == LV_GALLERY) {
+            return "Gallery";
+        }
         if (level == LV_MODES) {
             return (front ? "Front"
                     : "Back") + " "
@@ -1504,6 +1534,11 @@ public final class CameraModule313 {
     private static String viewingUri319;
     private static Bitmap viewingBmp319;
     private static boolean viewingVideo319;
+    // 3.324 two-tap delete confirm (no
+    // AlertDialog: dialog focus closed
+    // the ring on Tim's phone).
+    private static String deleteArmUri324;
+    private static long deleteArmMs324;
     private static MediaPlayer player319;
     private static TextureView
             playerTexture319;
@@ -1823,12 +1858,31 @@ public final class CameraModule313 {
                             + " modes",
                     ACT_ENTER, LV_MODES,
                     null, 0));
-            // 3.321 (Tim): recent photos/
-            // videos in the main Camera
-            // menu with the one Modes
-            // item; selecting displays
-            // in the viewfinder circle.
-            appendCaptureEntries319(out);
+            // 3.330 (Tim): main menu =
+            // Modes + last 3 captures +
+            // Gallery (all captures
+            // submenu, viewfinder live).
+            appendCaptureEntries330(out,
+                    MAIN_CAPTURES330);
+            out.add(new Entry("gallery",
+                    "Gallery", 8,
+                    captureCount319()
+                            + " photos/videos",
+                    ACT_ENTER, LV_GALLERY,
+                    null, 0));
+            return out;
+        }
+        if (level == LV_GALLERY) {
+            appendCaptureEntries330(out,
+                    Integer.MAX_VALUE);
+            if (out.isEmpty()) {
+                out.add(new Entry(
+                        "gallery-empty",
+                        "No captures", 8,
+                        "Take a photo first",
+                        ACT_GALLERY,
+                        LV_GALLERY, null, 0));
+            }
             return out;
         }
         if (false) {
@@ -2000,9 +2054,9 @@ public final class CameraModule313 {
                     out.add(new Entry(
                             "gallery",
                             "Gallery", 8,
-                            "Latest photos",
-                            ACT_GALLERY,
-                            LV_MODES, null, 0));
+                            "All photos/videos",
+                            ACT_ENTER,
+                            LV_GALLERY, null, 0));
                     out.add(new Entry("info",
                             "Camera info", 25,
                             "Diagnostics",
@@ -2039,15 +2093,17 @@ public final class CameraModule313 {
     }
 
     private static void
-            appendCaptureEntries319(
-                    List<Entry> out) {
+            appendCaptureEntries330(
+                    List<Entry> out,
+                    int limit330) {
         java.util.List<Capture319> snap;
         synchronized (captures319) {
             snap = new ArrayList<>(
                     captures319);
         }
-        int shown = captureShown321(
-                snap.size());
+        int shown = Math.max(0,
+                Math.min(limit330,
+                        snap.size()));
         long now = System
                 .currentTimeMillis();
         for (int i = 0; i < shown; i++) {
@@ -2061,7 +2117,7 @@ public final class CameraModule313 {
                             c.dateMs,
                             c.durationMs, now),
                     ACT_CAPTURE_ITEM,
-                    LV_MAIN, c.uri, 0);
+                    level, c.uri, 0);
             e.thumb319 = c.thumb;
             out.add(e);
         }
@@ -2208,12 +2264,28 @@ public final class CameraModule313 {
             errorReason = "";
             permissionDenied = false;
             lens = defaultLens(ctx, false);
-            // 3.319: merge MediaStore
-            // Control captures into the
-            // session recents; entry must
-            // NOT clear recent photos/
-            // videos (Tim bug).
+            // 3.330 (Tim): opening Camera
+            // clears the prior capture
+            // strip/session list, then
+            // reloads: main shows last 3,
+            // Gallery shows all.
+            synchronized (captures319) {
+                captures319.clear();
+            }
+            clearViewing319();
             scanCaptures319(ctx);
+            // 3.335 (Tim): Camera opens to
+            // live camera Modes, not a
+            // capture photo: level main,
+            // selection Modes (index 0),
+            // viewer cleared on every
+            // entry road (openSubmenu,
+            // noteRing, recents/favorite).
+            // Last-3 + Gallery stay in the
+            // ring; selecting a capture
+            // still views it.
+            CameraMenu294.setSpin313(
+                    view, 0);
             note("entry in-ring clean module "
                     + MARKER);
             registerScreenOff(ctx);
@@ -2270,6 +2342,7 @@ public final class CameraModule313 {
             detachTexture();
             unregisterScreenOff();
             level = LV_MAIN;
+            mainSel = 0;
             setState(EV_EXIT, reason);
             ringView = null;
         } catch (Throwable ignored) {
@@ -3655,7 +3728,10 @@ public final class CameraModule313 {
     public static void setLevel(
             View view, int newLevel) {
         level = newLevel == LV_MODES
-                ? LV_MODES : LV_MAIN;
+                ? LV_MODES
+                : newLevel == LV_GALLERY
+                        ? LV_GALLERY
+                        : LV_MAIN;
         CameraMenu294.refreshItems(view);
         view.invalidate();
     }
@@ -3939,7 +4015,15 @@ public final class CameraModule313 {
     }
 
     public static void resetLevel() {
+        // 3.335: back/exit reset so the
+        // next open is live Modes.
+        clearViewing319();
+        mainSel = 0;
         level = LV_MAIN;
+    }
+
+    static String cameraOpenModesMarker335() {
+        return "camera-open-modes-3.335";
     }
 
     private static void switchFacing(
@@ -4106,12 +4190,11 @@ public final class CameraModule313 {
                             view);
                     break;
                 case ACT_GALLERY:
-                    exit("gallery");
-                    RingZoom.closeRingHost290(
-                            view);
-                    CameraMenu294
-                            .launchExternal(ctx,
-                                    5);
+                    // 3.330: Gallery is the
+                    // in-ring all-captures
+                    // submenu; empty item
+                    // returns to main menu.
+                    backToMain(view);
                     break;
                 case ACT_INFO:
                     showInfo(ctx);
@@ -4385,6 +4468,7 @@ public final class CameraModule313 {
             if (texture != null) {
                 int want = state == ST_LIVE
                         && viewfinderOn
+                        && viewingUri319 == null
                         ? View.VISIBLE
                         : View.INVISIBLE;
                 if (texture.getVisibility()
@@ -4540,16 +4624,23 @@ public final class CameraModule313 {
                             7f * density, p);
                 }
             }
-            drawArcs(canvas, density);
-            drawQuickIcons(ctx, canvas,
-                    density);
-            drawBarcode317(canvas,
-                    density);
-            drawTypeIcon316(canvas, density);
+            // 3.324 (Tim): photo/video viewer
+            // hides ALL camera controls -- no
+            // zoom/focus arcs, quick icons,
+            // barcode, Photo/Video icon or
+            // record button. Only capture,
+            // rim and Share/Edit/Delete.
             if (viewingUri319 != null) {
                 drawViewerButtons319(
                         canvas, density);
             } else {
+                drawArcs(canvas, density);
+                drawQuickIcons(ctx, canvas,
+                        density);
+                drawBarcode317(canvas,
+                        density);
+                drawTypeIcon316(canvas,
+                        density);
                 drawRecordButton316(
                         canvas, density);
             }
@@ -5464,7 +5555,13 @@ public final class CameraModule313 {
             int act = e.getActionMasked();
             int target = touchTarget(view, x,
                     y, density);
-            if (target < 0) return false;
+            if (target < 0
+                    && !(act == MotionEvent
+                                    .ACTION_UP
+                            && downTarget >= 20
+                            && downTarget < 23)) {
+                return false;
+            }
             if (act == MotionEvent.ACTION_DOWN) {
                 downX = x;
                 downY = y;
@@ -5473,6 +5570,11 @@ public final class CameraModule313 {
                 downTarget = flipActive
                         && target == 0
                         ? 3 : target;
+                if (target >= 20 && target < 23) {
+                    view.setContentDescription(
+                            viewerContentDesc324()
+                                    [target - 20]);
+                }
                 lastTouch = "down " + target;
                 if (target == 1 || target == 2) {
                     arcDrag(view, target, x, y);
@@ -5622,6 +5724,17 @@ public final class CameraModule313 {
         float dy = y - discCy;
         float dist = (float) Math.hypot(dx,
                 dy);
+        // 3.324 viewer: only Share/Edit/
+        // Delete + disc (video play/pause)
+        // are touchable; arcs/quick/record
+        // hidden and dead.
+        if (viewingUri319 != null) {
+            int vb = viewerHit319(x, y,
+                    discCx, discCy, discR,
+                    density);
+            if (vb >= 0) return 20 + vb;
+            return dist <= discR ? 0 : -1;
+        }
         // External slider arcs first:
         // touch bounds outside the disc.
         int arc = arcTouch314(dist, discR,
@@ -6277,8 +6390,10 @@ public final class CameraModule313 {
                     snap = new ArrayList<>(
                             captures319);
                 }
+                int thumbN330 = 0;
                 for (Capture319 c : snap) {
-                    if (c.thumb == null) {
+                    if (c.thumb == null
+                            && thumbN330++ < 60) {
                         c.thumb = loadThumb319(
                                 app, c);
                     }
@@ -6337,7 +6452,7 @@ public final class CameraModule313 {
             if (cur == null) return;
             int n = 0;
             while (cur.moveToNext()
-                    && n < 40) {
+                    && n < 200) {
                 Capture319 c =
                         new Capture319();
                 c.uri = ContentUris
@@ -6466,7 +6581,8 @@ public final class CameraModule313 {
     private static void syncViewing319(
             View view) {
         try {
-            if (level != LV_MAIN) {
+            if (level != LV_MAIN
+                    && level != LV_GALLERY) {
                 if (viewingUri319 != null) {
                     clearViewing319();
                 }
@@ -6861,7 +6977,18 @@ public final class CameraModule313 {
                         .FLAG_GRANT_READ_URI_PERMISSION
                         | Intent
                                 .FLAG_GRANT_WRITE_URI_PERMISSION);
+                // 3.324: ring may be hosted by a
+                // service/overlay context --
+                // startActivity without
+                // NEW_TASK threw and the editor
+                // never showed (Tim).
+                if (!(ctx instanceof
+                        android.app.Activity)) {
+                    i.addFlags(Intent
+                            .FLAG_ACTIVITY_NEW_TASK);
+                }
                 ctx.startActivity(i);
+                note("editor opened 3.324");
                 return;
             }
             Intent i = new Intent(
@@ -6874,12 +7001,32 @@ public final class CameraModule313 {
                     .FLAG_GRANT_READ_URI_PERMISSION
                     | Intent
                             .FLAG_GRANT_WRITE_URI_PERMISSION);
+            if (!(ctx instanceof
+                    android.app.Activity)) {
+                i.addFlags(Intent
+                        .FLAG_ACTIVITY_NEW_TASK);
+            }
             ctx.startActivity(i);
         } catch (Throwable t) {
             toast("No editor for capture");
             note("edit fallback failed "
                     + t);
         }
+    }
+
+    /** Pure 3.324 viewer button content
+     *  descriptions (icon-only buttons). */
+    public static String[]
+            viewerContentDesc324() {
+        return new String[]{"Share capture",
+                "Edit capture",
+                "Delete capture"};
+    }
+
+    /** Marker: viewer-icons-3.324 */
+    public static String
+            viewerIcons324Marker() {
+        return "viewer-icons-3.324";
     }
 
     private static void
@@ -6890,106 +7037,151 @@ public final class CameraModule313 {
         float[][] bs = viewerButtons319(
                 discCx, discCy, discR,
                 density);
-        String[] labels =
-                viewerLabels319();
+        boolean armed = viewingUri319 != null
+                && viewingUri319.equals(
+                        deleteArmUri324)
+                && SystemClock.uptimeMillis()
+                        - deleteArmMs324
+                        < 4000L;
         for (int i = 0; i < 3; i++) {
-            RectF rect = new RectF(
-                    bs[i][0], bs[i][1],
-                    bs[i][2], bs[i][3]);
+            float cx = (bs[i][0] + bs[i][2])
+                    / 2f;
+            float cy = (bs[i][1] + bs[i][3])
+                    / 2f;
+            float r = (bs[i][2] - bs[i][0])
+                    / 2f;
+            float d = density;
             p.setStyle(Paint.Style.FILL);
-            p.setColor(0xE6101A20);
-            canvas.drawRoundRect(rect,
-                    rect.height() / 2f,
-                    rect.height() / 2f, p);
+            p.setColor(i == 2 && armed
+                    ? 0xE6FF3040 : 0xE6101A20);
+            canvas.drawCircle(cx, cy, r, p);
             p.setStyle(Paint.Style.STROKE);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeJoin(Paint.Join.ROUND);
             p.setColor(i == 2
-                    ? 0xFFFF3040
-                    : 0xFF2FE6FF);
+                    ? 0xFFFF3040 : 0xFF2FE6FF);
             p.setStrokeWidth(Math.max(1.5f,
-                    2f * density));
-            canvas.drawRoundRect(rect,
-                    rect.height() / 2f,
-                    rect.height() / 2f, p);
-            // Icon left of label.
-            float ix = rect.left
-                    + 20f * density;
-            float iy = rect.centerY();
-            p.setStyle(Paint.Style.FILL);
+                    2f * d));
+            canvas.drawCircle(cx, cy, r, p);
             p.setColor(Color.WHITE);
             if (i == 0) {
-                // Share: three dots+links.
-                canvas.drawCircle(ix
-                        - 6f * density, iy,
-                        3.5f * density, p);
-                canvas.drawCircle(ix
-                        + 6f * density,
-                        iy - 8f * density,
-                        3.5f * density, p);
-                canvas.drawCircle(ix
-                        + 6f * density,
-                        iy + 8f * density,
-                        3.5f * density, p);
-                p.setStyle(
-                        Paint.Style.STROKE);
-                p.setStrokeWidth(
-                        2f * density);
-                canvas.drawLine(ix
-                        - 6f * density, iy,
-                        ix + 6f * density,
-                        iy - 8f * density,
-                        p);
-                canvas.drawLine(ix
-                        - 6f * density, iy,
-                        ix + 6f * density,
-                        iy + 8f * density,
-                        p);
+                // Share, detailed: three nodes,
+                // links, outward arrow head.
+                float[][] n = {
+                        {cx - 10f * d, cy},
+                        {cx + 9f * d,
+                                cy - 11f * d},
+                        {cx + 9f * d,
+                                cy + 11f * d}};
+                p.setStrokeWidth(2.6f * d);
+                canvas.drawLine(n[0][0],
+                        n[0][1], n[1][0],
+                        n[1][1], p);
+                canvas.drawLine(n[0][0],
+                        n[0][1], n[2][0],
+                        n[2][1], p);
+                p.setStyle(Paint.Style.FILL);
+                for (float[] pt : n) {
+                    canvas.drawCircle(pt[0],
+                            pt[1], 5f * d, p);
+                    p.setStyle(
+                            Paint.Style.STROKE);
+                    p.setColor(0xFF2FE6FF);
+                    p.setStrokeWidth(1.6f * d);
+                    canvas.drawCircle(pt[0],
+                            pt[1], 5f * d, p);
+                    p.setStyle(Paint.Style.FILL);
+                    p.setColor(Color.WHITE);
+                }
             } else if (i == 1) {
-                // Edit: pencil diagonal.
+                // Edit, detailed: photo frame,
+                // mountain/sun, pencil diagonal
+                // with tip + eraser band.
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(2.2f * d);
+                canvas.drawRoundRect(
+                        new RectF(cx - 14f * d,
+                                cy - 12f * d,
+                                cx + 8f * d,
+                                cy + 13f * d),
+                        3f * d, 3f * d, p);
+                canvas.drawCircle(
+                        cx - 8f * d,
+                        cy - 6f * d,
+                        2.6f * d, p);
+                Path mtn = new Path();
+                mtn.moveTo(cx - 14f * d,
+                        cy + 9f * d);
+                mtn.lineTo(cx - 6f * d,
+                        cy - 1f * d);
+                mtn.lineTo(cx - 1f * d,
+                        cy + 5f * d);
+                mtn.lineTo(cx + 3f * d,
+                        cy);
+                mtn.lineTo(cx + 8f * d,
+                        cy + 9f * d);
+                canvas.drawPath(mtn, p);
                 Path pen = new Path();
-                pen.moveTo(ix - 8f
-                        * density,
-                        iy + 8f * density);
-                pen.lineTo(ix - 5f
-                        * density,
-                        iy + 2f * density);
-                pen.lineTo(ix + 6f
-                        * density,
-                        iy - 9f * density);
-                pen.lineTo(ix + 9f
-                        * density,
-                        iy - 6f * density);
-                pen.lineTo(ix - 2f
-                        * density,
-                        iy + 5f * density);
+                pen.moveTo(cx + 2f * d,
+                        cy + 14f * d);
+                pen.lineTo(cx + 5f * d,
+                        cy + 7f * d);
+                pen.lineTo(cx + 15f * d,
+                        cy - 5f * d);
+                pen.lineTo(cx + 18f * d,
+                        cy - 2f * d);
+                pen.lineTo(cx + 8f * d,
+                        cy + 10f * d);
                 pen.close();
+                p.setStyle(Paint.Style.FILL);
                 canvas.drawPath(pen, p);
+                p.setColor(0xFF101A20);
+                canvas.drawLine(
+                        cx + 13f * d,
+                        cy - 7f * d,
+                        cx + 16f * d,
+                        cy - 4f * d, p);
             } else {
-                // Delete: bin.
-                canvas.drawRect(ix - 7f
-                        * density,
-                        iy - 4f * density,
-                        ix + 7f * density,
-                        iy + 9f * density,
-                        p);
-                canvas.drawRect(ix - 9f
-                        * density,
-                        iy - 8f * density,
-                        ix + 9f * density,
-                        iy - 5f * density,
-                        p);
+                // Delete, detailed: lid, handle,
+                // tapered bin, three slats.
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(2.4f * d);
+                canvas.drawLine(cx - 13f * d,
+                        cy - 9f * d,
+                        cx + 13f * d,
+                        cy - 9f * d, p);
+                canvas.drawRoundRect(
+                        new RectF(cx - 5f * d,
+                                cy - 15f * d,
+                                cx + 5f * d,
+                                cy - 9f * d),
+                        2f * d, 2f * d, p);
+                Path bin = new Path();
+                bin.moveTo(cx - 10f * d,
+                        cy - 5f * d);
+                bin.lineTo(cx + 10f * d,
+                        cy - 5f * d);
+                bin.lineTo(cx + 8f * d,
+                        cy + 14f * d);
+                bin.lineTo(cx - 8f * d,
+                        cy + 14f * d);
+                bin.close();
+                canvas.drawPath(bin, p);
+                p.setStrokeWidth(2f * d);
+                for (int s = -1; s <= 1; s++) {
+                    canvas.drawLine(
+                            cx + s * 5f * d,
+                            cy - 1f * d,
+                            cx + s * 4f * d,
+                            cy + 10f * d, p);
+                }
+                if (armed) {
+                    p.setColor(0xFFFF3040);
+                    p.setStrokeWidth(3f * d);
+                    canvas.drawCircle(cx, cy,
+                            r + 4f * d, p);
+                }
             }
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(Color.WHITE);
-            p.setTextAlign(
-                    Paint.Align.CENTER);
-            p.setFakeBoldText(true);
-            p.setTextSize(13f * density);
-            canvas.drawText(labels[i],
-                    rect.centerX()
-                            + 10f * density,
-                    iy + 4.5f * density,
-                    p);
-            p.setFakeBoldText(false);
         }
         p.setAlpha(255);
     }
@@ -6998,47 +7190,13 @@ public final class CameraModule313 {
      *  open / share / delete. */
     private static void
             showCaptureMenu319(View view) {
-        try {
-            final String uri =
-                    viewingUri319;
-            if (uri == null) return;
-            Context ctx = view.getContext();
-            Capture319 c =
-                    captureByUri319(uri);
-            String title = c != null
-                    ? captureDetail319(
-                            c.video, c.dateMs,
-                            c.durationMs,
-                            System
-                                    .currentTimeMillis())
-                    : "Capture";
-            new AlertDialog.Builder(ctx)
-                    .setTitle(title)
-                    .setItems(
-                            new String[]{
-                                    "Open",
-                                    "Share",
-                                    "Delete"},
-                            (d, which) -> {
-                                if (which == 0) {
-                                    openCapture319(
-                                            ctx,
-                                            uri);
-                                } else if (which
-                                        == 1) {
-                                    shareCapture319(
-                                            ctx,
-                                            uri);
-                                } else {
-                                    confirmDelete319(
-                                            view,
-                                            uri);
-                                }
-                            })
-                    .setNegativeButton(
-                            "Close", null)
-                    .show();
-        } catch (Throwable ignored) {
+        // 3.324: no AlertDialog (focus closed
+        // the ring); long-press arms the
+        // inline Delete confirm. Share/Edit
+        // are the viewer pills.
+        if (viewingUri319 != null) {
+            confirmDelete319(view,
+                    viewingUri319);
         }
     }
 
@@ -7082,32 +7240,60 @@ public final class CameraModule313 {
         }
     }
 
+    /** Pure 3.324: successor capture after
+     *  deleting index i from a newest-first
+     *  list of n: next item, previous when
+     *  deleting the last, -1 when none. */
+    public static int deleteNextIndex324(
+            int i, int n) {
+        if (n <= 1 || i < 0 || i >= n) {
+            return -1;
+        }
+        return i + 1 < n ? i + 1 : i - 1;
+    }
+
+    /** Marker: viewer-delete-next-3.324 */
+    public static String
+            viewerDeleteNext324Marker() {
+        return "viewer-delete-next-3.324";
+    }
+
     private static void confirmDelete319(
             View view, String uri) {
-        try {
-            new AlertDialog.Builder(
-                    view.getContext())
-                    .setTitle(
-                            "Delete capture?")
-                    .setMessage("This "
-                            + "removes the "
-                            + "photo/video "
-                            + "from the phone.")
-                    .setPositiveButton(
-                            "Delete",
-                            (d, w) ->
-                                    deleteCapture319(
-                                            view,
-                                            uri))
-                    .setNegativeButton(
-                            "Cancel", null)
-                    .show();
-        } catch (Throwable ignored) {
+        // 3.330 (Tim: "delete isn't
+        // working"): single tap deletes,
+        // no two-tap arm, no dialog
+        // (dialog focus closed ring).
+        deleteArmUri324 = null;
+        if (uri != null) {
+            deleteCapture319(view, uri);
         }
     }
 
     private static void deleteCapture319(
             View view, String uri) {
+        // Successor computed BEFORE removal,
+        // newest-first captures order.
+        String nextUri = null;
+        synchronized (captures319) {
+            int idx = -1;
+            for (int i = 0;
+                    i < captures319.size();
+                    i++) {
+                if (captures319.get(i).uri
+                        .equals(uri)) {
+                    idx = i;
+                    break;
+                }
+            }
+            int ni = deleteNextIndex324(idx,
+                    captures319.size());
+            if (ni >= 0) {
+                nextUri = captures319
+                        .get(ni).uri;
+            }
+        }
+        final String next324 = nextUri;
         new Thread(() -> {
             boolean ok = false;
             try {
@@ -7125,6 +7311,49 @@ public final class CameraModule313 {
                             u.getPath())
                             .delete();
                 }
+            } catch (android.app
+                    .RecoverableSecurityException
+                    rse) {
+                // Not the owner: system
+                // delete consent (API 29+).
+                try {
+                    android.app.Activity act330 =
+                            null;
+                    Context c330 = view
+                            .getContext();
+                    while (c330 instanceof
+                            android.content
+                                    .ContextWrapper) {
+                        if (c330 instanceof
+                                android.app
+                                        .Activity) {
+                            act330 = (android.app
+                                    .Activity)
+                                    c330;
+                            break;
+                        }
+                        c330 = ((android.content
+                                .ContextWrapper)
+                                c330)
+                                .getBaseContext();
+                    }
+                    if (act330 != null) {
+                        act330
+                                .startIntentSenderForResult(
+                                        rse.getUserAction()
+                                                .getActionIntent()
+                                                .getIntentSender(),
+                                        3301, null,
+                                        0, 0, 0);
+                        toast("Confirm delete");
+                    } else {
+                        toast("Delete needs "
+                                + "system confirm");
+                    }
+                } catch (Throwable ignored2) {
+                    toast("Delete failed");
+                }
+                return;
             } catch (Throwable ignored) {
             }
             if (ok) {
@@ -7134,11 +7363,53 @@ public final class CameraModule313 {
                                     uri));
                 }
                 ui().post(() -> {
-                    if (uri.equals(
-                            viewingUri319)) {
-                        clearViewing319();
-                    }
+                    // 3.324: display the next
+                    // capture, ring stays open;
+                    // none left -> live Modes.
                     refreshCapturesUi319();
+                    if (next324 != null
+                            && captureByUri319(
+                                    next324)
+                                    != null) {
+                        int at = 0;
+                        synchronized (
+                                captures319) {
+                            for (int i = 0;
+                                    i < captures319
+                                            .size();
+                                    i++) {
+                                if (captures319
+                                        .get(i).uri
+                                        .equals(
+                                                next324)) {
+                                    at = i + (level
+                                        == LV_GALLERY
+                                                ? 0
+                                                : 1);
+                                    break;
+                                }
+                            }
+                        }
+                        CameraMenu294
+                                .setSpin313(
+                                        view, at);
+                        viewingUri319 = null;
+                        setViewing319(view,
+                                next324);
+                    } else {
+                        clearViewing319();
+                        CameraMenu294
+                                .setSpin313(
+                                        view,
+                                        level
+                                                == LV_GALLERY
+                                                ? 0
+                                                : 0);
+                    }
+                    if (overlay != null) {
+                        overlay.invalidate();
+                    }
+                    view.invalidate();
                     toast("Deleted");
                 });
             } else {
