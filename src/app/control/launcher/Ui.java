@@ -315,6 +315,10 @@ public final class Ui {
             }
             Context context = dialog.getContext();
             refreshTheme(context);
+            // Finder plugin light palette must
+            // survive dialog styling while the
+            // Finder window is resumed.
+            FinderPlugin324.applyLight324(context);
             GradientDrawable gradientDrawable = new GradientDrawable();
             gradientDrawable.setShape(0);
             gradientDrawable.setColor(dialogPanelColor(context));

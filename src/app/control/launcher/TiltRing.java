@@ -104,6 +104,8 @@ public final class TiltRing {
         private final Listener listener;
         private SensorManager manager;
         private double neutralPitchDeg;
+        private double lastPitchDeg;
+        private boolean havePitch;
         private boolean paused;
         private boolean running;
         private Sensor sensor;
@@ -117,7 +119,14 @@ public final class TiltRing {
         }
 
         public void start() {
-            if (!this.running && TiltRing.enabled(this.appContext)) {
+            if (this.running) {
+                // 3.336: start on an already
+                // running controller must
+                // unpause (stuck-paused tilt).
+                this.paused = false;
+                return;
+            }
+            if (TiltRing.enabled(this.appContext)) {
                 this.sensor = TiltRing.findSensor(this.appContext);
                 if (this.sensor == null) {
                     return;
@@ -171,6 +180,32 @@ public final class TiltRing {
             }
         }
 
+        /** 3.335 (Tim): volume override
+         *  release re-baseline. Neutral
+         *  pitch is recaptured from the
+         *  current hold so tilt resumes
+         *  from zero speed at the current
+         *  angle -- no jump/fight after
+         *  volume rotation. */
+        public void rebaseline335() {
+            this.smoothedSpeed = 0.0d;
+            if (!this.running) {
+                start();
+                return;
+            }
+            // 3.336: instant re-baseline from
+            // last pitch; the old 600ms
+            // stillness recalibration left
+            // tilt dead after volume use.
+            if (this.havePitch) {
+                this.neutralPitchDeg = this.lastPitchDeg;
+                this.calibrating = false;
+            } else {
+                recalibrate();
+            }
+            this.paused = false;
+        }
+
         private void recalibrate() {
             this.calibrating = true;
             this.calibrateStartMs = SystemClock.uptimeMillis();
@@ -201,6 +236,8 @@ public final class TiltRing {
                 this.fz += d * (((double) sensorEvent.values[2]) - this.fz);
             }
             double dPitchDegrees = RingMath.pitchDegrees(this.fx, this.fy, this.fz);
+            this.lastPitchDeg = dPitchDegrees;
+            this.havePitch = true;
             if (!this.calibrating) {
                 if (this.paused) {
                     return;
@@ -216,15 +253,20 @@ public final class TiltRing {
                 }
                 return;
             }
-            if (RingZoom.tiltBaselineMoving261(dPitchDegrees, jUptimeMillis)) {
+            // 3.336: stillness preferred but
+            // hard 900ms deadline -- tilting
+            // during calibration must not
+            // leave tilt dead forever.
+            if (jUptimeMillis - this.calibrateStartMs < 900
+                    && RingZoom.tiltBaselineMoving261(dPitchDegrees, jUptimeMillis)) {
                 this.calibratePitchSum = 0.0d;
                 this.calibrateCount = 0;
-                this.calibrateStartMs = jUptimeMillis;
+                this.calibrateStartMs = jUptimeMillis - 300;
                 return;
             }
             this.calibratePitchSum += dPitchDegrees;
             this.calibrateCount++;
-            if (jUptimeMillis - this.calibrateStartMs >= 600 && this.calibrateCount > 0) {
+            if ((jUptimeMillis - this.calibrateStartMs >= 600 || jUptimeMillis - this.calibrateStartMs >= 900) && this.calibrateCount > 0) {
                 this.neutralPitchDeg = this.calibratePitchSum / ((double) this.calibrateCount);
                 this.calibrating = false;
             }

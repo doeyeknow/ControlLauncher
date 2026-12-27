@@ -173,8 +173,117 @@ public class ThemesPanel extends LinearLayout {
         linearLayoutRow4.addView(button5, new LinearLayout.LayoutParams(0, -2, 1.0f));
         linearLayoutRow4.addView(button6, new LinearLayout.LayoutParams(0, -2, 1.0f));
         addView(linearLayoutRow4, Ui.wrap(0, 8, 0, 0, activity));
+        addView(Ui.sectionLabel(activity, "Wireframe globe"));
+        addView(Ui.body(activity, "The Location wireframe globe on top of every main menu icon, in the same color as the icon it is on, with the map behind the Location globe. Works on all icon styles \u2014 Mac, Holographic 3D, Classic and every other pack \u2014 and does not need the Custom icons module. Off leaves clean artwork."));
+        LinearLayout linearLayoutRowWire = Ui.row(activity);
+        boolean zWireframe = IconPacks.wireframeGlobeEnabled(activity);
+        Button buttonWireOn = Ui.button(activity, "Wireframe on", zWireframe);
+        buttonWireOn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public final void onClick(View view) {
+                ThemesPanel.lambda$wireframe331(activity, true);
+            }
+        });
+        Button buttonWireOff = Ui.button(activity, "Off", !zWireframe);
+        buttonWireOff.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public final void onClick(View view) {
+                ThemesPanel.lambda$wireframe331(activity, false);
+            }
+        });
+        linearLayoutRowWire.addView(buttonWireOn, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        linearLayoutRowWire.addView(buttonWireOff, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        addView(linearLayoutRowWire, Ui.wrap(0, 8, 0, 0, activity));
+        addView(Ui.sectionLabel(activity, "Wiggle Stereoscopy"));
+        addView(Ui.body(activity, "Only the selected icon rapidly alternates three views at slightly different horizontal angles, like two eyes, in a locked loop \u2014 your brain reads the shift as depth and it pops holographic, with the wireframe interference lines. Every other icon, the mini ring, dock and slider bar stay still. Default on, 12 fps. At 10\u201315 fps each angle shows about 0.07\u20130.1 seconds: slower reads as a slideshow, faster blurs. Works on all icon styles; touch and selection do not move. Off leaves a clean still ring."));
+        addView(Ui.text(activity, "Wiggle mode", 15.0f, Ui.TEXT), Ui.wrap(0, 10, 0, 0, activity));
+        addView(Ui.body(activity, "Wireframe Stereowiggle: only the selected icon's wireframe globe layers wiggle, the icon stays still. Wireframe + Icon: the selected icon's globe and icon layers wiggle together inside its puck. Wireframe Icon + Depth Icon: wireframe in front, depth icon behind, moving opposite for stronger parallax. Off / Classic: clean still ring."));
+        addView(choiceRow(new String[][]{new String[]{IconPacks.WIGGLE_WIREFRAME, "Wireframe Stereowiggle"}, new String[]{IconPacks.WIGGLE_BOTH, "Wireframe + Icon"}, new String[]{IconPacks.WIGGLE_DEPTH, "Wireframe Icon + Depth Icon"}, new String[]{IconPacks.WIGGLE_OFF, "Off / Classic"}}, IconPacks.wiggleMode335(activity), new ChoiceSetter() {
+            @Override
+            public final void set(String str) {
+                IconPacks.setWiggleMode335(activity, str);
+                activity.recreate();
+            }
+        }));
+        // 3.337 (Tim): rate slider
+        // 10-100 fps continuous (tenths),
+        // value shown, persisted live.
+        // Visible steps are capped by the
+        // display refresh rate: above it
+        // the steps alias to a beat drift.
+        final TextView wiggleRateLabel337 =
+                Ui.text(activity,
+                        "Wiggle rate: "
+                                + String.format(
+                                        Locale.US,
+                                        "%.1f fps",
+                                        IconPacks
+                                                .wiggleRateFpsFloat337(
+                                                        activity)),
+                        15.0f, Ui.TEXT);
+        addView(wiggleRateLabel337,
+                Ui.wrap(0, 10, 0, 0, activity));
+        SeekBar wiggleRateBar337 =
+                new SeekBar(activity);
+        wiggleRateBar337.setMax(900);
+        wiggleRateBar337.setProgress(
+                IconPacks
+                        .wiggleRateTenths337(
+                                activity) - 100);
+        wiggleRateBar337
+                .setOnSeekBarChangeListener(
+                        new SeekBar
+                                .OnSeekBarChangeListener() {
+                            @Override
+                            public void
+                                    onProgressChanged(
+                                            SeekBar bar,
+                                            int progress,
+                                            boolean fromUser) {
+                                if (fromUser) {
+                                    int tenths =
+                                            progress
+                                                    + 100;
+                                    IconPacks
+                                            .setWiggleRateTenths337(
+                                                    activity,
+                                                    tenths);
+                                    wiggleRateLabel337
+                                            .setText(
+                                                    "Wiggle rate: "
+                                                            + String
+                                                                    .format(
+                                                                            Locale.US,
+                                                                            "%.1f fps",
+                                                                            tenths
+                                                                                    / 10f));
+                                }
+                            }
+
+                            @Override
+                            public void
+                                    onStartTrackingTouch(
+                                            SeekBar bar) {
+                            }
+
+                            @Override
+                            public void
+                                    onStopTrackingTouch(
+                                            SeekBar bar) {
+                            }
+                        });
+        addView(wiggleRateBar337);
+        addView(Ui.body(activity, "Slider from 10 to 100 fps, default 12. The display refresh rate caps the steps you can actually see \u2014 on a 60 Hz screen anything above 60 fps aliases into a slower beat drift instead of showing every step, and the ring redraw follows the rate while it is open, so high rates cost more battery."));
+        addView(sliderRow("Wiggle amplitude", IconPacks.wiggleAmplitudeDp(activity), 10, "dp", new SliderSetter() {
+            @Override
+            public final void set(int i3) {
+                IconPacks.setWiggleAmplitudeDp(activity, i3);
+            }
+        }));
         addView(Ui.sectionLabel(activity, "Menu icon pack"));
-        addView(Ui.body(activity, "Ten original styles for the ring, submenu and Settings icons. Pick one — it applies everywhere the menu draws."));
+        addView(Ui.body(activity, PersonalIcons325.present(activity)
+                ? "Mac is your personal icon pack (round in the ring, original artwork in Finder, rainbow spectrum rim by position; credits in About \u2192 Credits \u2192 Icons). Holographic 3D makes every icon dimensional and holographic. Every other pack is Control's original recreated icons. Pick one \u2014 it applies live everywhere, no restart. The Custom icons module must be ON for Mac and Holographic 3D to apply."
+                : "Original styles for the ring, submenu and Settings icons, including Holographic 3D for every icon. Pick one \u2014 it applies everywhere. The Custom icons module must be ON for Holographic 3D."));
         addView(menuPackGrid());
         addView(Ui.sectionLabel(activity, "App icon pack"));
         addView(Ui.body(activity, "Ten mask and frame styles keep the app's own artwork and change only the shape. Ten glyph packs change the image itself: apps are redrawn as original category glyphs (camera, mail, video, music, bank...) mapped from the app; unmapped apps keep their artwork, masked."));
@@ -669,6 +778,26 @@ public class ThemesPanel extends LinearLayout {
         activity.recreate();
     }
 
+    static void lambda$wiggle335(
+            Activity activity, boolean on) {
+        IconPacks.setWiggle(activity, on);
+        Toast.makeText(activity,
+                on ? "Wiggle Stereoscopy on"
+                        : "Wiggle Stereoscopy off",
+                0).show();
+        activity.recreate();
+    }
+
+    static void lambda$wireframe331(
+            Activity activity, boolean on) {
+        IconPacks.setWireframeGlobe(activity, on);
+        Toast.makeText(activity,
+                on ? "Wireframe globe on"
+                        : "Wireframe globe off",
+                0).show();
+        activity.recreate();
+    }
+
     static /* synthetic */ void lambda$new$6(Activity activity, String str) {
         int i;
         if ("glass".equals(str)) {
@@ -1134,17 +1263,30 @@ public class ThemesPanel extends LinearLayout {
         int i;
         LinearLayout linearLayoutColumn = Ui.column(this.act);
         String strMenuPackId = IconPacks.menuPackId(this.act);
+        // 3.327: Mac card only where the personal
+        // pack is actually in the APK.
+        java.util.List<IconPacks.MenuPack> packs327 =
+                new java.util.ArrayList<>();
+        for (IconPacks.MenuPack p : IconPacks.MENU_PACKS) {
+            if (PersonalIcons325.PACK_ID.equals(p.id)
+                    && !PersonalIcons325.present(this.act)) {
+                continue;
+            }
+            packs327.add(p);
+        }
+        IconPacks.MenuPack[] menuPacks327 =
+                packs327.toArray(new IconPacks.MenuPack[0]);
         int i2 = 0;
         int i3 = 4;
         int[] iArr = {0, 1, 4, 6};
         int i4 = 0;
-        while (i4 < IconPacks.MENU_PACKS.length) {
+        while (i4 < menuPacks327.length) {
             LinearLayout linearLayoutRow = Ui.row(this.act);
             int i5 = i4;
             i = i4 + 2;
-            while (i5 < Math.min(i, IconPacks.MENU_PACKS.length)) { // M2 loop exit restored
+            while (i5 < Math.min(i, menuPacks327.length)) { // M2 loop exit restored
                 {
-                    final IconPacks.MenuPack menuPack = IconPacks.MENU_PACKS[i5];
+                    final IconPacks.MenuPack menuPack = menuPacks327[i5];
                     LinearLayout linearLayoutPackCard = packCard(menuPack.name, menuPack.blurb, menuPack.id.equals(strMenuPackId));
                     LinearLayout linearLayoutRow2 = Ui.row(this.act);
                     linearLayoutRow2.setGravity(17);
@@ -1188,7 +1330,12 @@ public class ThemesPanel extends LinearLayout {
     /* JADX INFO: Access modifiers changed from: private */
     public /* synthetic */ void lambda$menuPackGrid$50(IconPacks.MenuPack menuPack, View view) {
         IconPacks.setMenuPack(this.act, menuPack.id);
-        Toast.makeText(this.act, "Menu icons: " + menuPack.name, 0).show();
+        boolean macBlocked327 = (PersonalIcons325.PACK_ID.equals(menuPack.id)
+                || HolographicIcons328.PACK_ID.equals(menuPack.id))
+                && !CustomIcons291.enabled(this.act);
+        Toast.makeText(this.act, macBlocked327
+                ? menuPack.name + " selected \u2014 turn Custom icons module ON to apply"
+                : "Menu icons: " + menuPack.name, 0).show();
         this.act.recreate();
     }
 
@@ -1280,6 +1427,19 @@ public class ThemesPanel extends LinearLayout {
 
     private Bitmap menuPackBitmap(IconPacks.MenuPack menuPack, int i) {
         int iDp = Ui.dp(this.act, 30.0f);
+        if (HolographicIcons328.PACK_ID.equals(menuPack.id)) {
+            String[] labels328 = {"Home", "Browser", "Apps", "Camera"};
+            int[] glyphs328 = {0, 1, 3, 15};
+            int idx328 = i == 0 ? 0 : i == 1 ? 1 : i == 4 ? 2 : 3;
+            return HolographicIcons328.bitmap(labels328[idx328], glyphs328[idx328], iDp, true, false);
+        }
+        if (PersonalIcons325.PACK_ID.equals(menuPack.id)) {
+            String[] labels327 = {"Home", "Browser", "Apps", "Camera"};
+            int idx327 = i == 0 ? 0 : i == 1 ? 1 : i == 4 ? 2 : 3;
+            Bitmap mac327 = PersonalIcons325.previewBitmap(
+                    this.act, labels327[idx327], iDp);
+            if (mac327 != null) return mac327;
+        }
         Bitmap bitmapCreateBitmap = Bitmap.createBitmap(iDp, iDp, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmapCreateBitmap);
         Paint paint = new Paint(1);
@@ -1360,6 +1520,14 @@ public class ThemesPanel extends LinearLayout {
 
     private Bitmap glyphBitmap(int i) {
         int iDp = Ui.dp(this.act, 26.0f);
+        if (PersonalIcons325.selected(this.act)) {
+            String[] labels327 = {"Home", "Browser", "Walkie", "Apps"};
+            if (i >= 0 && i < labels327.length) {
+                Bitmap mac327 = PersonalIcons325.previewBitmap(
+                        this.act, labels327[i], iDp);
+                if (mac327 != null) return mac327;
+            }
+        }
         Bitmap bitmapCreateBitmap = Bitmap.createBitmap(iDp, iDp, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmapCreateBitmap);
         Paint paint = new Paint(1);
