@@ -1,13 +1,9 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import android.content.Context;
 import android.security.keystore.KeyGenParameterSpec;
-import android.security.keystore.KeyProperties;
 import android.util.Base64;
-
-import org.json.JSONArray;
-import org.json.JSONObject;
-
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -15,264 +11,274 @@ import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.util.ArrayList;
 import java.util.List;
-
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
-/**
- * Camera storage (v1.31): the device-local camera list.
- *
- * - One JSON file, {@code cameras.json} in app-private
- *   storage. It is NOT part of the portable profile:
- *   profile export/import/wipe touch only
- *   {@code profile.json}, so camera addresses and
- *   credentials never travel with a profile. The UI says
- *   so on the Cameras page.
- * - Credentials are stored ONLY as AES-256-GCM ciphertext
- *   under an Android Keystore key (alias
- *   {@code control-cameras}, a separate alias from the
- *   wallet's — a wallet key problem must never take the
- *   cameras down with it, or vice versa). The seal/unseal
- *   path is the wallet's {@link WalletCrypto} core, the
- *   same cipher sourcing that survived the v1.12
- *   correction — no second crypto scheme. The key is NOT
- *   bound to user authentication (same reasoning as the
- *   wallet: the app gates display, the keystore keeps the
- *   ciphertext useless off this device).
- * - Credentials are never logged, never written in the
- *   clear anywhere, and never leave the device except in
- *   an Authorization header to the camera itself (or, for
- *   a shared camera, nowhere at all — the proxy serves
- *   JPEG bytes only).
- * - Last-good images live beside the file, one
- *   {@code cam-last/<id>.jpg} per camera, written
- *   atomically on each good fetch and deleted with the
- *   camera. They let an unreachable camera show its last
- *   picture honestly instead of a blank tile.
- * - Writes are atomic (tmp file + rename, the OwnLog /
- *   WalletStore pattern).
- */
 public final class CamStore {
-
     private static final String FILE_NAME = "cameras.json";
-    private static final String LAST_DIR = "cam-last";
     private static final String KEY_ALIAS = "control-cameras";
-    private static final int MAX_FILE_BYTES = 256_000;
+    private static final String LAST_DIR = "cam-last";
+    private static final int MAX_FILE_BYTES = 256000;
 
-    private CamStore() {}
-
-    // ---- key (WalletStore's spec, its own alias) ----
+    private CamStore() {
+    }
 
     private static SecretKey key() throws Exception {
-        KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
-        ks.load(null);
-        if (ks.containsAlias(KEY_ALIAS)) {
-            return (SecretKey) ks.getKey(KEY_ALIAS, null);
+        KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
+        keyStore.load(null);
+        if (!keyStore.containsAlias(KEY_ALIAS)) {
+            KeyGenerator keyGenerator = KeyGenerator.getInstance("AES", "AndroidKeyStore");
+            keyGenerator.init(new KeyGenParameterSpec.Builder(KEY_ALIAS, 3).setBlockModes("GCM").setEncryptionPaddings("NoPadding").setKeySize(256).setRandomizedEncryptionRequired(true).build());
+            return keyGenerator.generateKey();
         }
-        KeyGenerator gen = KeyGenerator.getInstance(
-                KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
-        gen.init(new KeyGenParameterSpec.Builder(KEY_ALIAS,
-                KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .setRandomizedEncryptionRequired(true)
-                .build());
-        return gen.generateKey();
+        return (SecretKey) keyStore.getKey(KEY_ALIAS, null);
     }
 
-    // ---- credentials through the wallet's crypto core ----
-
-    /** Seals "username\npassword" for storage. Empty
-     *  credentials seal to "" (no blob for a camera that
-     *  needs no login). */
-    public static String sealCreds(String username, String password) throws Exception {
-        if ((username == null || username.isEmpty())
-                && (password == null || password.isEmpty())) {
+    public static String sealCreds(String str, String str2) throws Exception {
+        if ((str == null || str.isEmpty()) && (str2 == null || str2.isEmpty())) {
             return "";
         }
-        byte[] blob = WalletCrypto.encrypt(key(),
-                CamRecord.joinCreds(username, password).getBytes(StandardCharsets.UTF_8));
-        return Base64.encodeToString(blob, Base64.NO_WRAP);
+        return Base64.encodeToString(WalletCrypto.encrypt(key(), CamRecord.joinCreds(str, str2).getBytes(StandardCharsets.UTF_8)), 2);
     }
 
-    /** Unseals a stored credential blob into
-     *  [username, password]. Empty blob = no credentials. */
-    public static String[] unsealCreds(String credCipher) throws Exception {
-        if (credCipher == null || credCipher.isEmpty()) return new String[]{"", ""};
-        byte[] blob = Base64.decode(credCipher, Base64.NO_WRAP);
-        String plain = new String(WalletCrypto.decrypt(key(), blob), StandardCharsets.UTF_8);
-        return CamRecord.splitCreds(plain);
+    public static String[] unsealCreds(String str) throws Exception {
+        if (str == null || str.isEmpty()) {
+            return new String[]{"", ""};
+        }
+        return CamRecord.splitCreds(new String(WalletCrypto.decrypt(key(), Base64.decode(str, 2)), StandardCharsets.UTF_8));
     }
 
-    // ---- file ----
-
-    /** Thrown when the stored file exists but cannot be
-     *  parsed — the UI surfaces it honestly instead of
-     *  silently dropping the camera list. */
     public static final class CorruptException extends Exception {
-        CorruptException(Throwable cause) { super(cause); }
-    }
-
-    private static JSONArray raw(Context c) throws Exception {
-        File file = new File(c.getFilesDir(), FILE_NAME);
-        if (!file.exists()) return new JSONArray();
-        try (FileInputStream in = new FileInputStream(file)) {
-            byte[] data = new byte[(int) Math.min(file.length(), MAX_FILE_BYTES)];
-            int read = 0;
-            while (read < data.length) {
-                int n = in.read(data, read, data.length - read);
-                if (n < 0) break;
-                read += n;
-            }
-            return new JSONArray(new String(data, 0, read, StandardCharsets.UTF_8));
+        CorruptException(Throwable th) {
+            super(th);
         }
     }
 
-    private static void write(Context c, JSONArray arr) throws Exception {
-        File tmp = new File(c.getFilesDir(), FILE_NAME + ".tmp");
-        try (FileOutputStream out = new FileOutputStream(tmp)) {
-            out.write(arr.toString().getBytes(StandardCharsets.UTF_8));
+    private static JSONArray raw(Context context) throws Exception {
+        File file = new File(context.getFilesDir(), FILE_NAME);
+        if (!file.exists()) {
+            return new JSONArray();
         }
-        File file = new File(c.getFilesDir(), FILE_NAME);
-        if (!tmp.renameTo(file)) {
-            try (FileOutputStream out = new FileOutputStream(file)) {
-                out.write(arr.toString().getBytes(StandardCharsets.UTF_8));
-            }
-            tmp.delete();
-        }
-    }
-
-    // ---- CRUD ----
-
-    public static synchronized List<CamRecord> list(Context c) throws CorruptException {
-        List<CamRecord> out = new ArrayList<>();
+        FileInputStream fileInputStream = new FileInputStream(file);
         try {
-            JSONArray arr = raw(c);
-            for (int i = 0; i < arr.length(); i++) {
-                CamRecord r = CamRecord.fromJson(arr.getJSONObject(i));
-                if (r != null) out.add(r);
+            int iMin = (int) Math.min(file.length(), 256000L);
+            byte[] bArr = new byte[iMin];
+            int i = 0;
+            while (i < iMin) {
+                int i2 = fileInputStream.read(bArr, i, iMin - i);
+                if (i2 < 0) {
+                    break;
+                }
+                i += i2;
             }
-        } catch (CorruptException e) {
-            throw e;
+            JSONArray jSONArray = new JSONArray(new String(bArr, 0, i, StandardCharsets.UTF_8));
+            fileInputStream.close();
+            return jSONArray;
+        } catch (Throwable th) {
+            try {
+                fileInputStream.close();
+            } catch (Throwable th2) {
+                th.addSuppressed(th2);
+            }
+            throw th;
+        }
+    }
+
+    private static void write(Context context, JSONArray jSONArray) throws Exception {
+        File file = new File(context.getFilesDir(), "cameras.json.tmp");
+        FileOutputStream fileOutputStream = new FileOutputStream(file);
+        try {
+            fileOutputStream.write(jSONArray.toString().getBytes(StandardCharsets.UTF_8));
+            fileOutputStream.close();
+            File file2 = new File(context.getFilesDir(), FILE_NAME);
+            if (!file.renameTo(file2)) {
+                FileOutputStream fileOutputStream2 = new FileOutputStream(file2);
+                try {
+                    fileOutputStream2.write(jSONArray.toString().getBytes(StandardCharsets.UTF_8));
+                    fileOutputStream2.close();
+                    file.delete();
+                } catch (Throwable th) {
+                    try {
+                        fileOutputStream2.close();
+                    } catch (Throwable th2) {
+                        th.addSuppressed(th2);
+                    }
+                    throw th;
+                }
+            }
+        } catch (Throwable th3) {
+            try {
+                fileOutputStream.close();
+            } catch (Throwable th4) {
+                th3.addSuppressed(th4);
+            }
+            throw th3;
+        }
+    }
+
+    public static synchronized List<CamRecord> list(Context context) throws CorruptException {
+        ArrayList arrayList;
+        try {
+            arrayList = new ArrayList();
+            try {
+                JSONArray jSONArrayRaw = raw(context);
+                for (int i = 0; i < jSONArrayRaw.length(); i++) {
+                    CamRecord camRecordFromJson = CamRecord.fromJson(jSONArrayRaw.getJSONObject(i));
+                    if (camRecordFromJson != null) {
+                        arrayList.add(camRecordFromJson);
+                    }
+                }
+            } catch (CorruptException e) {
+                throw e;
+            } catch (Exception e2) {
+                throw new CorruptException(e2);
+            }
+        } catch (Throwable th) {
+            throw th;
+        }
+        return arrayList;
+    }
+
+    public static synchronized CamRecord byId(Context context, String str) {
+        try {
+            for (CamRecord camRecord : list(context)) {
+                if (camRecord.id.equals(str)) {
+                    return camRecord;
+                }
+            }
         } catch (Exception e) {
-            throw new CorruptException(e);
-        }
-        return out;
-    }
-
-    public static synchronized CamRecord byId(Context c, String id) {
-        try {
-            for (CamRecord r : list(c)) {
-                if (r.id.equals(id)) return r;
-            }
-        } catch (Exception ignored) {
         }
         return null;
     }
 
-    /** Adds or replaces a record by id (the edit dialog
-     *  saves through here too — one write path). */
-    public static synchronized void save(Context c, CamRecord rec) throws Exception {
-        JSONArray arr = raw(c);
-        JSONArray next = new JSONArray();
-        boolean replaced = false;
-        for (int i = 0; i < arr.length(); i++) {
-            JSONObject o = arr.getJSONObject(i);
-            if (rec.id.equals(o.optString("id"))) {
-                next.put(rec.toJson());
-                replaced = true;
+    public static synchronized void save(Context context, CamRecord camRecord) throws Exception {
+        JSONArray jSONArrayRaw = raw(context);
+        JSONArray jSONArray = new JSONArray();
+        boolean z = false;
+        for (int i = 0; i < jSONArrayRaw.length(); i++) {
+            JSONObject jSONObject = jSONArrayRaw.getJSONObject(i);
+            if (camRecord.id.equals(jSONObject.optString("id"))) {
+                jSONArray.put(camRecord.toJson());
+                z = true;
             } else {
-                next.put(o);
+                jSONArray.put(jSONObject);
             }
         }
-        if (!replaced) next.put(rec.toJson());
-        write(c, next);
-    }
-
-    public static synchronized void delete(Context c, String id) throws Exception {
-        JSONArray arr = raw(c);
-        JSONArray next = new JSONArray();
-        for (int i = 0; i < arr.length(); i++) {
-            JSONObject o = arr.getJSONObject(i);
-            if (!id.equals(o.optString("id"))) next.put(o);
+        if (!z) {
+            jSONArray.put(camRecord.toJson());
         }
-        write(c, next);
-        deleteLastImage(c, id);
+        write(context, jSONArray);
     }
 
-    /** Records a successful fetch's timestamp without
-     *  touching anything else. Failures here are silent:
-     *  the timestamp is display-only. */
-    public static synchronized void markGood(Context c, String id, long whenMs) {
+    public static synchronized void delete(Context context, String str) throws Exception {
+        JSONArray jSONArrayRaw = raw(context);
+        JSONArray jSONArray = new JSONArray();
+        for (int i = 0; i < jSONArrayRaw.length(); i++) {
+            JSONObject jSONObject = jSONArrayRaw.getJSONObject(i);
+            if (!str.equals(jSONObject.optString("id"))) {
+                jSONArray.put(jSONObject);
+            }
+        }
+        write(context, jSONArray);
+        deleteLastImage(context, str);
+    }
+
+    public static synchronized void markGood(Context context, String str, long j) {
         try {
-            JSONArray arr = raw(c);
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject o = arr.getJSONObject(i);
-                if (id.equals(o.optString("id"))) {
-                    o.put("lastGoodAt", whenMs);
+            JSONArray jSONArrayRaw = raw(context);
+            for (int i = 0; i < jSONArrayRaw.length(); i++) {
+                JSONObject jSONObject = jSONArrayRaw.getJSONObject(i);
+                if (str.equals(jSONObject.optString("id"))) {
+                    jSONObject.put("lastGoodAt", j);
                     break;
                 }
             }
-            write(c, arr);
-        } catch (Exception ignored) {
+            write(context, jSONArrayRaw);
+        } catch (Exception e) {
         }
     }
 
-    // ---- last-good images ----
-
-    private static File lastImageFile(Context c, String id) {
-        File dir = new File(c.getFilesDir(), LAST_DIR);
-        return new File(dir, id + ".jpg");
+    private static File lastImageFile(Context context, String str) {
+        return new File(new File(context.getFilesDir(), LAST_DIR), str + ".jpg");
     }
 
-    /** Stores a last-good image atomically. Only JPEG-
-     *  looking bytes are stored (the caller validates). */
-    public static void storeLastImage(Context c, String id, byte[] jpeg) {
+    public static void storeLastImage(Context context, String str, byte[] bArr) {
         try {
-            File dir = new File(c.getFilesDir(), LAST_DIR);
-            dir.mkdirs();
-            File tmp = new File(dir, id + ".tmp");
-            try (FileOutputStream out = new FileOutputStream(tmp)) {
-                out.write(jpeg);
-            }
-            File dst = lastImageFile(c, id);
-            if (!tmp.renameTo(dst)) {
-                try (FileOutputStream out = new FileOutputStream(dst)) {
-                    out.write(jpeg);
+            File file = new File(context.getFilesDir(), LAST_DIR);
+            file.mkdirs();
+            File file2 = new File(file, str + ".tmp");
+            FileOutputStream fileOutputStream = new FileOutputStream(file2);
+            try {
+                fileOutputStream.write(bArr);
+                fileOutputStream.close();
+                File fileLastImageFile = lastImageFile(context, str);
+                if (!file2.renameTo(fileLastImageFile)) {
+                    FileOutputStream fileOutputStream2 = new FileOutputStream(fileLastImageFile);
+                    try {
+                        fileOutputStream2.write(bArr);
+                        fileOutputStream2.close();
+                        file2.delete();
+                    } catch (Throwable th) {
+                        try {
+                            fileOutputStream2.close();
+                        } catch (Throwable th2) {
+                            th.addSuppressed(th2);
+                        }
+                        throw th;
+                    }
                 }
-                tmp.delete();
+            } catch (Throwable th3) {
+                try {
+                    fileOutputStream.close();
+                } catch (Throwable th4) {
+                    th3.addSuppressed(th4);
+                }
+                throw th3;
             }
-        } catch (Exception ignored) {
+        } catch (Exception e) {
         }
     }
 
-    /** Reads the last-good image, or null when there is
-     *  none. Capped — a corrupt oversized file is ignored. */
-    public static byte[] lastImage(Context c, String id) {
+    public static byte[] lastImage(Context context, String str) {
         try {
-            File f = lastImageFile(c, id);
-            if (!f.exists() || f.length() > 8L * 1024 * 1024) return null;
-            byte[] data = new byte[(int) f.length()];
-            try (FileInputStream in = new FileInputStream(f)) {
-                int read = 0;
-                while (read < data.length) {
-                    int n = in.read(data, read, data.length - read);
-                    if (n < 0) break;
-                    read += n;
+            File fileLastImageFile = lastImageFile(context, str);
+            if (fileLastImageFile.exists() && fileLastImageFile.length() <= 8388608) {
+                int length = (int) fileLastImageFile.length();
+                byte[] bArr = new byte[length];
+                FileInputStream fileInputStream = new FileInputStream(fileLastImageFile);
+                int i = 0;
+                while (i < length) {
+                    try {
+                        int i2 = fileInputStream.read(bArr, i, length - i);
+                        if (i2 < 0) {
+                            break;
+                        }
+                        i += i2;
+                    } catch (Throwable th) {
+                        try {
+                            fileInputStream.close();
+                        } catch (Throwable th2) {
+                            th.addSuppressed(th2);
+                        }
+                        throw th;
+                    }
                 }
+                fileInputStream.close();
+                return bArr;
             }
-            return data;
+            return null;
         } catch (Exception e) {
             return null;
         }
     }
 
-    public static void deleteLastImage(Context c, String id) {
+    public static void deleteLastImage(Context context, String str) {
         try {
-            lastImageFile(c, id).delete();
-            new File(new File(c.getFilesDir(), LAST_DIR), id + ".tmp").delete();
-        } catch (Exception ignored) {
+            lastImageFile(context, str).delete();
+            new File(new File(context.getFilesDir(), LAST_DIR), str + ".tmp").delete();
+        } catch (Exception e) {
         }
     }
 }

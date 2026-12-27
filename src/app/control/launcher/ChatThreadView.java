@@ -1,434 +1,623 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.graphics.Bitmap;
+import android.content.DialogInterface;
+import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.EditText;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ListAdapter;
 import android.widget.ListView;
 import android.widget.PopupMenu;
 import android.widget.TextView;
 import android.widget.Toast;
-
-import org.json.JSONObject;
-
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import org.json.JSONObject;
 
-/**
- * One relay conversation (v1.3's RoomActivity, rehomed into the Chat
- * pager page in v1.5): a chat channel or a DM, per PROTOCOL.md. A
- * poll loop (every ~3s while the thread is open AND its page is
- * shown) pulls after the persisted per-channel cursor; sends post
- * immediately with a UUID clientMsgId and echo locally, the pull
- * dedupes by clientMsgId.
- *
- * Everything on the wire and on the server is a sealed blob
- * (AES-256-GCM under the conversation's channel key). Plaintext lives
- * only on member devices. The note under the title says exactly that
- * — and what it does not claim.
- *
- * The view is built once by ChatPage and kept: opening a conversation
- * resets the message state exactly like a fresh RoomActivity did;
- * swiping away from the page only pauses the poll, it does not tear
- * the thread down.
- */
 public class ChatThreadView extends LinearLayout {
+    private final Activity act;
+    private MsgAdapter adapter;
+    private String channelId;
+    private byte[] channelKey;
+    private String channelKeyB64;
+    private View composerAnchor;
+    private ListView list;
+    private Listener listener;
+    private final List<Msg> messages;
+    private boolean open;
+    private boolean pageActive;
+    private String peerPub;
+    private final Handler poll;
+    private boolean polling;
+    private boolean pulling;
+    private final Set<String> seenCmids;
+    private final Set<String> seenKeys;
+    private Button shareButton;
+    private TextView status;
+    private final Runnable tick;
+    private String title;
+    private TextView titleView;
 
-    /** The thread's own Back affordance (the page also gets the
-     *  system Back via MainActivity). */
     public interface Listener {
         void onCloseThread();
+
+        void onOpenConversation(String str, String str2, String str3, String str4);
     }
 
     static final class Msg {
+        String ciphertext;
+        boolean coded;
+        boolean failed;
+        KeyInvite.Invite invite;
+        boolean mine;
+        long seq;
+        long ts;
+        boolean undecryptable;
+        String wire;
+        String wordNote;
         String senderPub = "";
         String senderName = "";
         String text = "";
         String cmid = "";
-        boolean mine;
-        boolean undecryptable;
-        /** v1.28: non-null when the text arrived word-coded
-         *  with a dictionary this build cannot decode. */
-        String wordNote;
-        /** v1.32: the wire form exactly as sent/received —
-         *  null when unrecorded (a message this build never
-         *  saw the plaintext of). Never a re-encode. */
-        String wire;
-        /** v1.32: the original text's byte count (-1 when
-         *  unknown, i.e. an undecoded payload). */
         int plainBytes = -1;
-        /** v1.32: whether the payload arrived coded. */
-        boolean coded;
-    }
 
-    private final Activity act;
-    private Listener listener;
-
-    private String channelId = "";
-    private String channelKeyB64;
-    private byte[] channelKey;
-    private String title = "";
-    private final List<Msg> messages = new ArrayList<>();
-    private final Set<String> seenCmids = new HashSet<>();
-    private MsgAdapter adapter;
-    private ListView list;
-    private TextView status;
-    private TextView titleView;
-    private Button shareButton;
-    private View composerAnchor;
-    private boolean open;
-    private boolean pageActive;
-    private final Handler poll = new Handler(Looper.getMainLooper());
-    private boolean polling;
-    private boolean pulling;
-    private final Runnable tick = new Runnable() {
-        @Override public void run() {
-            if (!polling) return;
-            pullNow();
-            poll.postDelayed(this, 3000);
+        Msg() {
         }
-    };
-
-    public ChatThreadView(Activity host) {
-        super(host);
-        this.act = host;
-        setOrientation(LinearLayout.VERTICAL);
-        int pad = Ui.dp(act, 16);
-        setPadding(pad, Ui.dp(act, 16), pad, Ui.dp(act, 12));
-
-        LinearLayout head = Ui.row(act);
-        Button back = Ui.smallButton(act, "‹ Chats");
-        back.setOnClickListener(v -> {
-            if (listener != null) listener.onCloseThread();
-        });
-        head.addView(back);
-        titleView = Ui.text(act, "Chat", 22, Ui.TEXT);
-        head.addView(titleView, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        shareButton = Ui.smallButton(act, "Share key");
-        shareButton.setOnClickListener(v -> shareKeySound());
-        head.addView(shareButton);
-        addView(head);
-        TextView note = Ui.text(act,
-                "Sealed with this conversation's channel key (AES-256-GCM). "
-                + "The relay stores ciphertext only — it can see who talks "
-                + "and when, never what's said. Anyone holding the channel "
-                + "key can read: it is not Signal-grade end-to-end encryption.",
-                12, Ui.DIM);
-        note.setTypeface(android.graphics.Typeface.MONOSPACE);
-        addView(note, Ui.wrap(0, 4, 0, 0, act));
-        status = Ui.text(act, "", 13, Ui.ACCENT);
-        addView(status);
-
-        list = new ListView(act);
-        list.setDivider(null);
-        adapter = new MsgAdapter();
-        list.setAdapter(adapter);
-        // v1.32: long-press a message to view the encoded
-        // form that actually went over the wire.
-        list.setOnItemLongClickListener((p, v, pos, id) -> {
-            showMessageMenu(v, messages.get(pos));
-            return true;
-        });
-        addView(list, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        LinearLayout composer = new LinearLayout(act);
-        composer.setOrientation(LinearLayout.HORIZONTAL);
-        EditText input = Ui.input(act, "Message");
-        composer.addView(input, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Button send = Ui.button(act, "Send", true);
-        send.setOnClickListener(v -> {
-            String text = input.getText().toString().trim();
-            if (text.isEmpty()) return;
-            input.setText("");
-            sendText(text);
-        });
-        composer.addView(send);
-        composerAnchor = composer;
-        addView(composer, Ui.wrap(0, 8, 0, 0, act));
     }
 
-    public void setListener(Listener l) {
-        listener = l;
+    public ChatThreadView(Activity activity) {
+        super(activity);
+        this.channelId = "";
+        this.title = "";
+        this.peerPub = "";
+        this.messages = new ArrayList();
+        this.seenCmids = new HashSet();
+        this.seenKeys = new HashSet();
+        this.poll = new Handler(Looper.getMainLooper());
+        this.tick = new Runnable() { // from class: app.control.launcher.ChatThreadView.1
+            @Override // java.lang.Runnable
+            public void run() {
+                if (ChatThreadView.this.polling) {
+                    ChatThreadView.this.pullNow();
+                    ChatThreadView.this.poll.postDelayed(this, 3000L);
+                }
+            }
+        };
+        this.act = activity;
+        setOrientation(1);
+        int iDp = Ui.dp(this.act, 16.0f);
+        setPadding(iDp, Ui.dp(this.act, 16.0f), iDp, Ui.dp(this.act, 12.0f));
+        LinearLayout linearLayoutRow = Ui.row(this.act);
+        Button buttonSmallButton = Ui.smallButton(this.act, "‹ Chats");
+        buttonSmallButton.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.ChatThreadView$$ExternalSyntheticLambda1
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                ChatThreadView.this.lambda$new$0(view);
+            }
+        });
+        linearLayoutRow.addView(buttonSmallButton);
+        this.titleView = Ui.text(this.act, "Chat", 22.0f, Ui.TEXT);
+        linearLayoutRow.addView(this.titleView, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        this.shareButton = Ui.smallButton(this.act, "Share key");
+        this.shareButton.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.ChatThreadView$$ExternalSyntheticLambda2
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                ChatThreadView.this.lambda$new$1(view);
+            }
+        });
+        linearLayoutRow.addView(this.shareButton);
+        addView(linearLayoutRow);
+        TextView textViewText = Ui.text(this.act, "Sealed with this conversation's channel key (AES-256-GCM). The relay stores ciphertext only — it can see who talks and when, never what's said. Anyone holding the channel key can read: it is not Signal-grade end-to-end encryption.", 12.0f, Ui.DIM);
+        textViewText.setTypeface(Typeface.MONOSPACE);
+        addView(textViewText, Ui.wrap(0, 4, 0, 0, this.act));
+        this.status = Ui.text(this.act, "", 13.0f, Ui.ACCENT);
+        addView(this.status);
+        this.list = new ListView(this.act);
+        this.list.setDivider(null);
+        this.adapter = new MsgAdapter();
+        this.list.setAdapter((ListAdapter) this.adapter);
+        this.list.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() { // from class: app.control.launcher.ChatThreadView$$ExternalSyntheticLambda3
+            @Override // android.widget.AdapterView.OnItemLongClickListener
+            public final boolean onItemLongClick(AdapterView adapterView, View view, int i, long j) {
+                return ChatThreadView.this.lambda$new$2(adapterView, view, i, j);
+            }
+        });
+        addView(this.list, new LinearLayout.LayoutParams(-1, 0, 1.0f));
+        LinearLayout linearLayout = new LinearLayout(this.act);
+        linearLayout.setOrientation(0);
+        final EditText editTextInput = Ui.input(this.act, "Message");
+        linearLayout.addView(editTextInput, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        Button button = Ui.button(this.act, "Send", true);
+        button.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.ChatThreadView$$ExternalSyntheticLambda4
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                ChatThreadView.this.lambda$new$3(editTextInput, view);
+            }
+        });
+        linearLayout.addView(button);
+        this.composerAnchor = linearLayout;
+        addView(linearLayout, Ui.wrap(0, 8, 0, 0, this.act));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$0(View view) {
+        if (this.listener != null) {
+            this.listener.onCloseThread();
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$1(View view) {
+        shareKeySound();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ boolean lambda$new$2(AdapterView adapterView, View view, int i, long j) {
+        showMessageMenu(view, this.messages.get(i));
+        return true;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$3(EditText editText, View view) {
+        String strTrim = editText.getText().toString().trim();
+        if (strTrim.isEmpty()) {
+            return;
+        }
+        editText.setText("");
+        sendText(strTrim);
+    }
+
+    public void setListener(Listener listener) {
+        this.listener = listener;
     }
 
     public boolean isOpen() {
-        return open;
+        return this.open;
     }
 
-    /**
-     * Open a conversation. Resets the message state exactly like a
-     * fresh RoomActivity: the persisted cursor decides what the pull
-     * brings in. The DM member-add and registration kick off here,
-     * as they did in RoomActivity.onCreate.
-     */
-    public void open(String channelId, String channelKeyB64, String name,
-                     String peerPub) {
-        this.channelId = channelId == null ? "" : channelId;
-        this.channelKeyB64 = channelKeyB64;
-        this.title = name == null ? "Chat" : name;
-        this.channelKey = RelayIds.decodeKey(channelKeyB64);
-        titleView.setText(this.title);
-        shareButton.setVisibility(
-                channelKey != null && this.channelId.startsWith("chat:")
-                        ? View.VISIBLE : View.GONE);
-        status.setText("");
-        messages.clear();
-        seenCmids.clear();
-        adapter.notifyDataSetChanged();
-        open = true;
-
-        // DM membership (PROTOCOL §5.1): opening the conversation adds
-        // the other party — creating the channel when we're first.
-        if (peerPub != null && !peerPub.isEmpty()) {
-            RelayClient.addMemberQuiet(act, this.channelId, peerPub);
+    public void open(String str, String str2, String str3, String str4) {
+        if (str == null) {
+            str = "";
         }
-        RelayClient.ensureRegistered(act);
+        this.channelId = str;
+        this.channelKeyB64 = str2;
+        this.peerPub = str4 == null ? "" : str4;
+        if (str3 == null) {
+            str3 = "Chat";
+        }
+        this.title = str3;
+        this.channelKey = RelayIds.decodeKey(str2);
+        this.titleView.setText(this.title);
+        this.shareButton.setVisibility((this.channelKey == null || !this.channelId.startsWith("chat:")) ? 8 : 0);
+        this.status.setText("");
+        this.messages.clear();
+        this.seenCmids.clear();
+        this.seenKeys.clear();
+        Iterator<JSONObject> it = ChatStore.history(this.act, this.channelId, this.channelKey).iterator();
+        while (it.hasNext()) {
+            Msg msgMsgFromEntry = msgFromEntry(it.next());
+            this.messages.add(msgMsgFromEntry);
+            if (!msgMsgFromEntry.cmid.isEmpty()) {
+                this.seenCmids.add(msgMsgFromEntry.cmid);
+                this.seenKeys.add("cmid:" + msgMsgFromEntry.cmid);
+            }
+            if (msgMsgFromEntry.seq > 0) {
+                this.seenKeys.add("seq:" + msgMsgFromEntry.seq);
+            }
+        }
+        this.adapter.notifyDataSetChanged();
+        if (!this.messages.isEmpty()) {
+            this.list.setSelection(this.messages.size() - 1);
+        }
+        this.open = true;
+        refreshVisibility();
+        if (str4 != null && !str4.isEmpty()) {
+            RelayClient.addMemberQuiet(this.act, this.channelId, str4);
+        }
+        RelayClient.ensureRegistered(this.act);
         updatePolling();
-        if (polling) pullNow();
+        if (this.polling) {
+            pullNow();
+        }
     }
 
-    /** Close the thread (back to the conversation list). */
     public void close() {
-        open = false;
+        this.open = false;
+        refreshVisibility();
         updatePolling();
     }
 
-    /** The hosting page is shown/hidden — polling follows it, so the
-     *  relay is never polled for chat while another page is up. */
-    public void setPageActive(boolean active) {
-        pageActive = active;
+    public void setPageActive(boolean z) {
+        this.pageActive = z;
+        refreshVisibility();
         updatePolling();
-        if (polling) pullNow();
+        if (this.polling) {
+            pullNow();
+        }
     }
 
     public void destroy() {
-        open = false;
-        polling = false;
-        poll.removeCallbacks(tick);
+        this.open = false;
+        refreshVisibility();
+        this.polling = false;
+        this.poll.removeCallbacks(this.tick);
+    }
+
+    private void refreshVisibility() {
+        String str = (this.open && this.pageActive) ? this.channelId : "";
+        MessageNotifier.setOpenChatChannel(str);
+        SubscriptionService.setForegroundChatChannel(str);
     }
 
     private void updatePolling() {
-        boolean want = open && pageActive;
-        if (want == polling) return;
-        polling = want;
-        poll.removeCallbacks(tick);
-        if (polling) poll.postDelayed(tick, 3000);
-    }
-
-    /** The message list and the composer own their horizontal
-     *  gestures (coords relative to the hosting ChatPage). */
-    boolean ownsGestureWithin(View page, float x, float y) {
-        return inside(page, list, x, y) || inside(page, composerAnchor, x, y);
-    }
-
-    private boolean inside(View page, View v, float x, float y) {
-        if (v == null) return false;
-        int[] mine = new int[2];
-        int[] its = new int[2];
-        page.getLocationOnScreen(mine);
-        v.getLocationOnScreen(its);
-        float lx = its[0] - mine[0];
-        float ly = its[1] - mine[1];
-        return x >= lx && x < lx + v.getWidth() && y >= ly && y < ly + v.getHeight();
-    }
-
-    // ---- pull ----
-
-    private void pullNow() {
-        if (pulling || channelId.isEmpty()) return;
-        pulling = true;
-        final long after = RelayClient.cursor(act, channelId);
-        RelayClient.pull(act, channelId, after, 200, new RelayClient.Cb<RelayCore.PullResult>() {
-            @Override public void ok(RelayCore.PullResult r) {
-                pulling = false;
-                boolean added = ingest(r);
-                RelayClient.setCursor(act, channelId, r.nextAfter);
-                if (added) {
-                    adapter.notifyDataSetChanged();
-                    list.setSelection(messages.size() - 1);
-                }
-                if (!r.messages.isEmpty()) status.setText("");
-            }
-
-            @Override public void err(String code, String message) {
-                pulling = false;
-                if ("not_a_member".equals(code)) {
-                    status.setText("You're not a member of this channel yet — "
-                            + "the person who shared the key must add your "
-                            + "profile key: " + Profile.relayShortFingerprint(act));
-                } else if ("channel_not_found".equals(code)) {
-                    status.setText("This channel doesn't exist on the relay "
-                            + "yet — it is created by the first member-add "
-                            + "or message.");
-                } else if ("unregistered_device".equals(code)) {
-                    RelayClient.register(act, new RelayClient.Cb<Boolean>() {
-                        @Override public void ok(Boolean created) { }
-                        @Override public void err(String c2, String m2) { }
-                    });
-                    status.setText("Registering this profile key with the relay…");
-                }
-            }
-        });
-    }
-
-    private boolean ingest(RelayCore.PullResult r) {
-        boolean added = false;
-        String myPub = RelayClient.myPub(act);
-        for (RelayCore.Msg m : r.messages) {
-            if (!m.clientMsgId.isEmpty() && !seenCmids.add(m.clientMsgId)) continue;
-            Msg msg = new Msg();
-            msg.senderPub = m.sender;
-            msg.mine = myPub.equals(m.sender);
-            msg.cmid = m.clientMsgId;
-            msg.senderName = msg.mine ? "You" : ContactCard.senderName(act, m.sender);
-            try {
-                String plain = channelKey == null
-                        // Open/unkeyed: the blob is the plaintext itself.
-                        ? new String(RelayKeys.b64StdDecode(m.ciphertext),
-                                StandardCharsets.UTF_8)
-                        : new String(RelayCrypto.open(channelKey, m.ciphertext),
-                                StandardCharsets.UTF_8);
-                // v1.28: both branches unwrap, so a word-coded
-                // message decodes on an unkeyed channel exactly
-                // as on a keyed one. Side effect, and an
-                // improvement: a plain envelope on an unkeyed
-                // channel now shows its text, not its JSON.
-                ChatEnvelope.Unwrapped u = ChatEnvelope.unwrap(plain);
-                msg.text = u.text;
-                msg.wordNote = u.wordNote;
-                // v1.32: the wire form as received, never a
-                // re-encode; an undecoded payload's original
-                // size is unknown.
-                msg.wire = u.wire;
-                msg.coded = u.coded;
-                msg.plainBytes = u.wordNote != null ? -1
-                        : u.text.getBytes(StandardCharsets.UTF_8).length;
-                // v1.29: clean decodes teach the table their
-                // new words, and adopted teach-block codes
-                // mark this conversation taught.
-                DictStore.noteReceived(channelId,
-                        new WordDict.Result(u.text, u.wordNote, u.adopted));
-            } catch (Exception e) {
-                msg.undecryptable = true;
-            }
-            if (msg.undecryptable) {
-                msg.text = "Sealed message — can't open it with this "
-                        + "conversation's key.";
-            }
-            messages.add(msg);
-            added = true;
+        boolean z = this.open && this.pageActive;
+        if (z == this.polling) {
+            return;
         }
-        return added;
+        this.polling = z;
+        this.poll.removeCallbacks(this.tick);
+        if (this.polling) {
+            this.poll.postDelayed(this.tick, 3000L);
+        }
     }
 
-    /** The long-press menu for one message (v1.32): the
-     *  encoded view shows the recorded wire form, never a
-     *  re-encode. An undecryptable message has no recorded
-     *  form — the dialog says so honestly. */
-    private void showMessageMenu(View anchor, Msg m) {
-        PopupMenu menu = new PopupMenu(act, anchor);
-        menu.getMenu().add("View encoded message");
-        menu.setOnMenuItemClickListener(item -> {
-            EncodedMessageDialog.show(act, m.wire, m.plainBytes, m.coded,
-                    m.wordNote, m.text, null);
-            return true;
+    boolean ownsGestureWithin(View view, float f, float f2) {
+        return inside(view, this.list, f, f2) || inside(view, this.composerAnchor, f, f2);
+    }
+
+    private boolean inside(View view, View view2, float f, float f2) {
+        if (view2 == null) {
+            return false;
+        }
+        int[] iArr = new int[2];
+        int[] iArr2 = new int[2];
+        view.getLocationOnScreen(iArr);
+        view2.getLocationOnScreen(iArr2);
+        float f3 = iArr2[0] - iArr[0];
+        float f4 = iArr2[1] - iArr[1];
+        if (f < f3 || f >= f3 + view2.getWidth() || f2 < f4 || f2 >= f4 + view2.getHeight()) {
+            return false;
+        }
+        return true;
+    }
+
+    private Msg msgFromEntry(JSONObject jSONObject) {
+        Msg msg = new Msg();
+        msg.cmid = jSONObject.optString("cmid", "");
+        msg.seq = jSONObject.optLong("seq", 0L);
+        msg.ts = jSONObject.optLong("ts", 0L);
+        msg.senderPub = jSONObject.optString("sender", "");
+        msg.mine = jSONObject.optBoolean("mine", false);
+        msg.senderName = msg.mine ? "You" : ContactCard.senderName(this.act, msg.senderPub);
+        msg.text = jSONObject.optString("text", "");
+        msg.wire = jSONObject.has("wire") ? jSONObject.optString("wire", null) : null;
+        msg.plainBytes = jSONObject.optInt("plainBytes", -1);
+        msg.coded = jSONObject.optBoolean("coded", false);
+        msg.wordNote = jSONObject.has("wordNote") ? jSONObject.optString("wordNote", null) : null;
+        msg.ciphertext = jSONObject.optString("ciphertext", "");
+        msg.undecryptable = jSONObject.optBoolean("undecryptable", false);
+        msg.failed = jSONObject.optBoolean(SentReplies.FAILED, false);
+        msg.invite = KeyInvite.fromJsonText(jSONObject.optString("invite", ""));
+        if (msg.undecryptable) {
+            msg.text = ChatStore.SEALED_TEXT;
+        }
+        return msg;
+    }
+
+    private JSONObject entryFromMsg(Msg msg) {
+        return ChatStore.entry(msg.cmid, msg.seq, msg.senderPub, msg.mine, msg.ts, msg.text, msg.wire, msg.plainBytes, msg.coded, msg.wordNote, msg.undecryptable ? msg.ciphertext : null, msg.undecryptable, msg.failed, msg.invite == null ? null : msg.invite.toJson().toString());
+    }
+
+    private static long parseRelayTs(String str) {
+        if (str == null || str.isEmpty()) {
+            return System.currentTimeMillis();
+        }
+        try {
+            return Instant.parse(str).toEpochMilli();
+        } catch (Exception e) {
+            return System.currentTimeMillis();
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void pullNow() {
+        if (this.pulling || this.channelId.isEmpty()) {
+            return;
+        }
+        this.pulling = true;
+        RelayClient.pull(this.act, this.channelId, RelayClient.cursor(this.act, this.channelId), 200, new RelayClient.Cb<RelayCore.PullResult>() { // from class: app.control.launcher.ChatThreadView.2
+            @Override // app.control.launcher.RelayClient.Cb
+            public void ok(RelayCore.PullResult pullResult) {
+                ChatThreadView.this.pulling = false;
+                boolean zIngest = ChatThreadView.this.ingest(pullResult);
+                RelayClient.setCursor(ChatThreadView.this.act, ChatThreadView.this.channelId, pullResult.nextAfter);
+                if (zIngest) {
+                    ChatThreadView.this.adapter.notifyDataSetChanged();
+                    ChatThreadView.this.list.setSelection(ChatThreadView.this.messages.size() - 1);
+                }
+                if (!pullResult.messages.isEmpty()) {
+                    ChatThreadView.this.status.setText("");
+                }
+            }
+
+            @Override // app.control.launcher.RelayClient.Cb
+            public void err(String str, String str2) {
+                ChatThreadView.this.pulling = false;
+                if ("not_a_member".equals(str)) {
+                    ChatThreadView.this.status.setText("You're not a member of this channel yet — ask a member to send you a chat invite (it adds you automatically), or share your profile key: " + Profile.relayShortFingerprint(ChatThreadView.this.act));
+                } else if ("channel_not_found".equals(str)) {
+                    ChatThreadView.this.status.setText("This channel doesn't exist on the relay yet — it is created by the first member-add or message.");
+                } else if ("unregistered_device".equals(str)) {
+                    RelayClient.register(ChatThreadView.this.act, new RelayClient.Cb<Boolean>() { // from class: app.control.launcher.ChatThreadView.2.1
+                        @Override // app.control.launcher.RelayClient.Cb
+                        public void ok(Boolean bool) {
+                        }
+
+                        @Override // app.control.launcher.RelayClient.Cb
+                        public void err(String str3, String str4) {
+                        }
+                    });
+                    ChatThreadView.this.status.setText("Registering this profile key with the relay…");
+                }
+            }
         });
-        menu.show();
     }
 
-    // ---- send ----
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX WARN: Code duplicated, block: B:11:0x0052  */
+    /* JADX WARN: Code duplicated, block: B:13:0x006d  */
+    /* JADX WARN: Code duplicated, block: B:9:0x004c  */
+    public boolean ingest(RelayCore.PullResult pullResult) {
+        String strMyPub = RelayClient.myPub(this.act);
+        Msg msg = null;
+        ChatIngest.Decoded decoded = null;
+        boolean z2 = false;
+        for (RelayCore.Msg msg2 : pullResult.messages) {
+            // M2: jadx dropped seen-flag assignments; seen = cmid or seq known
+            boolean z = (!msg2.clientMsgId.isEmpty() && this.seenKeys.contains("cmid:" + msg2.clientMsgId))
+                    || (msg2.seq > 0 && this.seenKeys.contains("seq:" + msg2.seq));
+            if (!z) {
+                Msg msg3 = new Msg();
+                msg3.senderPub = msg2.sender;
+                msg3.mine = strMyPub.equals(msg2.sender);
+                msg3.cmid = msg2.clientMsgId;
+                msg3.seq = msg2.seq;
+                msg3.ts = parseRelayTs(msg2.createdAt);
+                msg3.senderName = msg3.mine ? "You" : ContactCard.senderName(this.act, msg2.sender);
+                ChatIngest.Decoded decodedDecode = ChatIngest.decode(this.channelKey, msg2.ciphertext);
+                if (decodedDecode.card != null) {
+                    if (!msg3.mine) {
+                        ContactCard.applyDetails(this.act, msg2.sender, CardDetails.fromJson(decodedDecode.card));
+                    }
+                    if (!msg3.cmid.isEmpty()) {
+                        this.seenCmids.add(msg3.cmid);
+                        this.seenKeys.add("cmid:" + msg3.cmid);
+                    }
+                    if (msg3.seq > 0) {
+                        this.seenKeys.add("seq:" + msg3.seq);
+                    }
+                } else if (decodedDecode.presence != null) {
+                    if (!msg3.mine) {
+                        PresenceStore.put(this.act, msg2.sender, decodedDecode.presence);
+                    }
+                    if (!msg3.cmid.isEmpty()) {
+                        this.seenCmids.add(msg3.cmid);
+                        this.seenKeys.add("cmid:" + msg3.cmid);
+                    }
+                    if (msg3.seq > 0) {
+                        this.seenKeys.add("seq:" + msg3.seq);
+                    }
+                } else {
+                    msg3.text = decodedDecode.text;
+                    msg3.wordNote = decodedDecode.wordNote;
+                    msg3.wire = decodedDecode.wire;
+                    msg3.coded = decodedDecode.coded;
+                    msg3.plainBytes = decodedDecode.plainBytes;
+                    msg3.invite = decodedDecode.invite;
+                    msg3.undecryptable = decodedDecode.undecryptable;
+                    msg3.ciphertext = decodedDecode.ciphertext;
+                    if (decodedDecode.dictResult != null) {
+                        DictStore.noteReceived(this.channelId, decodedDecode.dictResult);
+                    }
+                    if (ChatStore.append(this.act, this.channelId, entryFromMsg(msg3)) && !msg3.mine) {
+                        msg = msg3;
+                        decoded = decodedDecode;
+                    }
+                    if (!msg3.cmid.isEmpty()) {
+                        this.seenCmids.add(msg3.cmid);
+                        this.seenKeys.add("cmid:" + msg3.cmid);
+                    }
+                    if (msg3.seq > 0) {
+                        this.seenKeys.add("seq:" + msg3.seq);
+                    }
+                    this.messages.add(msg3);
+                    z2 = true;
+                }
+            }
+        }
+        if (msg != null) {
+            MessageNotifier.notifyChat(this.act, this.channelId, this.title, this.channelKeyB64, this.peerPub, msg.senderName, ChatIngest.preview(decoded), ChatStore.dedupKey(msg.cmid, msg.seq), false, false);
+        }
+        return z2;
+    }
 
-    private void sendText(String text) {
-        String cmid = UUID.randomUUID().toString();
-        Msg local = new Msg();
-        local.mine = true;
-        local.senderName = "You";
-        local.text = text;
-        local.cmid = cmid;
-        // v1.32: the envelope builder returns the exact wire
-        // form, recorded here so the long-press view shows
-        // what was actually sent, never a re-encode.
-        ChatEnvelope.Built built = ChatEnvelope.build(text, channelId);
-        local.wire = built.wire;
-        local.coded = built.coded;
-        local.plainBytes = text.getBytes(StandardCharsets.UTF_8).length;
-        messages.add(local);
-        seenCmids.add(cmid);
-        adapter.notifyDataSetChanged();
-        list.setSelection(messages.size() - 1);
+    private void showMessageMenu(View view, final Msg msg) {
+        PopupMenu popupMenu = new PopupMenu(this.act, view);
+        popupMenu.getMenu().add("View encoded message");
+        popupMenu.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() { // from class: app.control.launcher.ChatThreadView$$ExternalSyntheticLambda0
+            @Override // android.widget.PopupMenu.OnMenuItemClickListener
+            public final boolean onMenuItemClick(MenuItem menuItem) {
+                return ChatThreadView.this.lambda$showMessageMenu$4(msg, menuItem);
+            }
+        });
+        popupMenu.show();
+    }
 
-        String envelope = built.envelope;
-        byte[] plain = envelope.getBytes(StandardCharsets.UTF_8);
-        final String blob = channelKey != null
-                ? RelayCrypto.seal(channelKey, plain)
-                : RelayKeys.b64Std(plain);
-        RelayClient.post(act, channelId, cmid, blob, new RelayClient.Cb<RelayCore.PostResult>() {
-            @Override public void ok(RelayCore.PostResult r) { }
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ boolean lambda$showMessageMenu$4(Msg msg, MenuItem menuItem) {
+        EncodedMessageDialog.show(this.act, msg.wire, msg.plainBytes, msg.coded, msg.wordNote, msg.text, null);
+        return true;
+    }
 
-            @Override public void err(String code, String message) {
-                Toast.makeText(act,
-                        "Not sent (" + code + "): " + message, Toast.LENGTH_LONG).show();
+    private void sendText(String str) {
+        String strB64Std;
+        final String string = UUID.randomUUID().toString();
+        final Msg msg = new Msg();
+        msg.mine = true;
+        msg.senderPub = RelayClient.myPub(this.act);
+        msg.senderName = "You";
+        msg.text = str;
+        msg.cmid = string;
+        msg.ts = System.currentTimeMillis();
+        ChatEnvelope.Built builtBuild = ChatEnvelope.build(str, this.channelId);
+        msg.wire = builtBuild.wire;
+        msg.coded = builtBuild.coded;
+        msg.plainBytes = str.getBytes(StandardCharsets.UTF_8).length;
+        this.messages.add(msg);
+        this.seenCmids.add(string);
+        this.seenKeys.add(ChatStore.dedupKey(string, 0L));
+        ChatStore.append(this.act, this.channelId, entryFromMsg(msg));
+        this.adapter.notifyDataSetChanged();
+        this.list.setSelection(this.messages.size() - 1);
+        byte[] bytes = builtBuild.envelope.getBytes(StandardCharsets.UTF_8);
+        if (this.channelKey != null) {
+            strB64Std = RelayCrypto.seal(this.channelKey, bytes);
+        } else {
+            strB64Std = RelayKeys.b64Std(bytes);
+        }
+        RelayClient.post(this.act, this.channelId, string, strB64Std, new RelayClient.Cb<RelayCore.PostResult>() { // from class: app.control.launcher.ChatThreadView.3
+            @Override // app.control.launcher.RelayClient.Cb
+            public void ok(RelayCore.PostResult postResult) {
+                msg.seq = postResult.seq;
+                msg.failed = false;
+                if (postResult.seq > 0) {
+                    ChatThreadView.this.seenKeys.add("seq:" + postResult.seq);
+                }
+                ChatStore.markSent(ChatThreadView.this.act, ChatThreadView.this.channelId, string, postResult.seq);
+                ChatThreadView.this.adapter.notifyDataSetChanged();
+            }
+
+            @Override // app.control.launcher.RelayClient.Cb
+            public void err(String str2, String str3) {
+                msg.failed = true;
+                ChatStore.markFailed(ChatThreadView.this.act, ChatThreadView.this.channelId, string);
+                ChatThreadView.this.adapter.notifyDataSetChanged();
+                Toast.makeText(ChatThreadView.this.act, "Not sent (" + str2 + "): " + str3, 1).show();
             }
         });
     }
 
     private void shareKeySound() {
-        if (channelKeyB64 == null || channelKeyB64.isEmpty()) {
-            Toast.makeText(act, "This conversation has no key to share.",
-                    Toast.LENGTH_LONG).show();
-            return;
+        if (this.channelKeyB64 == null || this.channelKeyB64.isEmpty()) {
+            Toast.makeText(this.act, "This conversation has no key to share.", 1).show();
+        } else {
+            Ui.dialogBuilder(this.act).setTitle("Share this chat").setItems(new String[]{"Invite a contact by chat", "Play key sound"}, new DialogInterface.OnClickListener() { // from class: app.control.launcher.ChatThreadView$$ExternalSyntheticLambda5
+                @Override // android.content.DialogInterface.OnClickListener
+                public final void onClick(DialogInterface dialogInterface, int i) {
+                    ChatThreadView.this.lambda$shareKeySound$5(dialogInterface, i);
+                }
+            }).setNegativeButton("Cancel", (DialogInterface.OnClickListener) null).show();
         }
-        act.startActivity(AudioKeyPlayActivity.chatKeyIntent(act, title, channelKeyB64));
     }
 
-    // ---- rendering ----
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$shareKeySound$5(DialogInterface dialogInterface, int i) {
+        if (i == 0) {
+            ChatInviteUi.pickAndSend(this.act, KeyInvite.chat(this.title, this.channelKeyB64));
+        } else {
+            this.act.startActivity(AudioKeyPlayActivity.chatKeyIntent(this.act, this.title, this.channelKeyB64));
+        }
+    }
 
-    private class MsgAdapter extends BaseAdapter {
-        @Override public int getCount() { return messages.size(); }
-        @Override public Object getItem(int pos) { return messages.get(pos); }
-        @Override public long getItemId(int pos) { return pos; }
+    /* JADX INFO: Access modifiers changed from: private */
+    public void joinInvite(KeyInvite.Invite invite) {
+        if (invite == null) {
+            return;
+        }
+        if (KeyInvite.KIND_WALKIE.equals(invite.kind)) {
+            ChannelInvite.JoinResult joinResultJoin = ChannelInvite.join(this.act, KeyInvite.walkieInviteJson(invite));
+            Toast.makeText(this.act, joinResultJoin == null ? "That invite couldn't be read." : joinResultJoin.message, 1).show();
+            return;
+        }
+        Profile.addChatChannel(this.act, invite.name, invite.keyB64);
+        Toast.makeText(this.act, "Chat joined — " + invite.displayTitle(), 1).show();
+        if (this.listener != null) {
+            this.listener.onOpenConversation(invite.channelId, invite.keyB64, invite.name, "");
+        }
+    }
 
-        @Override
-        public View getView(int pos, View convert, ViewGroup parent) {
-            Msg m = messages.get(pos);
-            LinearLayout row = new LinearLayout(act);
-            row.setOrientation(LinearLayout.VERTICAL);
-            row.setPadding(Ui.dp(act, 10), Ui.dp(act, 7),
-                    Ui.dp(act, 10), Ui.dp(act, 7));
-            row.setBackground(Ui.roundedStroke(act,
-                    m.mine ? Ui.SURFACE2 : Ui.PANEL, 12, Ui.LINE));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.setMargins(0, Ui.dp(act, 3), 0, Ui.dp(act, 3));
-            row.setLayoutParams(lp);
-            TextView who = Ui.text(act, m.senderName, 12,
-                    m.mine ? Ui.ACCENT : Ui.DIM);
-            who.setTypeface(android.graphics.Typeface.MONOSPACE);
-            row.addView(who);
-            TextView body = Ui.text(act, m.text, 16,
-                    m.undecryptable ? Ui.SIGNAL : Ui.TEXT);
-            row.addView(body);
-            // v1.28: an undecodable word-coded text names why
-            // it shows as sent, under the text itself.
-            if (m.wordNote != null && !m.wordNote.isEmpty()) {
-                row.addView(Ui.text(act, m.wordNote, 11, Ui.SIGNAL));
+    /* JADX INFO: Access modifiers changed from: private */
+    class MsgAdapter extends BaseAdapter {
+        private MsgAdapter() {
+        }
+
+        @Override // android.widget.Adapter
+        public int getCount() {
+            return ChatThreadView.this.messages.size();
+        }
+
+        @Override // android.widget.Adapter
+        public Object getItem(int i) {
+            return ChatThreadView.this.messages.get(i);
+        }
+
+        @Override // android.widget.Adapter
+        public long getItemId(int i) {
+            return i;
+        }
+
+        @Override // android.widget.Adapter
+        public View getView(int i, View view, ViewGroup viewGroup) {
+            final Msg msg = (Msg) ChatThreadView.this.messages.get(i);
+            LinearLayout linearLayout = new LinearLayout(ChatThreadView.this.act);
+            linearLayout.setOrientation(1);
+            linearLayout.setPadding(Ui.dp(ChatThreadView.this.act, 10.0f), Ui.dp(ChatThreadView.this.act, 7.0f), Ui.dp(ChatThreadView.this.act, 10.0f), Ui.dp(ChatThreadView.this.act, 7.0f));
+            linearLayout.setBackground(Ui.roundedStroke(ChatThreadView.this.act, msg.mine ? Ui.SURFACE2 : Ui.PANEL, 12.0f, Ui.LINE));
+            LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(-1, -2);
+            layoutParams.setMargins(0, Ui.dp(ChatThreadView.this.act, 3.0f), 0, Ui.dp(ChatThreadView.this.act, 3.0f));
+            linearLayout.setLayoutParams(layoutParams);
+            TextView textViewText = Ui.text(ChatThreadView.this.act, msg.senderName, 12.0f, msg.mine ? Ui.ACCENT : Ui.DIM);
+            textViewText.setTypeface(Typeface.MONOSPACE);
+            linearLayout.addView(textViewText);
+            linearLayout.addView(Ui.text(ChatThreadView.this.act, msg.text, 16.0f, msg.undecryptable ? Ui.SIGNAL : Ui.TEXT));
+            if (msg.invite != null) {
+                Button button = Ui.button(ChatThreadView.this.act, msg.mine ? "Invite sent" : "Join", !msg.mine);
+                button.setEnabled(true ^ msg.mine);
+                button.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.ChatThreadView$MsgAdapter$$ExternalSyntheticLambda0
+                    @Override // android.view.View.OnClickListener
+                    public final void onClick(View view2) {
+                        MsgAdapter.this.lambda$getView$0(msg, view2);
+                    }
+                });
+                linearLayout.addView(button, Ui.wrap(0, 6, 0, 0, ChatThreadView.this.act));
             }
-            return row;
+            if (msg.failed) {
+                linearLayout.addView(Ui.text(ChatThreadView.this.act, "Not sent — kept in history.", 11.0f, Ui.SIGNAL));
+            }
+            if (msg.wordNote != null && !msg.wordNote.isEmpty()) {
+                linearLayout.addView(Ui.text(ChatThreadView.this.act, msg.wordNote, 11.0f, Ui.SIGNAL));
+            }
+            return linearLayout;
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$getView$0(Msg msg, View view) {
+            ChatThreadView.this.joinInvite(msg.invite);
         }
     }
 }

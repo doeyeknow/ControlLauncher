@@ -1,3 +1,4 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import java.io.ByteArrayOutputStream;
@@ -6,484 +7,459 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
-/**
- * A minimal HTTP/1.1 GET client over a raw socket, for camera
- * snapshot fetches on the local network.
- *
- * Raw sockets are deliberate, not nostalgic: the app's
- * manifest sets usesCleartextTraffic=false, so the platform
- * HTTP stack refuses the plain-HTTP snapshot URLs every
- * camera serves on a LAN. A socket client also keeps the
- * digest-auth retry, the chunked-body handling, and the
- * MJPEG stream reading under one roof, with no per-request
- * framework policy to fight.
- *
- * Scope, honestly narrow: GET only, http:// only (an https://
- * URL is refused — cameras serve self-signed certificates
- * this client will not blindly trust, and the feed
- * resolution prefers the camera's HTTP address), no
- * redirects (a 3xx is a failure naming the status), no
- * cookies, no proxy. Bodies are capped: a snapshot that
- * exceeds the cap is a failure, never a memory blowup.
- *
- * Auth: one unauthenticated attempt, then ONE retry with an
- * Authorization header when the camera answers 401 — Basic
- * when the challenge offers it, Digest otherwise. A second
- * 401 is returned as AUTH_FAILED, never retried in a loop.
- * The digest nonce-count is tracked by the caller through
- * {@link AuthState} (one per camera).
- *
- * The response parser ({@link #readResponse}) works over any
- * InputStream, so the harness proves the exact shipping
- * parse rules — status line, headers, content-length,
- * chunked, and close-delimited bodies — from byte arrays,
- * with no socket involved (the sandbox garbles JVM IPv4
- * loopback, so a loopback socket test would fail for
- * sandbox reasons, not code reasons — the same rule the
- * Share harness follows).
- */
 public final class CamHttp {
+    private static final int MAX_HEADER_BYTES = 32768;
+    private static final int MAX_LINE_BYTES = 8192;
 
-    /** A fetched response: status, headers, and body. */
     public static final class Response {
-        public final int status;
-        public final Map<String, List<String>> headers;
         public final byte[] body;
+        public final Map<String, List<String>> headers;
+        public final int status;
 
-        Response(int status, Map<String, List<String>> headers, byte[] body) {
-            this.status = status;
-            this.headers = headers;
-            this.body = body;
+        Response(int i, Map<String, List<String>> map, byte[] bArr) {
+            this.status = i;
+            this.headers = map;
+            this.body = bArr;
         }
 
-        /** First header value, case-insensitive name, or null. */
-        public String header(String name) {
-            List<String> v = headers.get(name.toLowerCase());
-            return (v == null || v.isEmpty()) ? null : v.get(0);
+        public String header(String str) {
+            List<String> list = this.headers.get(str.toLowerCase());
+            if (list == null || list.isEmpty()) {
+                return null;
+            }
+            return list.get(0);
         }
     }
 
-    /** Why a fetch failed. AUTH_FAILED means the camera
-     *  refused the credentials (or offered an auth scheme
-     *  this client cannot answer); TIMEOUT/IO mean the
-     *  camera could not be reached; TOO_LARGE means the
-     *  body exceeded the cap; BAD_RESPONSE means the bytes
-     *  were not HTTP at all. */
     public static final class FetchException extends Exception {
         public static final int AUTH_FAILED = 1;
-        public static final int TIMEOUT = 2;
-        public static final int IO = 3;
-        public static final int TOO_LARGE = 4;
         public static final int BAD_RESPONSE = 5;
+        public static final int IO = 3;
+        public static final int TIMEOUT = 2;
+        public static final int TOO_LARGE = 4;
         public static final int UNSUPPORTED_URL = 6;
         public final int kind;
 
-        FetchException(int kind, String message) {
-            super(message);
-            this.kind = kind;
+        FetchException(int i, String str) {
+            super(str);
+            this.kind = i;
         }
 
-        FetchException(int kind, String message, Throwable cause) {
-            super(message, cause);
-            this.kind = kind;
+        FetchException(int i, String str, Throwable th) {
+            super(str, th);
+            this.kind = i;
         }
     }
 
-    /** Per-camera digest state: the last nonce seen and the
-     *  count used against it. The count resets when the
-     *  nonce changes, per the RFC. */
     public static final class AuthState {
         String lastNonce;
         long nc;
 
-        /** The next nonce-count for this nonce (1-based). */
-        synchronized long nextNc(String nonce) {
-            if (nonce == null || !nonce.equals(lastNonce)) {
-                lastNonce = nonce;
-                nc = 0;
+        /* JADX WARN: Code duplicated, block: B:6:0x000b A[Catch: all -> 0x001a, TryCatch #0 {, blocks: (B:4:0x0003, B:7:0x0011, B:6:0x000b), top: B:13:0x0003 }] */
+        synchronized long nextNc(String str) {
+            long j; // M2: jadx stray throw th removed
+            if (str == null) {
+                this.lastNonce = str;
+                this.nc = 0L;
+                j = this.nc + 1;
+                this.nc = j;
+            } else {
+                if (!str.equals(this.lastNonce)) {
+                    this.lastNonce = str;
+                    this.nc = 0L;
+                }
+                j = this.nc + 1;
+                this.nc = j;
             }
-            return ++nc;
+            return j;
         }
     }
 
-    /** Parsed http:// URL: host, port, and request target.
-     *  Userinfo is REJECTED (credentials travel only in
-     *  the Authorization header, never in a URL that could
-     *  be logged or displayed). */
     public static final class Url {
         public final String host;
         public final int port;
         public final String target;
 
-        Url(String host, int port, String target) {
-            this.host = host;
-            this.port = port;
-            this.target = target;
+        Url(String str, int i, String str2) {
+            this.host = str;
+            this.port = i;
+            this.target = str2;
         }
     }
 
-    private static final int MAX_HEADER_BYTES = 32768;
-    private static final int MAX_LINE_BYTES = 8192;
+    private CamHttp() {
+    }
 
-    private CamHttp() {}
-
-    /** Parses an http:// URL. Returns null for anything else
-     *  (https, userinfo, missing host, bad port, control
-     *  characters). The target keeps its query string. */
-    public static Url parseUrl(String url) {
-        if (url == null) return null;
-        if (!url.startsWith("http://")) return null;
-        String rest = url.substring(7);
-        if (rest.isEmpty()) return null;
-        for (int i = 0; i < rest.length(); i++) {
-            char ch = rest.charAt(i);
-            if (ch <= ' ' || ch == 127) return null;
+    public static Url parseUrl(String str) {
+        int port;
+        if (str == null || !str.startsWith("http://")) {
+            return null;
         }
-        int slash = rest.indexOf('/');
-        String authority = slash < 0 ? rest : rest.substring(0, slash);
-        String target = slash < 0 ? "/" : rest.substring(slash);
-        if (authority.indexOf('@') >= 0) return null;
-        if (authority.isEmpty()) return null;
-        String host;
-        int port = 80;
-        if (authority.startsWith("[")) {
-            int close = authority.indexOf(']');
-            if (close < 0) return null;
-            host = authority.substring(1, close);
-            if (close + 1 < authority.length()) {
-                if (authority.charAt(close + 1) != ':') return null;
-                port = parsePort(authority.substring(close + 2));
-                if (port < 0) return null;
+        String strSubstring = str.substring(7);
+        if (strSubstring.isEmpty()) {
+            return null;
+        }
+        for (int i = 0; i < strSubstring.length(); i++) {
+            char cCharAt = strSubstring.charAt(i);
+            if (cCharAt <= ' ' || cCharAt == 127) {
+                return null;
             }
+        }
+        int iIndexOf = strSubstring.indexOf(47);
+        String strSubstring2 = iIndexOf < 0 ? strSubstring : strSubstring.substring(0, iIndexOf);
+        String strSubstring3 = iIndexOf < 0 ? SharePayload.PAGE_PATH : strSubstring.substring(iIndexOf);
+        if (strSubstring2.indexOf(64) >= 0 || strSubstring2.isEmpty()) {
+            return null;
+        }
+        int port2 = 80;
+        if (strSubstring2.startsWith("[")) {
+            int iIndexOf2 = strSubstring2.indexOf(93);
+            if (iIndexOf2 < 0) {
+                return null;
+            }
+            String strSubstring4 = strSubstring2.substring(1, iIndexOf2);
+            int i2 = iIndexOf2 + 1;
+            if (i2 < strSubstring2.length()) {
+                if (strSubstring2.charAt(i2) != ':' || (port = parsePort(strSubstring2.substring(iIndexOf2 + 2))) < 0) {
+                    return null;
+                }
+                port2 = port;
+            }
+            strSubstring2 = strSubstring4;
         } else {
-            int colon = authority.lastIndexOf(':');
-            if (colon >= 0) {
-                host = authority.substring(0, colon);
-                port = parsePort(authority.substring(colon + 1));
-                if (port < 0) return null;
-            } else {
-                host = authority;
+            int iLastIndexOf = strSubstring2.lastIndexOf(58);
+            if (iLastIndexOf >= 0) {
+                String strSubstring5 = strSubstring2.substring(0, iLastIndexOf);
+                port2 = parsePort(strSubstring2.substring(iLastIndexOf + 1));
+                if (port2 < 0) {
+                    return null;
+                }
+                strSubstring2 = strSubstring5;
             }
         }
-        if (host.isEmpty()) return null;
-        return new Url(host, port, target);
+        if (strSubstring2.isEmpty()) {
+            return null;
+        }
+        return new Url(strSubstring2, port2, strSubstring3);
     }
 
-    private static int parsePort(String s) {
-        if (s.isEmpty()) return -1;
+    private static int parsePort(String str) {
+        if (str.isEmpty()) {
+            return -1;
+        }
         try {
-            int p = Integer.parseInt(s);
-            return (p >= 1 && p <= 65535) ? p : -1;
+            int i = Integer.parseInt(str);
+            if (i < 1 || i > 65535) {
+                return -1;
+            }
+            return i;
         } catch (NumberFormatException e) {
             return -1;
         }
     }
 
-    // ---- fetching ----
-
-    /**
-     * GETs a URL, with one auth retry. {@code username} /
-     * {@code password} may be null/empty (no credentials —
-     * the retry is skipped and a 401 returns AUTH_FAILED).
-     * {@code bodyCap} bounds the response body. Timeouts are
-     * in milliseconds. The socket is always closed; the
-     * caller owns nothing.
-     */
-    public static Response get(String url, String username, String password,
-                               AuthState auth, int connectTimeoutMs,
-                               int readTimeoutMs, int bodyCap) throws FetchException {
-        Url u = parseUrl(url);
-        if (u == null) {
-            throw new FetchException(FetchException.UNSUPPORTED_URL,
-                    "Only plain http:// addresses on the local network are fetched");
+    public static Response get(String str, String str2, String str3, AuthState authState, int i, int i2, int i3) throws FetchException {
+        Url url = parseUrl(str);
+        if (url == null) {
+            throw new FetchException(6, "Only plain http:// addresses on the local network are fetched");
         }
-        Response first = getOnce(u, null, connectTimeoutMs, readTimeoutMs, bodyCap);
-        if (first.status != 401) return first;
-        if (username == null || username.isEmpty()) {
-            throw new FetchException(FetchException.AUTH_FAILED,
-                    "The camera asked for a username and password");
+        Response once = getOnce(url, null, i, i2, i3);
+        if (once.status != 401) {
+            return once;
         }
-        String authHeader = authHeaderFor(first, username, password, u, auth);
-        if (authHeader == null) {
-            throw new FetchException(FetchException.AUTH_FAILED,
-                    "The camera asked for an authentication method this app cannot answer");
+        if (str2 == null || str2.isEmpty()) {
+            throw new FetchException(1, "The camera asked for a username and password");
         }
-        Response second = getOnce(u, authHeader, connectTimeoutMs, readTimeoutMs, bodyCap);
-        if (second.status == 401) {
-            throw new FetchException(FetchException.AUTH_FAILED,
-                    "The camera refused the username and password");
+        String strAuthHeaderFor = authHeaderFor(once, str2, str3, url, authState);
+        if (strAuthHeaderFor == null) {
+            throw new FetchException(1, "The camera asked for an authentication method this app cannot answer");
         }
-        return second;
+        Response once2 = getOnce(url, strAuthHeaderFor, i, i2, i3);
+        if (once2.status == 401) {
+            throw new FetchException(1, "The camera refused the username and password");
+        }
+        return once2;
     }
 
-    /** Builds the Authorization header for a 401 response:
-     *  Digest when offered and answerable, else Basic when
-     *  offered, else null. Handles a stale=true digest
-     *  challenge by answering it the same way (the retry
-     *  IS the fresh attempt). */
-    static String authHeaderFor(Response r401, String username, String password,
-                                Url u, AuthState auth) {
-        List<String> challenges = r401.headers.get("www-authenticate");
-        if (challenges == null) return null;
-        String basicSeen = null;
-        for (String ch : challenges) {
-            CamDigest.Challenge digest = CamDigest.parse(ch);
-            if (digest != null && CamDigest.answerable(digest)) {
-                String cnonce = CamDigest.freshCnonce();
-                long nc = auth == null ? 1 : auth.nextNc(digest.nonce);
-                return CamDigest.authorization(digest, username, password,
-                        "GET", u.target, nc, cnonce);
+    static String authHeaderFor(Response response, String str, String str2, Url url, AuthState authState) {
+        List<String> list = response.headers.get("www-authenticate");
+        if (list == null) {
+            return null;
+        }
+        String str3 = null;
+        for (String str4 : list) {
+            CamDigest.Challenge challenge = CamDigest.parse(str4);
+            if (challenge != null && CamDigest.answerable(challenge)) {
+                return CamDigest.authorization(challenge, str, str2, "GET", url.target, authState == null ? 1L : authState.nextNc(challenge.nonce), CamDigest.freshCnonce());
             }
-            if (basicSeen == null && ch != null
-                    && ch.trim().toLowerCase().startsWith("basic")) {
-                basicSeen = ch;
+            if (str3 == null && str4 != null && str4.trim().toLowerCase().startsWith("basic")) {
+                str3 = str4;
             }
         }
-        if (basicSeen != null) {
-            String creds = username + ":" + (password == null ? "" : password);
-            return "Basic " + java.util.Base64.getEncoder().encodeToString(
-                    creds.getBytes(StandardCharsets.ISO_8859_1));
+        if (str3 == null) {
+            return null;
         }
-        return null;
+        if (str2 == null) {
+            str2 = "";
+        }
+        return "Basic " + Base64.getEncoder().encodeToString((str + ":" + str2).getBytes(StandardCharsets.ISO_8859_1));
     }
 
-    private static Response getOnce(Url u, String authHeader,
-                                    int connectTimeoutMs, int readTimeoutMs,
-                                    int bodyCap) throws FetchException {
+    // M2: jadx nested catch layers made SocketTimeout unreachable
+    // (IOException caught first). Restored order: timeout kind 2,
+    // other IO kind 3, socket always closed.
+    private static Response getOnce(Url url, String str, int i, int i2, int i3) throws FetchException {
         Socket socket = new Socket();
         try {
-            socket.connect(new InetSocketAddress(u.host, u.port), connectTimeoutMs);
-            socket.setSoTimeout(readTimeoutMs);
-            OutputStream out = socket.getOutputStream();
-            StringBuilder req = new StringBuilder();
-            req.append("GET ").append(u.target).append(" HTTP/1.1\r\n");
-            req.append("Host: ").append(u.host);
-            if (u.port != 80) req.append(':').append(u.port);
-            req.append("\r\n");
-            if (authHeader != null) {
-                req.append("Authorization: ").append(authHeader).append("\r\n");
+            socket.connect(new InetSocketAddress(url.host, url.port), i);
+            socket.setSoTimeout(i2);
+            OutputStream outputStream = socket.getOutputStream();
+            StringBuilder sb = new StringBuilder();
+            sb.append("GET ").append(url.target).append(" HTTP/1.1\r\n");
+            sb.append("Host: ").append(url.host);
+            if (url.port != 80) {
+                sb.append(':').append(url.port);
             }
-            req.append("User-Agent: Control/1\r\n");
-            req.append("Accept: image/*,*/*\r\n");
-            req.append("Connection: close\r\n\r\n");
-            out.write(req.toString().getBytes(StandardCharsets.ISO_8859_1));
-            out.flush();
-            return readResponse(socket.getInputStream(), bodyCap);
-        } catch (java.net.SocketTimeoutException e) {
-            throw new FetchException(FetchException.TIMEOUT,
-                    "Timed out reaching the camera", e);
-        } catch (FetchException e) {
-            throw e;
-        } catch (IOException e) {
-            throw new FetchException(FetchException.IO,
-                    "Could not reach the camera", e);
+            sb.append("\r\n");
+            if (str != null) {
+                sb.append("Authorization: ").append(str).append("\r\n");
+            }
+            sb.append("User-Agent: Control/1\r\n");
+            sb.append("Accept: image/*,*/*\r\n");
+            sb.append("Connection: close\r\n\r\n");
+            outputStream.write(sb.toString().getBytes(StandardCharsets.ISO_8859_1));
+            outputStream.flush();
+            return readResponse(socket.getInputStream(), i3);
+        } catch (SocketTimeoutException e) {
+            throw new FetchException(2, "Timed out reaching the camera", e);
+        } catch (IOException e2) {
+            throw new FetchException(3, "Could not reach the camera", e2);
         } finally {
             try {
                 socket.close();
-            } catch (IOException ignored) {
+            } catch (IOException e3) {
             }
         }
     }
 
-    // ---- response parsing (pure stream logic) ----
-
-    /**
-     * Reads one HTTP/1.x response from a stream: status line,
-     * headers, then the body by content-length, chunked
-     * transfer-encoding, or read-to-EOF. Header bytes and
-     * body bytes are each capped; exceeding either cap is a
-     * FetchException, never an unbounded read. A 204/304
-     * response has no body by definition.
-     */
-    public static Response readResponse(InputStream in, int bodyCap)
-            throws FetchException, IOException {
-        String statusLine = readLine(in, MAX_LINE_BYTES, MAX_HEADER_BYTES);
-        if (statusLine == null) {
-            throw new FetchException(FetchException.BAD_RESPONSE,
-                    "The camera sent nothing readable");
+    public static Response readResponse(InputStream inputStream, int i) throws IOException, FetchException {
+        byte[] toEof;
+        String line = readLine(inputStream, 8192, 32768);
+        if (line == null) {
+            throw new FetchException(5, "The camera sent nothing readable");
         }
-        int status = parseStatus(statusLine);
+        int status = parseStatus(line);
         if (status < 0) {
-            throw new FetchException(FetchException.BAD_RESPONSE,
-                    "The camera sent a bad status line");
+            throw new FetchException(5, "The camera sent a bad status line");
         }
-        Map<String, List<String>> headers = new LinkedHashMap<>();
-        int headerBytes = statusLine.length();
+        LinkedHashMap linkedHashMap = new LinkedHashMap();
+        int length = line.length();
         while (true) {
-            String line = readLine(in, MAX_LINE_BYTES, MAX_HEADER_BYTES - headerBytes);
-            if (line == null) {
-                throw new FetchException(FetchException.BAD_RESPONSE,
-                        "The camera's headers ended early");
+            String line2 = readLine(inputStream, 8192, 32768 - length);
+            if (line2 == null) {
+                throw new FetchException(5, "The camera's headers ended early");
             }
-            headerBytes += line.length();
-            if (line.isEmpty()) break;
-            int colon = line.indexOf(':');
-            if (colon <= 0) continue;
-            String name = line.substring(0, colon).trim().toLowerCase();
-            String value = line.substring(colon + 1).trim();
-            headers.computeIfAbsent(name, k -> new ArrayList<>()).add(value);
+            length += line2.length();
+            if (!line2.isEmpty()) {
+                int iIndexOf = line2.indexOf(58);
+                if (iIndexOf > 0) {
+                    ((List) linkedHashMap.computeIfAbsent(line2.substring(0, iIndexOf).trim().toLowerCase(), new Function() { // from class: app.control.launcher.CamHttp$$ExternalSyntheticLambda0
+                        @Override // java.util.function.Function
+                        public final Object apply(Object obj) {
+                            return CamHttp.lambda$readResponse$0((String) obj);
+                        }
+                    })).add(line2.substring(iIndexOf + 1).trim());
+                }
+            } else {
+                if (status == 204 || status == 304) {
+                    toEof = new byte[0];
+                } else if (isChunked(linkedHashMap)) {
+                    toEof = readChunked(inputStream, i);
+                } else if (firstHeader(linkedHashMap, "content-length") != null) {
+                    long contentLength = parseContentLength(firstHeader(linkedHashMap, "content-length"));
+                    if (contentLength < 0) {
+                        throw new FetchException(5, "The camera sent a bad content length");
+                    }
+                    if (contentLength > i) {
+                        throw new FetchException(4, "The camera's picture is larger than this app reads");
+                    }
+                    toEof = readExact(inputStream, (int) contentLength);
+                } else {
+                    toEof = readToEof(inputStream, i);
+                }
+                return new Response(status, linkedHashMap, toEof);
+            }
         }
-        byte[] body;
-        if (status == 204 || status == 304) {
-            body = new byte[0];
-        } else if (isChunked(headers)) {
-            body = readChunked(in, bodyCap);
-        } else if (firstHeader(headers, "content-length") != null) {
-            long len = parseContentLength(firstHeader(headers, "content-length"));
-            if (len < 0) {
-                throw new FetchException(FetchException.BAD_RESPONSE,
-                        "The camera sent a bad content length");
-            }
-            if (len > bodyCap) {
-                throw new FetchException(FetchException.TOO_LARGE,
-                        "The camera's picture is larger than this app reads");
-            }
-            body = readExact(in, (int) len);
-        } else {
-            body = readToEof(in, bodyCap);
-        }
-        return new Response(status, headers, body);
     }
 
-    private static String firstHeader(Map<String, List<String>> headers, String name) {
-        List<String> v = headers.get(name);
-        return (v == null || v.isEmpty()) ? null : v.get(0);
+    static /* synthetic */ List lambda$readResponse$0(String str) {
+        return new ArrayList();
     }
 
-    private static boolean isChunked(Map<String, List<String>> headers) {
-        List<String> v = headers.get("transfer-encoding");
-        if (v == null) return false;
-        for (String s : v) {
-            if (s.toLowerCase().contains("chunked")) return true;
+    private static String firstHeader(Map<String, List<String>> map, String str) {
+        List<String> list = map.get(str);
+        if (list == null || list.isEmpty()) {
+            return null;
+        }
+        return list.get(0);
+    }
+
+    private static boolean isChunked(Map<String, List<String>> map) {
+        List<String> list = map.get("transfer-encoding");
+        if (list == null) {
+            return false;
+        }
+        Iterator<String> it = list.iterator();
+        while (it.hasNext()) {
+            if (it.next().toLowerCase().contains("chunked")) {
+                return true;
+            }
         }
         return false;
     }
 
-    private static long parseContentLength(String v) {
+    private static long parseContentLength(String str) {
         try {
-            return Long.parseLong(v.trim());
+            return Long.parseLong(str.trim());
+        } catch (NumberFormatException e) {
+            return -1L;
+        }
+    }
+
+    static int parseStatus(String str) {
+        int iIndexOf;
+        if (str == null || !str.startsWith("HTTP/") || (iIndexOf = str.indexOf(32)) < 0) {
+            return -1;
+        }
+        do {
+            iIndexOf++;
+            if (iIndexOf >= str.length()) {
+                break;
+            }
+        } while (str.charAt(iIndexOf) == ' ');
+        int i = iIndexOf;
+        while (i < str.length() && Character.isDigit(str.charAt(i))) {
+            i++;
+        }
+        if (i - iIndexOf != 3) {
+            return -1;
+        }
+        try {
+            int i2 = Integer.parseInt(str.substring(iIndexOf, i));
+            if (i2 < 100 || i2 > 599) {
+                return -1;
+            }
+            return i2;
         } catch (NumberFormatException e) {
             return -1;
         }
     }
 
-    /** Parses "HTTP/1.1 200 OK" (any HTTP/1.x version, any
-     *  reason phrase). Returns -1 for anything else. */
-    static int parseStatus(String line) {
-        if (line == null) return -1;
-        if (!line.startsWith("HTTP/")) return -1;
-        int sp = line.indexOf(' ');
-        if (sp < 0) return -1;
-        int end = sp + 1;
-        while (end < line.length() && line.charAt(end) == ' ') end++;
-        int numEnd = end;
-        while (numEnd < line.length() && Character.isDigit(line.charAt(numEnd))) numEnd++;
-        if (numEnd - end != 3) return -1;
-        try {
-            int status = Integer.parseInt(line.substring(end, numEnd));
-            return (status >= 100 && status <= 599) ? status : -1;
-        } catch (NumberFormatException e) {
-            return -1;
-        }
-    }
-
-    /** Reads one CRLF/LF-terminated line, without the
-     *  terminator. Null on EOF before any byte. The line cap
-     *  counts bytes read; exceeding it throws TOO_LARGE so a
-     *  runaway header line cannot spin the reader. */
-    private static String readLine(InputStream in, int lineCap, int budget)
-            throws IOException, FetchException {
-        ByteArrayOutputStream buf = new ByteArrayOutputStream();
-        int b;
-        int count = 0;
-        boolean sawCr = false;
-        while ((b = in.read()) != -1) {
-            if (++count > lineCap || count > budget) {
-                throw new FetchException(FetchException.TOO_LARGE,
-                        "The camera sent oversized headers");
-            }
-            if (b == '\n') break;
-            if (sawCr) buf.write('\r');
-            sawCr = (b == '\r');
-            if (!sawCr) buf.write(b);
-        }
-        if (b == -1 && buf.size() == 0 && !sawCr) return null;
-        return buf.toString(StandardCharsets.ISO_8859_1.name());
-    }
-
-    private static byte[] readExact(InputStream in, int len)
-            throws IOException, FetchException {
-        byte[] out = new byte[len];
-        int read = 0;
-        while (read < len) {
-            int n = in.read(out, read, len - read);
-            if (n < 0) {
-                throw new FetchException(FetchException.BAD_RESPONSE,
-                        "The camera closed the connection early");
-            }
-            read += n;
-        }
-        return out;
-    }
-
-    private static byte[] readToEof(InputStream in, int cap)
-            throws IOException, FetchException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buf = new byte[8192];
-        int n;
-        while ((n = in.read(buf)) != -1) {
-            if (out.size() + n > cap) {
-                throw new FetchException(FetchException.TOO_LARGE,
-                        "The camera's picture is larger than this app reads");
-            }
-            out.write(buf, 0, n);
-        }
-        return out.toByteArray();
-    }
-
-    private static byte[] readChunked(InputStream in, int cap)
-            throws IOException, FetchException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
+    private static String readLine(InputStream inputStream, int i, int i2) throws IOException, FetchException {
+        int i3;
+        ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
+        int i4 = 0;
+        boolean z = false;
         while (true) {
-            String sizeLine = readLine(in, MAX_LINE_BYTES, MAX_HEADER_BYTES);
-            if (sizeLine == null) {
-                throw new FetchException(FetchException.BAD_RESPONSE,
-                        "The camera's chunked picture ended early");
+            i3 = inputStream.read();
+            if (i3 == -1) {
+                break;
             }
-            int semi = sizeLine.indexOf(';');
-            String sizeText = (semi >= 0 ? sizeLine.substring(0, semi) : sizeLine).trim();
-            long size;
-            try {
-                size = Long.parseLong(sizeText, 16);
-            } catch (NumberFormatException e) {
-                throw new FetchException(FetchException.BAD_RESPONSE,
-                        "The camera sent a bad chunk size");
+            i4++;
+            if (i4 > i || i4 > i2) {
+                throw new FetchException(4, "The camera sent oversized headers");
             }
-            if (size == 0) {
-                // Trailer headers until the blank line, then done.
-                while (true) {
-                    String t = readLine(in, MAX_LINE_BYTES, MAX_HEADER_BYTES);
-                    if (t == null || t.isEmpty()) break;
-                }
-                return out.toByteArray();
+            if (i3 == 10) {
+                break;
             }
-            if (size > cap - out.size()) {
-                throw new FetchException(FetchException.TOO_LARGE,
-                        "The camera's picture is larger than this app reads");
+            if (z) {
+                byteArrayOutputStream.write(13);
             }
-            byte[] chunk = readExact(in, (int) size);
-            out.write(chunk);
-            String crlf = readLine(in, MAX_LINE_BYTES, MAX_HEADER_BYTES);
-            if (crlf == null) {
-                throw new FetchException(FetchException.BAD_RESPONSE,
-                        "The camera's chunked picture ended early");
+            if (i3 != 13) {
+                z = false;
+            } else {
+                z = true;
+            }
+            if (!z) {
+                byteArrayOutputStream.write(i3);
             }
         }
+        if (i3 == -1 && byteArrayOutputStream.size() == 0 && !z) {
+            return null;
+        }
+        return byteArrayOutputStream.toString(StandardCharsets.ISO_8859_1.name());
+    }
+
+    private static byte[] readExact(InputStream inputStream, int i) throws IOException, FetchException {
+        byte[] bArr = new byte[i];
+        int i2 = 0;
+        while (i2 < i) {
+            int i3 = inputStream.read(bArr, i2, i - i2);
+            if (i3 < 0) {
+                throw new FetchException(5, "The camera closed the connection early");
+            }
+            i2 += i3;
+        }
+        return bArr;
+    }
+
+    private static byte[] readToEof(InputStream inputStream, int i) throws IOException, FetchException {
+        ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
+        byte[] bArr = new byte[8192];
+        while (true) {
+            int i2 = inputStream.read(bArr);
+            if (i2 != -1) {
+                if (byteArrayOutputStream.size() + i2 > i) {
+                    throw new FetchException(4, "The camera's picture is larger than this app reads");
+                }
+                byteArrayOutputStream.write(bArr, 0, i2);
+            } else {
+                return byteArrayOutputStream.toByteArray();
+            }
+        }
+    }
+
+    private static byte[] readChunked(InputStream inputStream, int i) throws IOException, FetchException {
+        String line;
+        ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
+        do {
+            String line2 = readLine(inputStream, 8192, 32768);
+            if (line2 == null) {
+                throw new FetchException(5, "The camera's chunked picture ended early");
+            }
+            int iIndexOf = line2.indexOf(59);
+            if (iIndexOf >= 0) {
+                line2 = line2.substring(0, iIndexOf);
+            }
+            try {
+                long j = Long.parseLong(line2.trim(), 16);
+                if (j == 0) {
+                    do {
+                        line = readLine(inputStream, 8192, 32768);
+                        if (line == null) {
+                            break;
+                        }
+                    } while (!line.isEmpty());
+                    return byteArrayOutputStream.toByteArray();
+                }
+                if (j > i - byteArrayOutputStream.size()) {
+                    throw new FetchException(4, "The camera's picture is larger than this app reads");
+                }
+                byteArrayOutputStream.write(readExact(inputStream, (int) j));
+            } catch (NumberFormatException e) {
+                throw new FetchException(5, "The camera sent a bad chunk size");
+            }
+        } while (readLine(inputStream, 8192, 32768) != null);
+        throw new FetchException(5, "The camera's chunked picture ended early");
     }
 }

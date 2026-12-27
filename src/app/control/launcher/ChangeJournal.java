@@ -1,534 +1,662 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
-
-import org.json.JSONArray;
-import org.json.JSONObject;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.OpenOption;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import org.apache.commons.compress.harmony.unpack200.bytecode.ConstantPoolEntry;
+import org.apache.commons.lang3.StringUtils;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
-/**
- * The change journal (v1.37). Pure Java — no Android classes —
- * so the harness exercises the exact shipping code, including
- * the file codec (against temp files).
- *
- * Every persistent-state write the Deep controls perform
- * records an entry BEFORE the write runs: the op, the target,
- * the previous value (read first through the existing get/read
- * op), the new value, and the timestamp. An entry is persisted
- * in the PENDING state first and finalized only when the write
- * reports success — a refused or failed write leaves no entry,
- * because nothing changed (the audit log already records the
- * attempt). A pending entry left behind by a dead process is
- * dropped on load: its outcome is unknowable, and the audit log
- * is the record of the attempt.
- *
- * Restoring writes the previous value back through the same
- * governed op and marks the entry restored; restores never
- * append new entries, so restore-all cannot loop. Undo paths
- * (battery reset, Doze unforce, display reset-to-originals,
- * install-existing) are not journaled either: they are the
- * return to a previous state, not a new change.
- *
- * Entries whose previous value could not be read, and actions
- * with no meaningful restore (clear-data, Wi-Fi forget, user
- * removal, cache trim, user creation, APK install), are
- * recorded as unrestorable with a plain-words reason — never a
- * faked restore. A flag or setting that was UNSET before
- * Control changed it is unrestorable: removing a value needs a
- * delete the bridge does not offer, and the journal says so
- * instead of pretending an empty write is a removal.
- *
- * The journal lives in one app-private file
- * ({@link #FILE_NAME} under the app's files directory). It is
- * device-specific state and is NEVER part of the portable
- * profile export, which reads only Prefs keys.
- *
- * "Defaults" for the flags reset are the values recorded before
- * the app first changed each flag: the earliest entry's
- * previous value. Flags the app never changed have no journal
- * entries and are untouched; flags changed outside the app
- * cannot be known.
- */
 public final class ChangeJournal {
-
-    /** The journal file name, under the app's files dir. */
     public static final String FILE_NAME = "change-journal.json";
-
-    /** Entries kept; beyond this the oldest restored entries
-     *  are dropped first, then the oldest entries overall. */
     public static final int MAX_ENTRIES = 500;
-
-    /** Ops that count as "flags" for the reset-all-flags
-     *  action: device_config puts and settings puts (both the
-     *  Display editor's op and the launcher-setting op, which
-     *  write the same keys). */
     public static final String OP_DEVICE_CONFIG_PUT = "DEVICE_CONFIG_PUT";
-    public static final String OP_SETTING_PUT = "SETTING_PUT";
     public static final String OP_LAUNCHER_SETTING = "SET_LAUNCHER_SETTING";
+    public static final String OP_SETTING_PUT = "SETTING_PUT";
+    private final File file;
+    private final List<Entry> entries = new ArrayList();
+    private long nextId = 1;
 
-    /** One recorded change. Immutable: state transitions
-     *  (pending → applied, unrestored → restored) replace the
-     *  entry with a copy. */
     public static final class Entry {
-        public final long id;
-        public final long timeMs;
-        /** The BridgeControl action name, e.g. SET_APP_ENABLED. */
-        public final String op;
-        /** Display target: a package, a flag, a setting. */
-        public final String target;
-        /** Raw previous value, restore-ready; null = unknown. */
-        public final String previous;
-        /** Raw new value, restore-ready. */
-        public final String current;
-        public final boolean restorable;
-        /** Plain-words reason when unrestorable, else null. */
-        public final String unrestorableReason;
-        public final boolean restored;
-        /** False while the write is still in flight. */
         public final boolean applied;
-        /** Package target, when the op is package-scoped. */
-        public final String pkg;
-        /** Flag/setting namespace, when applicable. */
-        public final String namespace;
-        /** Flag/setting key, when applicable. */
-        public final String key;
-        /** Op-specific restore payload: the permission, the
-         *  AppOp name, or null when the op needs none. */
+        public final String current;
         public final String detail;
+        public final long id;
+        public final String key;
+        public final String namespace;
+        public final String op;
+        public final String pkg;
+        public final String previous;
+        public final boolean restorable;
+        public final boolean restored;
+        public final String target;
+        public final long timeMs;
+        public final String unrestorableReason;
 
-        Entry(long id, long timeMs, String op, String target,
-              String previous, String current, boolean restorable,
-              String unrestorableReason, boolean restored, boolean applied,
-              String pkg, String namespace, String key, String detail) {
-            this.id = id;
-            this.timeMs = timeMs;
-            this.op = op;
-            this.target = target;
-            this.previous = previous;
-            this.current = current;
-            this.restorable = restorable;
-            this.unrestorableReason = unrestorableReason;
-            this.restored = restored;
-            this.applied = applied;
-            this.pkg = pkg;
-            this.namespace = namespace;
-            this.key = key;
-            this.detail = detail;
+        Entry(long j, long j2, String str, String str2, String str3, String str4, boolean z, String str5, boolean z2, boolean z3, String str6, String str7, String str8, String str9) {
+            this.id = j;
+            this.timeMs = j2;
+            this.op = str;
+            this.target = str2;
+            this.previous = str3;
+            this.current = str4;
+            this.restorable = z;
+            this.unrestorableReason = str5;
+            this.restored = z2;
+            this.applied = z3;
+            this.pkg = str6;
+            this.namespace = str7;
+            this.key = str8;
+            this.detail = str9;
         }
 
-        Entry withApplied(boolean value) {
-            return new Entry(id, timeMs, op, target, previous, current,
-                    restorable, unrestorableReason, restored, value,
-                    pkg, namespace, key, detail);
+        Entry withApplied(boolean z) {
+            return new Entry(this.id, this.timeMs, this.op, this.target, this.previous, this.current, this.restorable, this.unrestorableReason, this.restored, z, this.pkg, this.namespace, this.key, this.detail);
         }
 
-        Entry withRestored(boolean value) {
-            return new Entry(id, timeMs, op, target, previous, current,
-                    restorable, unrestorableReason, value, applied,
-                    pkg, namespace, key, detail);
+        Entry withRestored(boolean z) {
+            return new Entry(this.id, this.timeMs, this.op, this.target, this.previous, this.current, this.restorable, this.unrestorableReason, z, this.applied, this.pkg, this.namespace, this.key, this.detail);
         }
     }
 
-    private final File file;
-    /** Chronological insertion order (oldest first). */
-    private final List<Entry> entries = new ArrayList<>();
-    private long nextId = 1;
-
-    /** Load the journal from its file. A missing or unreadable
-     *  file starts empty; pending entries from a dead process
-     *  are dropped (see the class doc). */
     public ChangeJournal(File file) {
         this.file = file;
         load();
     }
 
     private void load() {
-        entries.clear();
-        String text = null;
+        this.entries.clear();
+        String str = null;
         try {
-            if (file != null && file.isFile()) {
-                text = new String(Files.readAllBytes(file.toPath()),
-                        StandardCharsets.UTF_8);
+            if (this.file != null && this.file.isFile()) {
+                str = new String(Files.readAllBytes(this.file.toPath()), StandardCharsets.UTF_8);
             }
-        } catch (Exception ignored) {
-            // An unreadable journal starts empty; the audit
-            // log still holds every attempt.
+        } catch (Exception e) {
         }
-        List<Entry> decoded = text == null ? new ArrayList<Entry>() : decode(text);
-        long max = 0;
-        for (Entry e : decoded) {
-            if (e.id > max) max = e.id;
-            if (e.applied) entries.add(e);
+        long j = 0;
+        for (Entry entry : str == null ? new ArrayList<Entry>() : decode(str)) {
+            if (entry.id > j) {
+                j = entry.id;
+            }
+            if (entry.applied) {
+                this.entries.add(entry);
+            }
         }
-        nextId = max + 1;
+        this.nextId = j + 1;
     }
 
     private void save() {
-        if (file == null) return;
+        if (this.file == null) {
+            return;
+        }
         try {
-            Files.write(file.toPath(), encode(entries).getBytes(StandardCharsets.UTF_8));
-        } catch (Exception ignored) {
-            // The journal is best-effort history; a failed
-            // write must never break the control that ran.
+            Files.write(this.file.toPath(), encode(this.entries).getBytes(StandardCharsets.UTF_8), new OpenOption[0]);
+        } catch (Exception e) {
         }
     }
 
     private void pruneLocked() {
-        while (entries.size() > MAX_ENTRIES) {
-            int drop = -1;
-            for (int i = 0; i < entries.size(); i++) {
-                if (entries.get(i).restored) {
-                    drop = i;
+        while (this.entries.size() > 500) {
+            int i = 0;
+            int i2 = 0;
+            while (true) {
+                if (i2 >= this.entries.size()) {
+                    i2 = -1;
                     break;
+                } else if (this.entries.get(i2).restored) {
+                    break;
+                } else {
+                    i2++;
                 }
             }
-            if (drop < 0) drop = 0;
-            entries.remove(drop);
+            if (i2 >= 0) {
+                i = i2;
+            }
+            this.entries.remove(i);
         }
     }
 
-    /**
-     * Record a change BEFORE its write runs. The entry is
-     * persisted immediately in the pending state; the caller
-     * finalizes it with {@link #markApplied} on success or
-     * {@link #drop} on failure/refusal. {@code previous} null
-     * means the before-value could not be read.
-     */
-    public synchronized Entry record(String op, String target,
-                                     String previous, String current,
-                                     boolean restorable, String unrestorableReason,
-                                     String pkg, String namespace, String key,
-                                     String detail) {
-        Entry e = new Entry(nextId++, System.currentTimeMillis(),
-                op, target, previous, current, restorable,
-                unrestorableReason, false, false,
-                pkg, namespace, key, detail);
-        entries.add(e);
+    public synchronized Entry record(String str, String str2, String str3, String str4, boolean z, String str5, String str6, String str7, String str8, String str9) {
+        Entry entry;
+        long j = this.nextId;
+        this.nextId = 1 + j;
+        entry = new Entry(j, System.currentTimeMillis(), str, str2, str3, str4, z, str5, false, false, str6, str7, str8, str9);
+        this.entries.add(entry);
         pruneLocked();
         save();
-        return e;
+        return entry;
     }
 
-    /** The write succeeded: the entry is a real change now. */
-    public synchronized void markApplied(long id) {
-        replace(id, true, false);
+    public synchronized void markApplied(long j) {
+        replace(j, true, false);
     }
 
-    /** The write failed or was refused: nothing changed, so
-     *  the entry goes away entirely. */
-    public synchronized void drop(long id) {
-        for (int i = 0; i < entries.size(); i++) {
-            if (entries.get(i).id == id) {
-                entries.remove(i);
+    public synchronized void drop(long j) {
+        for (int i = 0; i < this.entries.size(); i++) {
+            if (this.entries.get(i).id == j) {
+                this.entries.remove(i);
                 save();
                 return;
             }
         }
     }
 
-    /** The entry's previous value was written back. */
-    public synchronized void markRestored(long id) {
-        replace(id, false, true);
+    public synchronized void markRestored(long j) {
+        replace(j, false, true);
     }
 
-    private void replace(long id, boolean applied, boolean restored) {
-        for (int i = 0; i < entries.size(); i++) {
-            Entry e = entries.get(i);
-            if (e.id == id) {
-                Entry next = e;
-                if (applied) next = next.withApplied(true);
-                if (restored) next = next.withRestored(true);
-                entries.set(i, next);
+    private void replace(long j, boolean z, boolean z2) {
+        for (int i = 0; i < this.entries.size(); i++) {
+            Entry entryWithRestored = this.entries.get(i);
+            if (entryWithRestored.id == j) {
+                if (z) {
+                    entryWithRestored = entryWithRestored.withApplied(true);
+                }
+                if (z2) {
+                    entryWithRestored = entryWithRestored.withRestored(true);
+                }
+                this.entries.set(i, entryWithRestored);
                 save();
                 return;
             }
         }
     }
 
-    /** Mark every applied entry for one flag/setting restored:
-     *  a reset-to-default returns the flag to its earliest
-     *  recorded value, superseding every change to it. */
-    public synchronized void markRestoredFor(String namespace, String key) {
-        boolean changed = false;
-        for (int i = 0; i < entries.size(); i++) {
-            Entry e = entries.get(i);
-            if (e.applied && isFlagOp(e.op)
-                    && equalsOrNull(e.namespace, namespace)
-                    && equalsOrNull(e.key, key) && !e.restored) {
-                entries.set(i, e.withRestored(true));
-                changed = true;
+    public synchronized void markRestoredFor(String str, String str2) {
+        boolean z = false;
+        for (int i = 0; i < this.entries.size(); i++) {
+            Entry entry = this.entries.get(i);
+            if (entry.applied && isFlagOp(entry.op) && equalsOrNull(entry.namespace, str) && equalsOrNull(entry.key, str2) && !entry.restored) {
+                this.entries.set(i, entry.withRestored(true));
+                z = true;
             }
         }
-        if (changed) save();
+        if (z) {
+            save();
+        }
     }
 
-    private static boolean equalsOrNull(String a, String b) {
-        return a == null ? b == null : a.equals(b);
+    private static boolean equalsOrNull(String str, String str2) {
+        if (str == null) {
+            return str2 == null;
+        }
+        return str.equals(str2);
     }
 
-    /** Applied entries, newest first — the history order. */
     public synchronized List<Entry> newestFirst() {
-        List<Entry> out = new ArrayList<>();
-        for (int i = entries.size() - 1; i >= 0; i--) {
-            Entry e = entries.get(i);
-            if (e.applied) out.add(e);
+        ArrayList arrayList;
+        arrayList = new ArrayList();
+        for (int size = this.entries.size() - 1; size >= 0; size--) {
+            Entry entry = this.entries.get(size);
+            if (entry.applied) {
+                arrayList.add(entry);
+            }
         }
-        return out;
+        return arrayList;
     }
 
-    /** The restore-all replay order: unrestored, restorable,
-     *  applied entries, newest first (reverse chronological,
-     *  so replaying ends at the earliest recorded values). */
     public synchronized List<Entry> restorePlan() {
-        List<Entry> out = new ArrayList<>();
-        for (int i = entries.size() - 1; i >= 0; i--) {
-            Entry e = entries.get(i);
-            if (e.applied && e.restorable && !e.restored) out.add(e);
+        ArrayList arrayList;
+        arrayList = new ArrayList();
+        for (int size = this.entries.size() - 1; size >= 0; size--) {
+            Entry entry = this.entries.get(size);
+            if (entry.applied && entry.restorable && !entry.restored) {
+                arrayList.add(entry);
+            }
         }
-        return out;
+        return arrayList;
     }
 
-    /** The reset-all-flags replay order: the restore plan
-     *  restricted to flag/setting ops. */
     public synchronized List<Entry> flagRestorePlan() {
-        List<Entry> out = new ArrayList<>();
-        for (Entry e : restorePlan()) {
-            if (isFlagOp(e.op)) out.add(e);
+        ArrayList arrayList;
+        arrayList = new ArrayList();
+        for (Entry entry : restorePlan()) {
+            if (isFlagOp(entry.op)) {
+                arrayList.add(entry);
+            }
         }
-        return out;
+        return arrayList;
     }
 
-    /** Whether an op counts as a flag/setting write. */
-    public static boolean isFlagOp(String op) {
-        return OP_DEVICE_CONFIG_PUT.equals(op)
-                || OP_SETTING_PUT.equals(op)
-                || OP_LAUNCHER_SETTING.equals(op);
+    public static boolean isFlagOp(String str) {
+        return OP_DEVICE_CONFIG_PUT.equals(str) || OP_SETTING_PUT.equals(str) || OP_LAUNCHER_SETTING.equals(str);
     }
 
-    /**
-     * The recorded default for one flag/setting: the previous
-     * value of the EARLIEST unrestored applied entry for it —
-     * the value before the app first changed it in the current
-     * epoch. Restored entries are skipped: once every change
-     * to a flag has been restored, the flag is already at its
-     * recorded default and there is nothing to reset. Null
-     * when there is no unrestored entry, when the earliest
-     * such entry's previous value is unknown, or when it is
-     * unrestorable (a flag that was unset before has no
-     * recorded default).
-     */
-    public synchronized String recordedDefault(String namespace, String key) {
-        for (Entry e : entries) {
-            if (!e.applied || e.restored || !isFlagOp(e.op)) continue;
-            if (!equalsOrNull(e.namespace, namespace)) continue;
-            if (!equalsOrNull(e.key, key)) continue;
-            if (!e.restorable || e.previous == null) return null;
-            return e.previous;
+    public synchronized String recordedDefault(String str, String str2) {
+        for (Entry entry : this.entries) {
+            if (entry.applied && !entry.restored && isFlagOp(entry.op) && equalsOrNull(entry.namespace, str) && equalsOrNull(entry.key, str2)) {
+                if (entry.restorable && entry.previous != null) {
+                    return entry.previous;
+                }
+                return null;
+            }
         }
         return null;
     }
 
-    /** Applied entries for one flag/setting, oldest first. */
-    public synchronized List<Entry> entriesFor(String namespace, String key) {
-        List<Entry> out = new ArrayList<>();
-        for (Entry e : entries) {
-            if (!e.applied || !isFlagOp(e.op)) continue;
-            if (!equalsOrNull(e.namespace, namespace)) continue;
-            if (!equalsOrNull(e.key, key)) continue;
-            out.add(e);
+    public synchronized List<Entry> entriesFor(String str, String str2) {
+        ArrayList arrayList;
+        arrayList = new ArrayList();
+        for (Entry entry : this.entries) {
+            if (entry.applied && isFlagOp(entry.op) && equalsOrNull(entry.namespace, str) && equalsOrNull(entry.key, str2)) {
+                arrayList.add(entry);
+            }
         }
-        return out;
+        return arrayList;
     }
 
-    public synchronized Entry byId(long id) {
-        for (Entry e : entries) {
-            if (e.id == id) return e;
+    public synchronized Entry byId(long j) {
+        for (Entry entry : this.entries) {
+            if (entry.id == j) {
+                return entry;
+            }
         }
         return null;
     }
 
     public synchronized int appliedCount() {
-        int n = 0;
-        for (Entry e : entries) {
-            if (e.applied) n++;
-        }
-        return n;
-    }
-
-    // ---- display: op labels, value words, row text ----
-
-    /** Plain-words label for an op; unknown ops read as-is. */
-    public static String opLabel(String op) {
-        if (op == null) return "Change";
-        switch (op) {
-            case "SET_APP_ENABLED": return "App enabled / disabled";
-            case "UNINSTALL_USER": return "App removed for user 0";
-            case "SUSPEND_APP": return "App suspended";
-            case "UNSUSPEND_APP": return "App unsuspended";
-            case "SETTING_PUT": return "Setting changed";
-            case "SET_LAUNCHER_SETTING": return "Setting changed";
-            case "DEVICE_CONFIG_PUT": return "Flag changed";
-            case "WM_SET_SIZE": return "Display size";
-            case "WM_SET_DENSITY": return "Display density";
-            case "WM_SET_OVERSCAN": return "Overscan";
-            case "NIGHT_SET": return "Night mode";
-            case "BATTERY_SET_LEVEL": return "Battery level simulated";
-            case "BATTERY_UNPLUG": return "Battery unplug simulated";
-            case "STANDBY_SET": return "Standby bucket";
-            case "DOZE": return "Doze state forced";
-            case "GRANT_PERMISSION": return "Permission granted";
-            case "REVOKE_PERMISSION": return "Permission revoked";
-            case "SET_APP_OP": return "AppOp changed";
-            case "SET_PRIVATE_DNS": return "Private DNS";
-            case "SET_BACKGROUND_DATA": return "Background data policy";
-            case "SET_DEVICE_IDLE_WHITELIST": return "Doze exemption";
-            case "CLEAR_APP_DATA": return "App data cleared";
-            case "WIFI_FORGET": return "Wi-Fi network forgotten";
-            case "USER_REMOVE": return "User removed";
-            case "TRIM_CACHES": return "Caches trimmed";
-            case "USER_CREATE": return "User created";
-            case "INSTALL_APK": return "APK installed";
-            default: return op;
-        }
-    }
-
-    /**
-     * Display words for a raw stored value. Settings use their
-     * preset labels, night mode its display words, enable
-     * state its plain words; everything else reads raw. Null
-     * reads "unknown" — never a guessed value.
-     */
-    public static String formatValue(Entry e, String raw) {
-        if (raw == null) return "unknown";
-        if ("SET_APP_ENABLED".equals(e.op)) {
-            return "true".equals(raw) ? "enabled" : "disabled";
-        }
-        if ("NIGHT_SET".equals(e.op)) {
-            return BridgeOps.nightModeDisplay(raw);
-        }
-        if ((OP_SETTING_PUT.equals(e.op) || OP_LAUNCHER_SETTING.equals(e.op))
-                && e.namespace != null && e.key != null) {
-            BridgeOps.SettingDef def = BridgeOps.findSetting(e.namespace, e.key);
-            if (def != null) return BridgeOps.settingDisplay(def, raw);
-        }
-        if ("SET_PRIVATE_DNS".equals(e.op)) {
-            int bar = raw.indexOf('|');
-            String mode = bar < 0 ? raw : raw.substring(0, bar);
-            String host = bar < 0 ? "" : raw.substring(bar + 1);
-            if ("hostname".equals(mode) && !host.isEmpty()) return "hostname (" + host + ")";
-            if ("opportunistic".equals(mode)) return "Automatic";
-            if ("off".equals(mode)) return "Off";
-            return raw;
-        }
-        if (OP_DEVICE_CONFIG_PUT.equals(e.op) && raw.isEmpty()) {
-            return "(cleared)";
-        }
-        return raw;
-    }
-
-    /** The history row text: what, was → now, when, and the
-     *  state (restored / cannot be undone + reason). */
-    public static String describe(Entry e) {
-        StringBuilder out = new StringBuilder();
-        out.append(opLabel(e.op)).append(" — ").append(e.target).append('\n');
-        out.append("Was: ").append(formatValue(e, e.previous))
-                .append(" → Now: ").append(formatValue(e, e.current));
-        out.append("\n").append(formatTime(e.timeMs));
-        if (e.restored) {
-            out.append(" · Restored");
-        } else if (!e.restorable) {
-            out.append(" · Cannot be undone");
-            if (e.unrestorableReason != null) {
-                out.append(": ").append(e.unrestorableReason);
+        int i;
+        Iterator<Entry> it = this.entries.iterator();
+        i = 0;
+        while (it.hasNext()) {
+            if (it.next().applied) {
+                i++;
             }
         }
-        return out.toString();
+        return i;
     }
 
-    /** "Nov 16, 6:42 PM" — short, local, no seconds. */
-    public static String formatTime(long timeMs) {
+    /* JADX WARN: Can't fix incorrect switch cases order, some code will duplicate */
+    /* JADX WARN: Code duplicated, block: B:89:0x0140  */
+    /* JADX WARN: Failed to restore switch over string. Please report as a decompilation issue */
+    public static String opLabel(String str) {
+        byte b;
+        if (str == null) {
+            return "Change";
+        }
+        switch (str.hashCode()) {
+            case -2016587526:
+                if (!str.equals("CLEAR_APP_DATA")) {
+                    b = -1;
+                } else {
+                    b = 21;
+                }
+                break;
+            case -1980171689:
+                if (!str.equals("WIFI_FORGET")) {
+                    b = -1;
+                } else {
+                    b = 22;
+                }
+                break;
+            case -1644355289:
+                if (!str.equals("WM_SET_SIZE")) {
+                    b = -1;
+                } else {
+                    b = 7;
+                }
+                break;
+            case -1346138840:
+                if (!str.equals("UNINSTALL_USER")) {
+                    b = -1;
+                } else {
+                    b = 1;
+                }
+                break;
+            case -1238832290:
+                if (!str.equals("SUSPEND_APP")) {
+                    b = -1;
+                } else {
+                    b = 2;
+                }
+                break;
+            case -1206692568:
+                if (!str.equals("REVOKE_PERMISSION")) {
+                    b = -1;
+                } else {
+                    b = 16;
+                }
+                break;
+            case -1203291154:
+                if (!str.equals("TRIM_CACHES")) {
+                    b = -1;
+                } else {
+                    b = 24;
+                }
+                break;
+            case -786297106:
+                if (!str.equals(OP_LAUNCHER_SETTING)) {
+                    b = -1;
+                } else {
+                    b = 5;
+                }
+                break;
+            case -709637575:
+                if (!str.equals("BATTERY_UNPLUG")) {
+                    b = -1;
+                } else {
+                    b = ConstantPoolEntry.CP_NameAndType;
+                }
+                break;
+            case -537133573:
+                if (!str.equals(OP_DEVICE_CONFIG_PUT)) {
+                    b = -1;
+                } else {
+                    b = 6;
+                }
+                break;
+            case -378733227:
+                if (!str.equals("BATTERY_SET_LEVEL")) {
+                    b = -1;
+                } else {
+                    b = ConstantPoolEntry.CP_InterfaceMethodref;
+                }
+                break;
+            case -223906202:
+                if (!str.equals(ProtectedOverride.OVERRIDE_OP)) {
+                    b = -1;
+                } else {
+                    b = 0;
+                }
+                break;
+            case -141353093:
+                if (!str.equals("NIGHT_SET")) {
+                    b = -1;
+                } else {
+                    b = 10;
+                }
+                break;
+            case -122035216:
+                if (!str.equals("USER_CREATE")) {
+                    b = -1;
+                } else {
+                    b = 25;
+                }
+                break;
+            case 2104566:
+                if (!str.equals("DOZE")) {
+                    b = -1;
+                } else {
+                    b = 14;
+                }
+                break;
+            case 2795832:
+                if (!str.equals("INSTALL_APK")) {
+                    b = -1;
+                } else {
+                    b = 26;
+                }
+                break;
+            case 295648120:
+                if (!str.equals("USER_REMOVE")) {
+                    b = -1;
+                } else {
+                    b = 23;
+                }
+                break;
+            case 381733808:
+                if (!str.equals("SET_PRIVATE_DNS")) {
+                    b = -1;
+                } else {
+                    b = 18;
+                }
+                break;
+            case 400469879:
+                if (!str.equals("WM_SET_OVERSCAN")) {
+                    b = -1;
+                } else {
+                    b = 9;
+                }
+                break;
+            case 573638898:
+                if (!str.equals("GRANT_PERMISSION")) {
+                    b = -1;
+                } else {
+                    b = 15;
+                }
+                break;
+            case 855801314:
+                if (!str.equals("WM_SET_DENSITY")) {
+                    b = -1;
+                } else {
+                    b = 8;
+                }
+                break;
+            case 1024794512:
+                if (!str.equals("STANDBY_SET")) {
+                    b = -1;
+                } else {
+                    b = 13;
+                }
+                break;
+            case 1070233381:
+                if (!str.equals("UNSUSPEND_APP")) {
+                    b = -1;
+                } else {
+                    b = 3;
+                }
+                break;
+            case 1366717000:
+                if (!str.equals("SET_DEVICE_IDLE_WHITELIST")) {
+                    b = -1;
+                } else {
+                    b = 20;
+                }
+                break;
+            case 1426879356:
+                if (!str.equals("SET_APP_OP")) {
+                    b = -1;
+                } else {
+                    b = 17;
+                }
+                break;
+            case 1761984030:
+                if (!str.equals("SET_BACKGROUND_DATA")) {
+                    b = -1;
+                } else {
+                    b = 19;
+                }
+                break;
+            case 2032035936:
+                if (!str.equals(OP_SETTING_PUT)) {
+                    b = -1;
+                } else {
+                    b = 4;
+                }
+                break;
+            default:
+                b = -1;
+                break;
+        }
+        switch (b) {
+            case 0:
+                return "App enabled / disabled";
+            case 1:
+                return "App removed for user 0";
+            case 2:
+                return "App suspended";
+            case 3:
+                return "App unsuspended";
+            case 4:
+                return "Setting changed";
+            case 5:
+                return "Setting changed";
+            case 6:
+                return "Flag changed";
+            case 7:
+                return "Display size";
+            case 8:
+                return "Display density";
+            case 9:
+                return "Overscan";
+            case 10:
+                return "Night mode";
+            case 11:
+                return "Battery level simulated";
+            case 12:
+                return "Battery unplug simulated";
+            case 13:
+                return "Standby bucket";
+            case 14:
+                return "Doze state forced";
+            case 15:
+                return "Permission granted";
+            case 16:
+                return "Permission revoked";
+            case 17:
+                return "AppOp changed";
+            case 18:
+                return "Private DNS";
+            case 19:
+                return "Background data policy";
+            case 20:
+                return "Doze exemption";
+            case 21:
+                return "App data cleared";
+            case 22:
+                return "Wi-Fi network forgotten";
+            case 23:
+                return "User removed";
+            case 24:
+                return "Caches trimmed";
+            case 25:
+                return "User created";
+            case 26:
+                return "APK installed";
+            default:
+                return str;
+        }
+    }
+
+    public static String formatValue(Entry entry, String str) {
+        BridgeOps.SettingDef settingDefFindSetting;
+        if (str == null) {
+            return "unknown";
+        }
+        if (ProtectedOverride.OVERRIDE_OP.equals(entry.op)) {
+            return "true".equals(str) ? "enabled" : "disabled";
+        }
+        if ("NIGHT_SET".equals(entry.op)) {
+            return BridgeOps.nightModeDisplay(str);
+        }
+        if ((OP_SETTING_PUT.equals(entry.op) || OP_LAUNCHER_SETTING.equals(entry.op)) && entry.namespace != null && entry.key != null && (settingDefFindSetting = BridgeOps.findSetting(entry.namespace, entry.key)) != null) {
+            return BridgeOps.settingDisplay(settingDefFindSetting, str);
+        }
+        if ("SET_PRIVATE_DNS".equals(entry.op)) {
+            int iIndexOf = str.indexOf(124);
+            String strSubstring = iIndexOf < 0 ? str : str.substring(0, iIndexOf);
+            String strSubstring2 = iIndexOf < 0 ? "" : str.substring(iIndexOf + 1);
+            if ("hostname".equals(strSubstring) && !strSubstring2.isEmpty()) {
+                return "hostname (" + strSubstring2 + ")";
+            }
+            if ("opportunistic".equals(strSubstring)) {
+                return "Automatic";
+            }
+            return "off".equals(strSubstring) ? "Off" : str;
+        }
+        if (OP_DEVICE_CONFIG_PUT.equals(entry.op) && str.isEmpty()) {
+            return "(cleared)";
+        }
+        return str;
+    }
+
+    public static String describe(Entry entry) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(opLabel(entry.op)).append(" — ").append(entry.target).append('\n');
+        sb.append("Was: ").append(formatValue(entry, entry.previous)).append(" → Now: ").append(formatValue(entry, entry.current));
+        sb.append(StringUtils.LF).append(formatTime(entry.timeMs));
+        if (entry.restored) {
+            sb.append(" · Restored");
+        } else if (!entry.restorable) {
+            sb.append(" · Cannot be undone");
+            if (entry.unrestorableReason != null) {
+                sb.append(": ").append(entry.unrestorableReason);
+            }
+        }
+        return sb.toString();
+    }
+
+    public static String formatTime(long j) {
         try {
-            return new SimpleDateFormat("MMM d, h:mm a", Locale.US)
-                    .format(new Date(timeMs));
+            return new SimpleDateFormat("MMM d, h:mm a", Locale.US).format(new Date(j));
         } catch (Exception e) {
             return "";
         }
     }
 
-    // ---- codec: JSON array of entry objects ----
-
     static String encode(List<Entry> list) {
-        JSONArray array = new JSONArray();
-        for (Entry e : list) {
+        JSONArray jSONArray = new JSONArray();
+        for (Entry entry : list) {
             try {
-                JSONObject o = new JSONObject();
-                o.put("id", e.id);
-                o.put("time", e.timeMs);
-                o.put("op", e.op == null ? "" : e.op);
-                o.put("target", e.target == null ? "" : e.target);
-                putNullable(o, "previous", e.previous);
-                putNullable(o, "current", e.current);
-                o.put("restorable", e.restorable);
-                putNullable(o, "reason", e.unrestorableReason);
-                o.put("restored", e.restored);
-                o.put("applied", e.applied);
-                putNullable(o, "pkg", e.pkg);
-                putNullable(o, "namespace", e.namespace);
-                putNullable(o, "key", e.key);
-                putNullable(o, "detail", e.detail);
-                array.put(o);
-            } catch (Exception ignored) {
-                // One unencodable entry never blocks the rest.
+                JSONObject jSONObject = new JSONObject();
+                jSONObject.put("id", entry.id);
+                jSONObject.put("time", entry.timeMs);
+                String str = "";
+                jSONObject.put("op", entry.op == null ? "" : entry.op);
+                if (entry.target != null) {
+                    str = entry.target;
+                }
+                jSONObject.put("target", str);
+                putNullable(jSONObject, "previous", entry.previous);
+                putNullable(jSONObject, "current", entry.current);
+                jSONObject.put("restorable", entry.restorable);
+                putNullable(jSONObject, "reason", entry.unrestorableReason);
+                jSONObject.put("restored", entry.restored);
+                jSONObject.put("applied", entry.applied);
+                putNullable(jSONObject, "pkg", entry.pkg);
+                putNullable(jSONObject, "namespace", entry.namespace);
+                putNullable(jSONObject, "key", entry.key);
+                putNullable(jSONObject, "detail", entry.detail);
+                jSONArray.put(jSONObject);
+            } catch (Exception e) {
             }
         }
-        return array.toString();
+        return jSONArray.toString();
     }
 
-    private static void putNullable(JSONObject o, String name, String value) throws Exception {
-        if (value == null) o.put(name, JSONObject.NULL);
-        else o.put(name, value);
+    private static void putNullable(JSONObject jSONObject, String str, String str2) throws Exception {
+        if (str2 != null) {
+            jSONObject.put(str, str2);
+        } else {
+            jSONObject.put(str, JSONObject.NULL);
+        }
     }
 
-    static List<Entry> decode(String text) {
-        List<Entry> out = new ArrayList<>();
-        if (text == null) return out;
+    static List<Entry> decode(String str) {
+        ArrayList arrayList = new ArrayList();
+        if (str == null) {
+            return arrayList;
+        }
         try {
-            JSONArray array = new JSONArray(text);
-            for (int i = 0; i < array.length(); i++) {
-                JSONObject o = array.optJSONObject(i);
-                if (o == null) continue;
-                out.add(new Entry(
-                        o.optLong("id", 0),
-                        o.optLong("time", 0),
-                        o.optString("op", ""),
-                        o.optString("target", ""),
-                        optNullable(o, "previous"),
-                        optNullable(o, "current"),
-                        o.optBoolean("restorable", false),
-                        optNullable(o, "reason"),
-                        o.optBoolean("restored", false),
-                        o.optBoolean("applied", true),
-                        optNullable(o, "pkg"),
-                        optNullable(o, "namespace"),
-                        optNullable(o, "key"),
-                        optNullable(o, "detail")));
+            JSONArray jSONArray = new JSONArray(str);
+            boolean z = false;
+            int i = 0;
+            while (i < jSONArray.length()) {
+                JSONObject jSONObjectOptJSONObject = jSONArray.optJSONObject(i);
+                if (jSONObjectOptJSONObject != null) {
+                    arrayList.add(new Entry(jSONObjectOptJSONObject.optLong("id", 0L), jSONObjectOptJSONObject.optLong("time", 0L), jSONObjectOptJSONObject.optString("op", ""), jSONObjectOptJSONObject.optString("target", ""), optNullable(jSONObjectOptJSONObject, "previous"), optNullable(jSONObjectOptJSONObject, "current"), jSONObjectOptJSONObject.optBoolean("restorable", z), optNullable(jSONObjectOptJSONObject, "reason"), jSONObjectOptJSONObject.optBoolean("restored", z), jSONObjectOptJSONObject.optBoolean("applied", true), optNullable(jSONObjectOptJSONObject, "pkg"), optNullable(jSONObjectOptJSONObject, "namespace"), optNullable(jSONObjectOptJSONObject, "key"), optNullable(jSONObjectOptJSONObject, "detail")));
+                }
+                i++;
+                z = false;
             }
-        } catch (Exception ignored) {
-            // A corrupt journal decodes to whatever parsed
-            // before the failure — never a crash, never
-            // invented entries.
+        } catch (Exception e) {
         }
-        return out;
+        return arrayList;
     }
 
-    private static String optNullable(JSONObject o, String name) {
-        if (o.isNull(name)) return null;
-        return o.optString(name, null);
+    private static String optNullable(JSONObject jSONObject, String str) {
+        if (jSONObject.isNull(str)) {
+            return null;
+        }
+        return jSONObject.optString(str, null);
     }
 }

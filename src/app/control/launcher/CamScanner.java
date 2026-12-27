@@ -1,3 +1,4 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import android.content.Context;
@@ -6,19 +7,22 @@ import android.net.nsd.NsdServiceInfo;
 import android.net.wifi.WifiManager;
 import android.os.Handler;
 import android.os.Looper;
-
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
+import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -26,68 +30,39 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.apache.commons.lang3.StringUtils;
 
-/**
- * The camera scan: three discovery layers, run together,
- * only while the user asked for a scan. Nothing here runs
- * in the background, and {@link #stop()} ends every layer
- * at once (the scan UI's Stop button, and the page going
- * away, both call it).
- *
- *   1. mDNS via NsdManager (the service types in
- *      CamDiscovery): quiet, fast, and the only layer
- *      that names devices without touching them.
- *   2. ONVIF WS-Discovery: a multicast Probe, replies
- *      parsed by CamOnvif. A MulticastLock is held while
- *      listening (CHANGE_WIFI_MULTICAST_STATE, a
- *      normal-level permission declared for exactly this).
- *   3. A bounded subnet sweep of the CURRENT /24 only:
- *      parallel TCP probes with short timeouts, capped
- *      at ~15s total, fingerprinting Server headers. Only
- *      hosts that look camera-like are reported.
- *
- * Results merge by IP (CamDiscovery) and stream to the
- * listener on the main thread as they arrive; onDone
- * fires once, when all three layers finish or the scan
- * is stopped. A layer that fails (no multicast route, no
- * NsdManager, no Wi-Fi address) ends quietly and the
- * other layers carry on — the scan never fails outright
- * because one road is closed.
- */
 public final class CamScanner {
-
-    public interface Listener {
-        /** A device was found or enriched (main thread). */
-        void onFound(CamDiscovery.Found found);
-        /** All layers finished (main thread). */
-        void onDone(List<CamDiscovery.Found> all);
-    }
-
-    private static final int SCAN_WINDOW_MS = 15000;
     private static final int ONVIF_LISTEN_MS = 4500;
-    private static final int SWEEP_THREADS = 32;
+    private static final int SCAN_WINDOW_MS = 15000;
     private static final int SWEEP_CONNECT_MS = 300;
+    private static final int[] SWEEP_PORTS = {80, PsiphonShare.PSIPHON_HTTP_PORT, 8000, 554, 443};
     private static final int SWEEP_READ_MS = 700;
-    private static final int[] SWEEP_PORTS = {80, 8080, 8000, 554, 443};
+    private static final int SWEEP_THREADS = 32;
 
-    private final Context app;
+    /* JADX INFO: renamed from: app, reason: collision with root package name */
+    private final Context f7app;
     private final Listener listener;
+    private WifiManager.MulticastLock multicastLock;
+    private NsdManager nsd;
+    private DatagramSocket onvifSocket;
+    private ExecutorService sweepPool;
+    private Thread watchdog;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Map<String, CamDiscovery.Found> byIp = CamDiscovery.newMap();
     private final AtomicBoolean stopped = new AtomicBoolean(false);
     private final AtomicInteger layersLeft = new AtomicInteger(3);
     private final AtomicBoolean doneFired = new AtomicBoolean(false);
+    private final List<NsdManager.DiscoveryListener> nsdListeners = Collections.synchronizedList(new ArrayList());
 
-    private NsdManager nsd;
-    private final List<NsdManager.DiscoveryListener> nsdListeners =
-            Collections.synchronizedList(new ArrayList<NsdManager.DiscoveryListener>());
-    private WifiManager.MulticastLock multicastLock;
-    private DatagramSocket onvifSocket;
-    private ExecutorService sweepPool;
-    private Thread watchdog;
+    public interface Listener {
+        void onDone(List<CamDiscovery.Found> list);
+
+        void onFound(CamDiscovery.Found found);
+    }
 
     public CamScanner(Context context, Listener listener) {
-        this.app = context.getApplicationContext();
+        this.f7app = context.getApplicationContext();
         this.listener = listener;
     }
 
@@ -95,404 +70,540 @@ public final class CamScanner {
         startMdns();
         startOnvif();
         startSweep();
-        watchdog = new Thread(() -> {
-            try {
-                Thread.sleep(SCAN_WINDOW_MS);
-            } catch (InterruptedException ignored) {
-                return;
+        this.watchdog = new Thread(new Runnable() { // from class: app.control.launcher.CamScanner$$ExternalSyntheticLambda1
+            @Override // java.lang.Runnable
+            public final void run() {
+                CamScanner.this.lambda$start$0();
             }
-            stop();
         }, "cam-scan-watchdog");
-        watchdog.setDaemon(true);
-        watchdog.start();
+        this.watchdog.setDaemon(true);
+        this.watchdog.start();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$start$0() {
+        try {
+            Thread.sleep(15000L);
+            stop();
+        } catch (InterruptedException e) {
+        }
     }
 
     public void stop() {
-        if (!stopped.compareAndSet(false, true)) return;
-        try {
-            if (nsd != null) {
-                for (NsdManager.DiscoveryListener l : nsdListeners) {
-                    try {
-                        nsd.stopServiceDiscovery(l);
-                    } catch (Exception ignored) {
+        if (this.stopped.compareAndSet(false, true)) {
+            try {
+                if (this.nsd != null) {
+                    Iterator<NsdManager.DiscoveryListener> it = this.nsdListeners.iterator();
+                    while (it.hasNext()) {
+                        try {
+                            this.nsd.stopServiceDiscovery(it.next());
+                        } catch (Exception e) {
+                        }
                     }
                 }
+            } catch (Exception e2) {
             }
-        } catch (Exception ignored) {
+            try {
+                if (this.onvifSocket != null) {
+                    this.onvifSocket.close();
+                }
+            } catch (Exception e3) {
+            }
+            try {
+                if (this.multicastLock != null && this.multicastLock.isHeld()) {
+                    this.multicastLock.release();
+                }
+            } catch (Exception e4) {
+            }
+            if (this.sweepPool != null) {
+                this.sweepPool.shutdownNow();
+            }
+            if (this.watchdog != null) {
+                this.watchdog.interrupt();
+            }
+            finish();
         }
-        try {
-            if (onvifSocket != null) onvifSocket.close();
-        } catch (Exception ignored) {
-        }
-        try {
-            if (multicastLock != null && multicastLock.isHeld()) multicastLock.release();
-        } catch (Exception ignored) {
-        }
-        if (sweepPool != null) sweepPool.shutdownNow();
-        if (watchdog != null) watchdog.interrupt();
-        finish();
     }
 
-    private void layerDone() {
-        if (layersLeft.decrementAndGet() <= 0) {
+    /* JADX INFO: Access modifiers changed from: private */
+    public void layerDone() {
+        if (this.layersLeft.decrementAndGet() <= 0) {
             finish();
         }
     }
 
     private void finish() {
-        if (!doneFired.compareAndSet(false, true)) return;
-        final List<CamDiscovery.Found> all;
-        synchronized (byIp) {
-            all = CamDiscovery.ordered(byIp);
+        final List<CamDiscovery.Found> listOrdered;
+        if (this.doneFired.compareAndSet(false, true)) {
+            synchronized (this.byIp) {
+                listOrdered = CamDiscovery.ordered(this.byIp);
+            }
+            this.main.post(new Runnable() { // from class: app.control.launcher.CamScanner$$ExternalSyntheticLambda5
+                @Override // java.lang.Runnable
+                public final void run() {
+                    CamScanner.this.lambda$finish$1(listOrdered);
+                }
+            });
         }
-        main.post(() -> listener.onDone(all));
     }
 
-    private void report(CamDiscovery.Found f) {
-        main.post(() -> {
-            if (!stopped.get()) listener.onFound(f);
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$finish$1(List list) {
+        this.listener.onDone(list);
+    }
+
+    private void report(final CamDiscovery.Found found) {
+        this.main.post(new Runnable() { // from class: app.control.launcher.CamScanner$$ExternalSyntheticLambda3
+            @Override // java.lang.Runnable
+            public final void run() {
+                CamScanner.this.lambda$report$2(found);
+            }
         });
     }
 
-    private CamDiscovery.Found merge(String ip, int source, String name, int nameRank,
-                                     String vendor, List<Integer> ports,
-                                     List<String> xaddrs, List<String> mdnsServices) {
-        CamDiscovery.Found f;
-        synchronized (byIp) {
-            f = CamDiscovery.merge(byIp, ip, source, name, nameRank, vendor,
-                    ports, xaddrs, mdnsServices);
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$report$2(CamDiscovery.Found found) {
+        if (!this.stopped.get()) {
+            this.listener.onFound(found);
         }
-        report(f);
-        return f;
     }
 
-    // ---- layer 1: mDNS ----
+    /* JADX INFO: Access modifiers changed from: private */
+    public CamDiscovery.Found merge(String str, int i, String str2, int i2, String str3, List<Integer> list, List<String> list2, List<String> list3) {
+        CamDiscovery.Found foundMerge;
+        synchronized (this.byIp) {
+            foundMerge = CamDiscovery.merge(this.byIp, str, i, str2, i2, str3, list, list2, list3);
+        }
+        report(foundMerge);
+        return foundMerge;
+    }
 
     private void startMdns() {
         try {
-            nsd = (NsdManager) app.getSystemService(Context.NSD_SERVICE);
+            this.nsd = (NsdManager) this.f7app.getSystemService("servicediscovery");
         } catch (Exception e) {
-            nsd = null;
+            this.nsd = null;
         }
-        if (nsd == null) {
+        if (this.nsd == null) {
             layerDone();
             return;
         }
-        final AtomicInteger pending = new AtomicInteger(CamDiscovery.MDNS_SERVICES.length);
-        for (String serviceType : CamDiscovery.MDNS_SERVICES) {
-            NsdManager.DiscoveryListener dl = new NsdManager.DiscoveryListener() {
-                @Override public void onDiscoveryStarted(String t) { }
-                @Override public void onDiscoveryStopped(String t) { }
-
-                @Override
-                public void onServiceFound(NsdServiceInfo info) {
-                    if (stopped.get()) return;
-                    resolveMdns(info, serviceType);
+        final AtomicInteger atomicInteger = new AtomicInteger(CamDiscovery.MDNS_SERVICES.length);
+        for (final String str : CamDiscovery.MDNS_SERVICES) {
+            NsdManager.DiscoveryListener discoveryListener = new NsdManager.DiscoveryListener() { // from class: app.control.launcher.CamScanner.1
+                @Override // android.net.nsd.NsdManager.DiscoveryListener
+                public void onDiscoveryStarted(String str2) {
                 }
 
-                @Override public void onServiceLost(NsdServiceInfo info) { }
-
-                @Override
-                public void onStartDiscoveryFailed(String t, int errorCode) {
-                    if (pending.decrementAndGet() <= 0) layerDone();
+                @Override // android.net.nsd.NsdManager.DiscoveryListener
+                public void onDiscoveryStopped(String str2) {
                 }
 
-                @Override
-                public void onStopDiscoveryFailed(String t, int errorCode) { }
+                @Override // android.net.nsd.NsdManager.DiscoveryListener
+                public void onServiceFound(NsdServiceInfo nsdServiceInfo) {
+                    if (CamScanner.this.stopped.get()) {
+                        return;
+                    }
+                    CamScanner.this.resolveMdns(nsdServiceInfo, str);
+                }
+
+                @Override // android.net.nsd.NsdManager.DiscoveryListener
+                public void onServiceLost(NsdServiceInfo nsdServiceInfo) {
+                }
+
+                @Override // android.net.nsd.NsdManager.DiscoveryListener
+                public void onStartDiscoveryFailed(String str2, int i) {
+                    if (atomicInteger.decrementAndGet() <= 0) {
+                        CamScanner.this.layerDone();
+                    }
+                }
+
+                @Override // android.net.nsd.NsdManager.DiscoveryListener
+                public void onStopDiscoveryFailed(String str2, int i) {
+                }
             };
-            nsdListeners.add(dl);
+            this.nsdListeners.add(discoveryListener);
             try {
-                nsd.discoverServices(serviceType, NsdManager.PROTOCOL_DNS_SD, dl);
-            } catch (Exception e) {
-                if (pending.decrementAndGet() <= 0) layerDone();
+                this.nsd.discoverServices(str, 1, discoveryListener);
+            } catch (Exception e2) {
+                if (atomicInteger.decrementAndGet() <= 0) {
+                    layerDone();
+                }
             }
         }
-        // mDNS has no natural end: the watchdog's stop()
-        // ends it, and layerDone is reached through the
-        // pending count only when every type fails to
-        // start. To keep the countdown honest, a timer
-        // ends this layer at the scan window even if the
-        // watchdog is somehow beaten.
-        new Thread(() -> {
-            try {
-                Thread.sleep(SCAN_WINDOW_MS);
-            } catch (InterruptedException ignored) {
-            }
-            if (pending.get() > 0) {
-                pending.set(0);
-                layerDone();
+        new Thread(new Runnable() { // from class: app.control.launcher.CamScanner$$ExternalSyntheticLambda4
+            @Override // java.lang.Runnable
+            public final void run() {
+                CamScanner.this.lambda$startMdns$3(atomicInteger);
             }
         }, "cam-scan-mdns-timer").start();
     }
 
-    private void resolveMdns(NsdServiceInfo info, String serviceType) {
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$startMdns$3(AtomicInteger atomicInteger) {
         try {
-            nsd.resolveService(info, new NsdManager.ResolveListener() {
-                @Override
-                public void onResolveFailed(NsdServiceInfo i, int errorCode) { }
-
-                @Override
-                public void onServiceResolved(NsdServiceInfo resolved) {
-                    if (stopped.get()) return;
-                    InetAddress host = resolved.getHost();
-                    if (host == null) return;
-                    String ip = host.getHostAddress();
-                    String instance = resolved.getServiceName();
-                    boolean cameraType = CamDiscovery.mdnsMarksCamera(serviceType);
-                    boolean cameraName = CamDiscovery.mdnsInstanceLooksCamera(instance);
-                    if (!cameraType && !cameraName) return;
-                    String name = displayNameFromInstance(instance, serviceType);
-                    List<Integer> ports = new ArrayList<>();
-                    if (resolved.getPort() > 0) ports.add(resolved.getPort());
-                    List<String> services = new ArrayList<>();
-                    services.add(serviceType);
-                    merge(ip, CamDiscovery.SRC_MDNS, name, 2,
-                            CamDiscovery.guessVendor(instance, serviceType),
-                            ports, null, services);
-                }
-            });
-        } catch (Exception ignored) {
+            Thread.sleep(15000L);
+        } catch (InterruptedException e) {
+        }
+        if (atomicInteger.get() > 0) {
+            atomicInteger.set(0);
+            layerDone();
         }
     }
 
-    /** Strips the "._http._tcp." suffix (and the local
-     *  domain) from an mDNS instance name for display. */
-    static String displayNameFromInstance(String instance, String serviceType) {
-        if (instance == null) return "";
-        String suffix = "." + serviceType;
-        int at = instance.indexOf(suffix);
-        String base = at >= 0 ? instance.substring(0, at) : instance;
-        if (base.endsWith(".local")) base = base.substring(0, base.length() - 6);
-        return base.replace('_', ' ').trim();
+    /* JADX INFO: Access modifiers changed from: private */
+    public void resolveMdns(NsdServiceInfo nsdServiceInfo, final String str) {
+        try {
+            this.nsd.resolveService(nsdServiceInfo, new NsdManager.ResolveListener() { // from class: app.control.launcher.CamScanner.2
+                @Override // android.net.nsd.NsdManager.ResolveListener
+                public void onResolveFailed(NsdServiceInfo nsdServiceInfo2, int i) {
+                }
+
+                @Override // android.net.nsd.NsdManager.ResolveListener
+                public void onServiceResolved(NsdServiceInfo nsdServiceInfo2) {
+                    InetAddress host;
+                    if (CamScanner.this.stopped.get() || (host = nsdServiceInfo2.getHost()) == null) {
+                        return;
+                    }
+                    String hostAddress = host.getHostAddress();
+                    String serviceName = nsdServiceInfo2.getServiceName();
+                    boolean zMdnsMarksCamera = CamDiscovery.mdnsMarksCamera(str);
+                    boolean zMdnsInstanceLooksCamera = CamDiscovery.mdnsInstanceLooksCamera(serviceName);
+                    if (zMdnsMarksCamera || zMdnsInstanceLooksCamera) {
+                        String strDisplayNameFromInstance = CamScanner.displayNameFromInstance(serviceName, str);
+                        ArrayList arrayList = new ArrayList();
+                        if (nsdServiceInfo2.getPort() > 0) {
+                            arrayList.add(Integer.valueOf(nsdServiceInfo2.getPort()));
+                        }
+                        ArrayList arrayList2 = new ArrayList();
+                        arrayList2.add(str);
+                        CamScanner.this.merge(hostAddress, 2, strDisplayNameFromInstance, 2, CamDiscovery.guessVendor(serviceName, str), arrayList, null, arrayList2);
+                    }
+                }
+            });
+        } catch (Exception e) {
+        }
     }
 
-    // ---- layer 2: ONVIF WS-Discovery ----
+    static String displayNameFromInstance(String str, String str2) {
+        if (str == null) {
+            return "";
+        }
+        int iIndexOf = str.indexOf("." + str2);
+        if (iIndexOf >= 0) {
+            str = str.substring(0, iIndexOf);
+        }
+        if (str.endsWith(".local")) {
+            str = str.substring(0, str.length() - 6);
+        }
+        return str.replace('_', ' ').trim();
+    }
 
     private void startOnvif() {
-        new Thread(() -> {
-            try {
-                WifiManager wifi = (WifiManager) app.getSystemService(Context.WIFI_SERVICE);
-                if (wifi != null) {
-                    multicastLock = wifi.createMulticastLock("control-cam-scan");
-                    multicastLock.setReferenceCounted(true);
-                    try {
-                        multicastLock.acquire();
-                    } catch (Exception ignored) {
-                    }
-                }
-                onvifSocket = new DatagramSocket();
-                onvifSocket.setSoTimeout(500);
-                byte[] probe = CamOnvif.probeEnvelope()
-                        .getBytes(StandardCharsets.UTF_8);
-                InetAddress group = InetAddress.getByName(CamOnvif.MULTICAST_ADDRESS);
-                long deadline = System.currentTimeMillis() + ONVIF_LISTEN_MS;
-                long secondProbeAt = System.currentTimeMillis() + 1000;
-                boolean secondSent = false;
-                onvifSocket.send(new DatagramPacket(probe, probe.length,
-                        group, CamOnvif.MULTICAST_PORT));
-                byte[] buf = new byte[8192];
-                while (!stopped.get() && System.currentTimeMillis() < deadline) {
-                    if (!secondSent && System.currentTimeMillis() >= secondProbeAt) {
-                        secondSent = true;
-                        try {
-                            onvifSocket.send(new DatagramPacket(probe, probe.length,
-                                    group, CamOnvif.MULTICAST_PORT));
-                        } catch (Exception ignored) {
-                        }
-                    }
-                    DatagramPacket p = new DatagramPacket(buf, buf.length);
-                    try {
-                        onvifSocket.receive(p);
-                    } catch (java.net.SocketTimeoutException e) {
-                        continue;
-                    }
-                    String xml = new String(p.getData(), 0, p.getLength(),
-                            StandardCharsets.UTF_8);
-                    String senderIp = p.getAddress().getHostAddress();
-                    for (CamOnvif.Device d : CamOnvif.parseProbeMatches(xml)) {
-                        String name = CamOnvif.nameFromScopes(d.scopes);
-                        String vendor = CamDiscovery.guessVendor(
-                                CamOnvif.hardwareFromScopes(d.scopes),
-                                String.join(" ", d.scopes));
-                        List<Integer> ports = new ArrayList<>();
-                        for (String x : d.xaddrs) {
-                            int port = portOf(x);
-                            if (port > 0) ports.add(port);
-                        }
-                        merge(senderIp, CamDiscovery.SRC_ONVIF, name, 3, vendor,
-                                ports, d.xaddrs, null);
-                    }
-                }
-            } catch (Exception ignored) {
-                // No multicast route, no socket, no replies:
-                // the layer ends quietly.
-            } finally {
-                try {
-                    if (onvifSocket != null) onvifSocket.close();
-                } catch (Exception ignored) {
-                }
-                try {
-                    if (multicastLock != null && multicastLock.isHeld()) {
-                        multicastLock.release();
-                    }
-                } catch (Exception ignored) {
-                }
-                layerDone();
+        new Thread(new Runnable() { // from class: app.control.launcher.CamScanner$$ExternalSyntheticLambda2
+            @Override // java.lang.Runnable
+            public final void run() {
+                CamScanner.this.lambda$startOnvif$4();
             }
         }, "cam-scan-onvif").start();
     }
 
-    /** The port of an XAddr URI, or -1. */
-    static int portOf(String uri) {
-        if (uri == null) return -1;
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$startOnvif$4() {
+        boolean z;
         try {
-            java.net.URI u = new java.net.URI(uri);
-            int p = u.getPort();
-            if (p > 0) return p;
-            String scheme = u.getScheme();
-            if ("http".equalsIgnoreCase(scheme)) return 80;
-            if ("https".equalsIgnoreCase(scheme)) return 443;
+            try {
+                WifiManager wifiManager = (WifiManager) this.f7app.getSystemService("wifi");
+                if (wifiManager != null) {
+                    this.multicastLock = wifiManager.createMulticastLock("control-cam-scan");
+                    this.multicastLock.setReferenceCounted(true);
+                    try {
+                        this.multicastLock.acquire();
+                    } catch (Exception e) {
+                    }
+                }
+                this.onvifSocket = new DatagramSocket();
+                this.onvifSocket.setSoTimeout(500);
+                byte[] bytes = CamOnvif.probeEnvelope().getBytes(StandardCharsets.UTF_8);
+                InetAddress byName = InetAddress.getByName(CamOnvif.MULTICAST_ADDRESS);
+                long jCurrentTimeMillis = System.currentTimeMillis() + 4500;
+                long jCurrentTimeMillis2 = System.currentTimeMillis() + 1000;
+                DatagramSocket datagramSocket = this.onvifSocket;
+                int length = bytes.length;
+                int i = CamOnvif.MULTICAST_PORT;
+                datagramSocket.send(new DatagramPacket(bytes, length, byName, CamOnvif.MULTICAST_PORT));
+                int i2 = 8192;
+                byte[] bArr = new byte[8192];
+                int i3 = 0;
+                boolean z2 = false;
+                while (!this.stopped.get() && System.currentTimeMillis() < jCurrentTimeMillis) {
+                    if (z2 || System.currentTimeMillis() < jCurrentTimeMillis2) {
+                        z = z2;
+                    } else {
+                        try {
+                            this.onvifSocket.send(new DatagramPacket(bytes, bytes.length, byName, i));
+                        } catch (Exception e2) {
+                        }
+                        z = true;
+                    }
+                    DatagramPacket datagramPacket = new DatagramPacket(bArr, i2);
+                    try {
+                        this.onvifSocket.receive(datagramPacket);
+                        String str = new String(datagramPacket.getData(), i3, datagramPacket.getLength(), StandardCharsets.UTF_8);
+                        String hostAddress = datagramPacket.getAddress().getHostAddress();
+                        for (CamOnvif.Device device : CamOnvif.parseProbeMatches(str)) {
+                            String strNameFromScopes = CamOnvif.nameFromScopes(device.scopes);
+                            String strGuessVendor = CamDiscovery.guessVendor(CamOnvif.hardwareFromScopes(device.scopes), String.join(StringUtils.SPACE, device.scopes));
+                            ArrayList arrayList = new ArrayList();
+                            Iterator<String> it = device.xaddrs.iterator();
+                            while (it.hasNext()) {
+                                int iPortOf = portOf(it.next());
+                                if (iPortOf > 0) {
+                                    arrayList.add(Integer.valueOf(iPortOf));
+                                }
+                            }
+                            int i4 = i3;
+                            byte[] bArr2 = bArr;
+                            int i5 = i2;
+                            int i6 = i;
+                            merge(hostAddress, 1, strNameFromScopes, 3, strGuessVendor, arrayList, device.xaddrs, null);
+                            bArr = bArr2;
+                            i2 = i5;
+                            i3 = i4;
+                            i = i6;
+                        }
+                    } catch (SocketTimeoutException e3) {
+                    }
+                    z2 = z;
+                    bArr = bArr;
+                    i2 = i2;
+                    i3 = i3;
+                    i = i;
+                }
+            } catch (Exception e4) {
+                try {
+                    if (this.onvifSocket != null) {
+                        this.onvifSocket.close();
+                    }
+                } catch (Exception e5) {
+                }
+                try {
+                    if (this.multicastLock != null && this.multicastLock.isHeld()) {
+                        this.multicastLock.release();
+                    }
+                } catch (Exception e6) {
+                }
+            }
+        } finally {
+            try {
+                if (this.onvifSocket != null) {
+                    this.onvifSocket.close();
+                }
+            } catch (Exception e7) {
+            }
+            try {
+                if (this.multicastLock != null && this.multicastLock.isHeld()) {
+                    this.multicastLock.release();
+                }
+            } catch (Exception e8) {
+            }
+            layerDone();
+        }
+    }
+
+    static int portOf(String str) {
+        if (str == null) {
             return -1;
+        }
+        try {
+            URI uri = new URI(str);
+            int port = uri.getPort();
+            if (port > 0) {
+                return port;
+            }
+            String scheme = uri.getScheme();
+            if ("http".equalsIgnoreCase(scheme)) {
+                return 80;
+            }
+            return "https".equalsIgnoreCase(scheme) ? 443 : -1;
         } catch (Exception e) {
             return -1;
         }
     }
 
-    // ---- layer 3: subnet sweep ----
-
     private void startSweep() {
-        new Thread(() -> {
-            try {
-                String selfIp = currentIpv4();
-                List<String> hosts = CamDiscovery.hosts24(selfIp);
-                if (hosts.isEmpty()) {
-                    layerDone();
-                    return;
-                }
-                sweepPool = Executors.newFixedThreadPool(SWEEP_THREADS);
-                final AtomicInteger remaining = new AtomicInteger(hosts.size());
-                for (String host : hosts) {
-                    if (stopped.get()) break;
-                    sweepPool.execute(() -> {
-                        try {
-                            probeHost(host);
-                        } finally {
-                            if (remaining.decrementAndGet() <= 0) {
-                                layerDone();
-                            }
-                        }
-                    });
-                }
-                sweepPool.shutdown();
-                try {
-                    sweepPool.awaitTermination(SCAN_WINDOW_MS, TimeUnit.MILLISECONDS);
-                } catch (InterruptedException ignored) {
-                }
-            } catch (Exception ignored) {
-                layerDone();
+        new Thread(new Runnable() { // from class: app.control.launcher.CamScanner$$ExternalSyntheticLambda6
+            @Override // java.lang.Runnable
+            public final void run() {
+                CamScanner.this.lambda$startSweep$6();
             }
         }, "cam-scan-sweep").start();
     }
 
-    private void probeHost(String host) {
-        if (stopped.get()) return;
-        List<Integer> openPorts = new ArrayList<>();
-        boolean rtspOpen = false;
-        String serverHeader = "";
-        String bodyHint = "";
-        for (int port : SWEEP_PORTS) {
-            if (stopped.get()) return;
-            Socket s = new Socket();
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$startSweep$6() {
+        try {
+            List<String> listHosts24 = CamDiscovery.hosts24(currentIpv4());
+            if (listHosts24.isEmpty()) {
+                layerDone();
+                return;
+            }
+            this.sweepPool = Executors.newFixedThreadPool(32);
+            final AtomicInteger atomicInteger = new AtomicInteger(listHosts24.size());
+            for (final String str : listHosts24) {
+                if (this.stopped.get()) {
+                    break;
+                } else {
+                    this.sweepPool.execute(new Runnable() { // from class: app.control.launcher.CamScanner$$ExternalSyntheticLambda0
+                        @Override // java.lang.Runnable
+                        public final void run() {
+                            CamScanner.this.lambda$startSweep$5(str, atomicInteger);
+                        }
+                    });
+                }
+            }
+            this.sweepPool.shutdown();
             try {
-                s.connect(new InetSocketAddress(host, port), SWEEP_CONNECT_MS);
-                openPorts.add(port);
-                if (port == 554) {
-                    rtspOpen = true;
-                    continue;
-                }
-                if (port == 443) continue; // answers, but says nothing
-                s.setSoTimeout(SWEEP_READ_MS);
-                OutputStream out = s.getOutputStream();
-                out.write(("GET / HTTP/1.0\r\nHost: " + host + "\r\n\r\n")
-                        .getBytes(StandardCharsets.ISO_8859_1));
-                out.flush();
-                InputStream in = s.getInputStream();
-                byte[] buf = new byte[4096];
-                int read = 0;
+                this.sweepPool.awaitTermination(15000L, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+            }
+        } catch (Exception e2) {
+            layerDone();
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$startSweep$5(String str, AtomicInteger atomicInteger) {
+        try {
+            probeHost(str);
+        } finally {
+            if (atomicInteger.decrementAndGet() <= 0) {
+                layerDone();
+            }
+        }
+    }
+
+    private void probeHost(String str) {
+        if (this.stopped.get()) {
+            return;
+        }
+        ArrayList arrayList = new ArrayList();
+        String strHeaderValue = "";
+        String strSubstring = "";
+        boolean z = false;
+        for (int i : SWEEP_PORTS) {
+            if (this.stopped.get()) {
+                return;
+            }
+            Socket socket = new Socket();
+            try {
                 try {
-                    while (read < buf.length) {
-                        int n = in.read(buf, read, buf.length - read);
-                        if (n < 0) break;
-                        read += n;
-                        if (read > 1024) break;
+                    socket.connect(new InetSocketAddress(str, i), 300);
+                    arrayList.add(Integer.valueOf(i));
+                    if (i == 554) {
+                        try {
+                            socket.close();
+                        } catch (Exception e) {
+                        }
+                        z = true;
+                    } else if (i == 443) {
+                        try {
+                            socket.close();
+                        } catch (Exception e2) {
+                        }
+                    } else {
+                        socket.setSoTimeout(SWEEP_READ_MS);
+                        OutputStream outputStream = socket.getOutputStream();
+                        outputStream.write(("GET / HTTP/1.0\r\nHost: " + str + "\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
+                        outputStream.flush();
+                        InputStream inputStream = socket.getInputStream();
+                        byte[] bArr = new byte[4096];
+                        int i2 = 0;
+                        while (i2 < 4096) {
+                            try {
+                                int i3 = inputStream.read(bArr, i2, 4096 - i2);
+                                if (i3 < 0 || (i2 = i2 + i3) > 1024) {
+                                    break;
+                                }
+                            } catch (Exception e3) {
+                            }
+                        }
+                        if (i2 > 0) {
+                            String str2 = new String(bArr, 0, i2, StandardCharsets.ISO_8859_1);
+                            strHeaderValue = headerValue(str2, "Server");
+                            if (str2.length() > 2048) {
+                                strSubstring = str2.substring(0, 2048);
+                            } else {
+                                strSubstring = str2;
+                            }
+                        }
+                        try {
+                            socket.close();
+                        } catch (Exception e4) {
+                        }
                     }
-                } catch (Exception ignored) {
+                } catch (Exception e5) {
+                    // M2: jadx finally rendered as catch+rethrow
                 }
-                if (read > 0) {
-                    String head = new String(buf, 0, read, StandardCharsets.ISO_8859_1);
-                    serverHeader = headerValue(head, "Server");
-                    bodyHint = head.length() > 2048 ? head.substring(0, 2048) : head;
-                }
-            } catch (Exception ignored) {
-                // closed/filtered: not a candidate on this port
             } finally {
                 try {
-                    s.close();
-                } catch (Exception ignored) {
+                    socket.close();
+                } catch (Exception e6) {
                 }
             }
         }
-        if (openPorts.isEmpty()) return;
-        if (!CamDiscovery.sweepLooksLikeCamera(rtspOpen, serverHeader, bodyHint)) return;
-        merge(host, CamDiscovery.SRC_SWEEP, "", 0,
-                CamDiscovery.guessVendor(serverHeader, bodyHint),
-                openPorts, null, null);
+        if (!arrayList.isEmpty() && CamDiscovery.sweepLooksLikeCamera(z, strHeaderValue, strSubstring)) {
+            merge(str, 4, "", 0, CamDiscovery.guessVendor(strHeaderValue, strSubstring), arrayList, null, null);
+        }
     }
 
-    private static String headerValue(String head, String name) {
-        String lower = head.toLowerCase();
-        String key = name.toLowerCase() + ":";
-        int at = lower.indexOf(key);
-        if (at < 0) return "";
-        int i = at + key.length();
-        while (i < head.length() && (head.charAt(i) == ' ' || head.charAt(i) == '\t')) i++;
-        int end = head.indexOf('\r', i);
-        if (end < 0) end = head.indexOf('\n', i);
-        if (end < 0) end = head.length();
-        return head.substring(i, end).trim();
+    private static String headerValue(String str, String str2) {
+        String lowerCase = str.toLowerCase();
+        String str3 = str2.toLowerCase() + ":";
+        int iIndexOf = lowerCase.indexOf(str3);
+        if (iIndexOf < 0) {
+            return "";
+        }
+        int length = iIndexOf + str3.length();
+        while (length < str.length() && (str.charAt(length) == ' ' || str.charAt(length) == '\t')) {
+            length++;
+        }
+        int iIndexOf2 = str.indexOf(13, length);
+        if (iIndexOf2 < 0) {
+            iIndexOf2 = str.indexOf(10, length);
+        }
+        if (iIndexOf2 < 0) {
+            iIndexOf2 = str.length();
+        }
+        return str.substring(length, iIndexOf2).trim();
     }
 
-    /** This phone's IPv4 address on the current network:
-     *  the Wi-Fi connection's address first, else the first
-     *  site-local address on an up interface. "" when none
-     *  (the sweep then has no subnet to sweep). */
     private String currentIpv4() {
+        int ipAddress;
         try {
-            WifiManager wifi = (WifiManager) app.getSystemService(Context.WIFI_SERVICE);
-            if (wifi != null && wifi.getConnectionInfo() != null) {
-                int ip = wifi.getConnectionInfo().getIpAddress();
-                if (ip != 0) {
-                    return (ip & 0xFF) + "." + ((ip >> 8) & 0xFF) + "."
-                            + ((ip >> 16) & 0xFF) + "." + ((ip >> 24) & 0xFF);
-                }
+            WifiManager wifiManager = (WifiManager) this.f7app.getSystemService("wifi");
+            if (wifiManager != null && wifiManager.getConnectionInfo() != null && (ipAddress = wifiManager.getConnectionInfo().getIpAddress()) != 0) {
+                return (ipAddress & 255) + "." + ((ipAddress >> 8) & 255) + "." + ((ipAddress >> 16) & 255) + "." + ((ipAddress >> 24) & 255);
             }
-        } catch (Exception ignored) {
+        } catch (Exception e) {
         }
         try {
-            Enumeration<NetworkInterface> ifs = NetworkInterface.getNetworkInterfaces();
-            while (ifs.hasMoreElements()) {
-                NetworkInterface ni = ifs.nextElement();
-                if (!ni.isUp() || ni.isLoopback()) continue;
-                Enumeration<InetAddress> addrs = ni.getInetAddresses();
-                while (addrs.hasMoreElements()) {
-                    InetAddress a = addrs.nextElement();
-                    if (a instanceof java.net.Inet4Address && a.isSiteLocalAddress()) {
-                        return a.getHostAddress();
+            Enumeration<NetworkInterface> networkInterfaces = NetworkInterface.getNetworkInterfaces();
+            while (networkInterfaces.hasMoreElements()) {
+                NetworkInterface networkInterfaceNextElement = networkInterfaces.nextElement();
+                if (networkInterfaceNextElement.isUp() && !networkInterfaceNextElement.isLoopback()) {
+                    Enumeration<InetAddress> inetAddresses = networkInterfaceNextElement.getInetAddresses();
+                    while (inetAddresses.hasMoreElements()) {
+                        InetAddress inetAddressNextElement = inetAddresses.nextElement();
+                        if ((inetAddressNextElement instanceof Inet4Address) && inetAddressNextElement.isSiteLocalAddress()) {
+                            return inetAddressNextElement.getHostAddress();
+                        }
                     }
                 }
             }
-        } catch (Exception ignored) {
+            return "";
+        } catch (Exception e2) {
+            return "";
         }
-        return "";
     }
 }
