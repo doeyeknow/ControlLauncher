@@ -1,3 +1,4 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import java.io.EOFException;
@@ -12,414 +13,417 @@ import java.net.Socket;
 import java.util.ArrayDeque;
 import java.util.Queue;
 
-/**
- * Client side of the mesh gateway protocol (v1.10): the Control
- * auth preamble, then SOCKS5. Pure java.net — no Android — with
- * a Protector hook so the VpnService can exempt every socket
- * from the TUN (an unprotected socket's traffic would loop back
- * into the tunnel it feeds).
- *
- * The stream-level Session is factored out so the JVM harness can
- * exercise the exact handshake/request bytes over piped streams
- * (no sockets: JVM IPv4 loopback is unusable in the build VM).
- */
 public class SocksClient {
+    public static final int CONNECT_TIMEOUT_MS = 5000;
+    public static final int HANDSHAKE_TIMEOUT_MS = 5000;
+    private final InetAddress gatewayAddr;
+    private final int gatewayPort;
+    private final byte[] gatewayPub;
+    private final Protector protector;
+    private final byte[] pub;
+    private final byte[] seed;
 
     public interface Protector {
-        void protect(Socket s) throws IOException;
-        void protect(DatagramSocket s) throws IOException;
+        void protect(DatagramSocket datagramSocket) throws IOException;
+
+        void protect(Socket socket) throws IOException;
     }
 
     public interface TcpCallbacks {
-        void onConnected();
-        void onFailed();
-        void onData(byte[] data, int off, int len);
         void onClosed();
+
+        void onConnected();
+
+        void onData(byte[] bArr, int i, int i2);
+
+        void onFailed();
     }
 
     public interface UdpCallback {
-        void onDatagram(int srcIp, int srcPort, byte[] payload);
-        /** The ASSOCIATE session ended (control EOF or failure). */
         void onClosed();
+
+        void onDatagram(int i, int i2, byte[] bArr);
     }
 
-    public static final int CONNECT_TIMEOUT_MS = 5000;
-    public static final int HANDSHAKE_TIMEOUT_MS = 5000;
-
-    private final InetAddress gatewayAddr;
-    private final int gatewayPort;
-    private final byte[] seed;
-    private final byte[] pub;
-    private final byte[] gatewayPub;
-    private final Protector protector;
-
-    public SocksClient(InetAddress gatewayAddr, int gatewayPort,
-                       byte[] seed, byte[] pub, byte[] gatewayPub,
-                       Protector protector) {
-        this.gatewayAddr = gatewayAddr;
-        this.gatewayPort = gatewayPort;
-        this.seed = seed;
-        this.pub = pub;
-        this.gatewayPub = gatewayPub;
+    public SocksClient(InetAddress inetAddress, int i, byte[] bArr, byte[] bArr2, byte[] bArr3, Protector protector) {
+        this.gatewayAddr = inetAddress;
+        this.gatewayPort = i;
+        this.seed = bArr;
+        this.pub = bArr2;
+        this.gatewayPub = bArr3;
         this.protector = protector;
     }
 
-    // ---- stream-level session (harness-testable) ----
-
     public static final class Session {
-
-        public static byte[] readExact(InputStream in, int len) throws IOException {
-            byte[] buf = new byte[len];
-            int got = 0;
-            while (got < len) {
-                int n = in.read(buf, got, len - got);
-                if (n < 0) throw new EOFException("short read: " + got + "/" + len);
-                got += n;
+        public static byte[] readExact(InputStream inputStream, int i) throws IOException {
+            byte[] bArr = new byte[i];
+            int i2 = 0;
+            while (i2 < i) {
+                int i3 = inputStream.read(bArr, i2, i - i2);
+                if (i3 < 0) {
+                    throw new EOFException("short read: " + i2 + SharePayload.PAGE_PATH + i);
+                }
+                i2 += i3;
             }
-            return buf;
+            return bArr;
         }
 
-        /** Reads the challenge, sends the signed response. */
-        public static void authenticate(InputStream in, OutputStream out,
-                                        byte[] seed, byte[] pub, byte[] gatewayPub)
-                throws IOException {
-            byte[] challenge = readExact(in, GatewayAuth.CHALLENGE_LEN);
-            byte[] nonce = GatewayAuth.parseChallenge(challenge, challenge.length);
-            if (nonce == null) throw new IOException("bad gateway challenge");
-            out.write(GatewayAuth.buildResponse(seed, pub, gatewayPub, nonce));
-            out.flush();
+        public static void authenticate(InputStream inputStream, OutputStream outputStream, byte[] bArr, byte[] bArr2, byte[] bArr3) throws IOException {
+            byte[] exact = readExact(inputStream, 36);
+            byte[] challenge = GatewayAuth.parseChallenge(exact, exact.length);
+            if (challenge == null) {
+                throw new IOException("bad gateway challenge");
+            }
+            outputStream.write(GatewayAuth.buildResponse(bArr, bArr2, bArr3, challenge));
+            outputStream.flush();
         }
 
-        /** SOCKS greeting, NO_AUTH only. */
-        public static void greeting(InputStream in, OutputStream out) throws IOException {
-            out.write(Socks5.greeting());
-            out.flush();
-            byte[] reply = readExact(in, 2);
-            int method = Socks5.parseGreetingReply(reply, 2);
-            if (method != Socks5.METHOD_NO_AUTH) {
-                throw new IOException("gateway refused greeting, method=" + method);
+        public static void greeting(InputStream inputStream, OutputStream outputStream) throws IOException {
+            outputStream.write(Socks5.greeting());
+            outputStream.flush();
+            int greetingReply = Socks5.parseGreetingReply(readExact(inputStream, 2), 2);
+            if (greetingReply != 0) {
+                throw new IOException("gateway refused greeting, method=" + greetingReply);
             }
         }
 
-        /** Sends CONNECT, returns the parsed reply. */
-        public static Socks5.Reply connectRequest(InputStream in, OutputStream out,
-                                                  int dstIp, int dstPort) throws IOException {
-            out.write(Socks5.request(Socks5.CMD_CONNECT, dstIp, dstPort));
-            out.flush();
-            return readReply(in);
+        public static Socks5.Reply connectRequest(InputStream inputStream, OutputStream outputStream, int i, int i2) throws IOException {
+            outputStream.write(Socks5.request(1, i, i2));
+            outputStream.flush();
+            return readReply(inputStream);
         }
 
-        /** Sends UDP ASSOCIATE, returns the parsed reply (the bound
-         *  relay address is where UDP datagrams go). */
-        public static Socks5.Reply udpAssociateRequest(InputStream in, OutputStream out)
-                throws IOException {
-            out.write(Socks5.request(Socks5.CMD_UDP_ASSOCIATE, 0, 0));
-            out.flush();
-            return readReply(in);
+        public static Socks5.Reply udpAssociateRequest(InputStream inputStream, OutputStream outputStream) throws IOException {
+            outputStream.write(Socks5.request(3, 0, 0));
+            outputStream.flush();
+            return readReply(inputStream);
         }
 
-        private static Socks5.Reply readReply(InputStream in) throws IOException {
-            byte[] head = readExact(in, 4);
-            if (head[0] != Socks5.VER) throw new IOException("bad SOCKS version in reply");
-            int atyp = head[3] & 0xFF;
-            byte[] rest;
-            if (atyp == Socks5.ATYP_IPV4) {
-                rest = readExact(in, 6);
-            } else if (atyp == Socks5.ATYP_DOMAIN) {
-                byte[] ln = readExact(in, 1);
-                int n = ln[0] & 0xFF;
-                rest = readExact(in, n + 2);
-                byte[] full = new byte[5 + rest.length];
-                System.arraycopy(head, 0, full, 0, 4);
-                full[4] = ln[0];
-                System.arraycopy(rest, 0, full, 5, rest.length);
-                return Socks5.parseReply(full, full.length);
-            } else {
-                throw new IOException("unsupported reply atyp=" + atyp);
+        private static Socks5.Reply readReply(InputStream inputStream) throws IOException {
+            byte[] exact = readExact(inputStream, 4);
+            if (exact[0] != 5) {
+                throw new IOException("bad SOCKS version in reply");
             }
-            byte[] full = new byte[10];
-            System.arraycopy(head, 0, full, 0, 4);
-            System.arraycopy(rest, 0, full, 4, 6);
-            Socks5.Reply r = Socks5.parseReply(full, full.length);
-            if (r == null) throw new IOException("malformed SOCKS reply");
-            return r;
+            int i = exact[3] & 255;
+            if (i == 1) {
+                byte[] exact2 = readExact(inputStream, 6);
+                byte[] bArr = new byte[10];
+                System.arraycopy(exact, 0, bArr, 0, 4);
+                System.arraycopy(exact2, 0, bArr, 4, 6);
+                Socks5.Reply reply = Socks5.parseReply(bArr, 10);
+                if (reply == null) {
+                    throw new IOException("malformed SOCKS reply");
+                }
+                return reply;
+            }
+            if (i == 3) {
+                byte[] exact3 = readExact(inputStream, 1);
+                byte[] exact4 = readExact(inputStream, (exact3[0] & 255) + 2);
+                int length = exact4.length + 5;
+                byte[] bArr2 = new byte[length];
+                System.arraycopy(exact, 0, bArr2, 0, 4);
+                bArr2[4] = exact3[0];
+                System.arraycopy(exact4, 0, bArr2, 5, exact4.length);
+                return Socks5.parseReply(bArr2, length);
+            }
+            throw new IOException("unsupported reply atyp=" + i);
         }
     }
 
-    // ---- TCP connections ----
-
-    public TcpConn connectTcp(int dstIp, int dstPort, TcpCallbacks cb) {
-        TcpConn conn = new TcpConn();
-        Thread t = new Thread(() -> runTcpConnect(conn, dstIp, dstPort, cb));
-        t.setDaemon(true);
-        t.setName("socks-tcp-connect");
-        t.start();
-        return conn;
-    }
-
-    private void runTcpConnect(TcpConn conn, int dstIp, int dstPort, TcpCallbacks cb) {
-        Socket s = new Socket();
+    public String probe() {
+        Socket socket = new Socket();
         try {
-            protector.protect(s);
-            s.connect(new InetSocketAddress(gatewayAddr, gatewayPort), CONNECT_TIMEOUT_MS);
-            s.setSoTimeout(HANDSHAKE_TIMEOUT_MS);
-            InputStream in = s.getInputStream();
-            OutputStream out = s.getOutputStream();
-            Session.authenticate(in, out, seed, pub, gatewayPub);
-            Session.greeting(in, out);
-            Socks5.Reply reply = Session.connectRequest(in, out, dstIp, dstPort);
-            if (reply.rep != Socks5.REP_OK) {
-                throw new IOException("gateway CONNECT refused, rep=" + reply.rep);
-            }
-            s.setSoTimeout(0);
-            if (!conn.attach(s, in, out)) {
-                closeQuietly(s);
-                return;
-            }
-            cb.onConnected();
-            pumpTcp(conn, s, in, cb);
+            this.protector.protect(socket);
+            socket.connect(new InetSocketAddress(this.gatewayAddr, this.gatewayPort), 5000);
+            socket.setSoTimeout(5000);
+            Session.authenticate(socket.getInputStream(), socket.getOutputStream(), this.seed, this.pub, this.gatewayPub);
+            Session.greeting(socket.getInputStream(), socket.getOutputStream());
+            return null;
         } catch (Exception e) {
-            closeQuietly(s);
-            conn.markDead();
-            cb.onFailed();
+            return e.toString();
+        } finally {
+            closeQuietly(socket);
         }
     }
 
-    private void pumpTcp(TcpConn conn, Socket s, InputStream in, TcpCallbacks cb) {
-        byte[] buf = new byte[16384];
+    public TcpConn connectTcp(final int i, final int i2, final TcpCallbacks tcpCallbacks) {
+        final TcpConn tcpConn = new TcpConn();
+        Thread thread = new Thread(new Runnable() { // from class: app.control.launcher.SocksClient$$ExternalSyntheticLambda0
+            @Override // java.lang.Runnable
+            public final void run() {
+                SocksClient.this.lambda$connectTcp$0(tcpConn, i, i2, tcpCallbacks);
+            }
+        });
+        thread.setDaemon(true);
+        thread.setName("socks-tcp-connect");
+        thread.start();
+        return tcpConn;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX INFO: renamed from: runTcpConnect, reason: merged with bridge method [inline-methods] */
+    public void lambda$connectTcp$0(TcpConn tcpConn, int i, int i2, TcpCallbacks tcpCallbacks) {
+        Socket socket = new Socket();
         try {
-            while (!conn.isClosed()) {
-                int n = in.read(buf);
-                if (n < 0) break;
-                if (n == 0) continue;
-                // Backpressure: the engine throttles reads via the
-                // flow's backlog; here we pause while the flow is
-                // saturated so the gateway's buffers do the waiting
-                // instead of ours growing without bound.
-                cb.onData(buf, 0, n);
+            this.protector.protect(socket);
+            socket.connect(new InetSocketAddress(this.gatewayAddr, this.gatewayPort), 5000);
+            socket.setSoTimeout(5000);
+            InputStream inputStream = socket.getInputStream();
+            OutputStream outputStream = socket.getOutputStream();
+            Session.authenticate(inputStream, outputStream, this.seed, this.pub, this.gatewayPub);
+            Session.greeting(inputStream, outputStream);
+            Socks5.Reply replyConnectRequest = Session.connectRequest(inputStream, outputStream, i, i2);
+            if (replyConnectRequest.rep != 0) {
+                throw new IOException("gateway CONNECT refused, rep=" + replyConnectRequest.rep);
+            }
+            socket.setSoTimeout(0);
+            if (!tcpConn.attach(socket, inputStream, outputStream)) {
+                closeQuietly(socket);
+            } else {
+                tcpCallbacks.onConnected();
+                pumpTcp(tcpConn, socket, inputStream, tcpCallbacks);
+            }
+        } catch (Exception e) {
+            closeQuietly(socket);
+            tcpConn.markDead();
+            tcpCallbacks.onFailed();
+        }
+    }
+
+    private void pumpTcp(TcpConn tcpConn, Socket socket, InputStream inputStream, TcpCallbacks tcpCallbacks) {
+        // M2: jadx put the try/finally inside the loop (closing after the first
+        // chunk) and the read's IOException outside it. Restored around the loop.
+        byte[] bArr = new byte[16384];
+        try {
+            int i;
+            while (!tcpConn.isClosed() && (i = inputStream.read(bArr)) >= 0) {
+                if (i != 0) {
+                    tcpCallbacks.onData(bArr, 0, i);
+                }
             }
         } catch (IOException e) {
-            // Socket closed or reset: the flow ends either way.
         } finally {
-            conn.markDead();
-            closeQuietly(s);
-            cb.onClosed();
+            tcpConn.markDead();
+            closeQuietly(socket);
+            tcpCallbacks.onClosed();
         }
     }
 
     public static final class TcpConn {
-        private Socket socket;
-        private InputStream in;
-        private OutputStream out;
         private boolean closed;
         private boolean dead;
+        private InputStream in;
+        private OutputStream out;
+        private Socket socket;
 
-        /** Attaches the connected socket. Returns false when the
-         *  connection was already closed (caller must drop it). */
-        synchronized boolean attach(Socket s, InputStream in, OutputStream out) {
-            if (closed) return false;
-            this.socket = s;
-            this.in = in;
-            this.out = out;
+        synchronized boolean attach(Socket socket, InputStream inputStream, OutputStream outputStream) {
+            if (this.closed) {
+                return false;
+            }
+            this.socket = socket;
+            this.in = inputStream;
+            this.out = outputStream;
             return true;
         }
 
         synchronized void markDead() {
-            dead = true;
+            this.dead = true;
         }
 
         public synchronized boolean isClosed() {
-            return closed || dead;
+            return this.closed || this.dead;
         }
 
-        public void write(byte[] data) throws IOException {
-            OutputStream o;
+        public void write(byte[] bArr) throws IOException {
+            OutputStream outputStream;
             synchronized (this) {
-                if (closed || dead || out == null) throw new IOException("not connected");
-                o = out;
+                if (this.closed || this.dead || this.out == null) {
+                    throw new IOException("not connected");
+                }
+                outputStream = this.out;
             }
-            synchronized (o) {
-                o.write(data);
-                o.flush();
+            synchronized (outputStream) {
+                outputStream.write(bArr);
+                outputStream.flush();
             }
         }
 
         public void shutdownOutput() {
-            Socket s;
+            Socket socket;
             synchronized (this) {
-                s = socket;
+                socket = this.socket;
             }
-            if (s != null) {
+            if (socket != null) {
                 try {
-                    s.shutdownOutput();
-                } catch (IOException ignored) {
+                    socket.shutdownOutput();
+                } catch (IOException e) {
                 }
             }
         }
 
         public void close() {
-            Socket s;
             synchronized (this) {
-                if (closed) return;
-                closed = true;
-                s = socket;
+                if (this.closed) {
+                    return;
+                }
+                this.closed = true;
+                SocksClient.closeQuietly(this.socket);
             }
-            closeQuietly(s);
         }
     }
 
-    // ---- UDP ASSOCIATE ----
-
-    public UdpRelay openUdp(UdpCallback cb) {
-        UdpRelay relay = new UdpRelay(cb);
-        Thread t = new Thread(() -> runUdpAssociate(relay));
-        t.setDaemon(true);
-        t.setName("socks-udp-associate");
-        t.start();
-        return relay;
+    public UdpRelay openUdp(UdpCallback udpCallback) {
+        final UdpRelay udpRelay = new UdpRelay(udpCallback);
+        Thread thread = new Thread(new Runnable() { // from class: app.control.launcher.SocksClient$$ExternalSyntheticLambda1
+            @Override // java.lang.Runnable
+            public final void run() {
+                SocksClient.this.lambda$openUdp$1(udpRelay);
+            }
+        });
+        thread.setDaemon(true);
+        thread.setName("socks-udp-associate");
+        thread.start();
+        return udpRelay;
     }
 
-    private void runUdpAssociate(UdpRelay relay) {
-        Socket control = new Socket();
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX INFO: renamed from: runUdpAssociate, reason: merged with bridge method [inline-methods] */
+    public void lambda$openUdp$1(UdpRelay udpRelay) {
+        Socket socket = new Socket();
         try {
-            protector.protect(control);
-            control.connect(new InetSocketAddress(gatewayAddr, gatewayPort), CONNECT_TIMEOUT_MS);
-            control.setSoTimeout(HANDSHAKE_TIMEOUT_MS);
-            InputStream in = control.getInputStream();
-            OutputStream out = control.getOutputStream();
-            Session.authenticate(in, out, seed, pub, gatewayPub);
-            Session.greeting(in, out);
-            Socks5.Reply reply = Session.udpAssociateRequest(in, out);
-            if (reply.rep != Socks5.REP_OK) {
-                throw new IOException("gateway UDP ASSOCIATE refused, rep=" + reply.rep);
+            this.protector.protect(socket);
+            socket.connect(new InetSocketAddress(this.gatewayAddr, this.gatewayPort), 5000);
+            socket.setSoTimeout(5000);
+            InputStream inputStream = socket.getInputStream();
+            OutputStream outputStream = socket.getOutputStream();
+            Session.authenticate(inputStream, outputStream, this.seed, this.pub, this.gatewayPub);
+            Session.greeting(inputStream, outputStream);
+            Socks5.Reply replyUdpAssociateRequest = Session.udpAssociateRequest(inputStream, outputStream);
+            if (replyUdpAssociateRequest.rep != 0) {
+                throw new IOException("gateway UDP ASSOCIATE refused, rep=" + replyUdpAssociateRequest.rep);
             }
-            control.setSoTimeout(0);
-            DatagramSocket udp = new DatagramSocket();
-            protector.protect(udp);
-            InetAddress relayAddr = InetAddress.getByAddress(new byte[]{
-                    (byte) (reply.bndIpv4 >> 24), (byte) (reply.bndIpv4 >> 16),
-                    (byte) (reply.bndIpv4 >> 8), (byte) reply.bndIpv4});
-            if (!relay.attach(control, udp, relayAddr, reply.bndPort)) {
-                closeQuietly(control);
-                udp.close();
-                return;
+            socket.setSoTimeout(0);
+            DatagramSocket datagramSocket = new DatagramSocket();
+            this.protector.protect(datagramSocket);
+            if (!udpRelay.attach(socket, datagramSocket, InetAddress.getByAddress(new byte[]{(byte) (replyUdpAssociateRequest.bndIpv4 >> 24), (byte) (replyUdpAssociateRequest.bndIpv4 >> 16), (byte) (replyUdpAssociateRequest.bndIpv4 >> 8), (byte) replyUdpAssociateRequest.bndIpv4}), replyUdpAssociateRequest.bndPort)) {
+                closeQuietly(socket);
+                datagramSocket.close();
+            } else {
+                udpRelay.pump();
             }
-            relay.pump();
         } catch (Exception e) {
-            closeQuietly(control);
-            relay.markDead();
+            closeQuietly(socket);
+            udpRelay.markDead();
         }
     }
 
     public static final class UdpRelay {
         private final UdpCallback cb;
+        private boolean closed;
+        private boolean closedReported;
         private Socket control;
-        private DatagramSocket udp;
+        private boolean dead;
+        private final Queue<byte[]> early = new ArrayDeque();
+        private boolean ready;
         private InetAddress relayAddr;
         private int relayPort;
-        private boolean ready;
-        private boolean closed;
-        private boolean dead;
-        private final Queue<byte[]> early = new ArrayDeque<>();
+        private DatagramSocket udp;
 
-        UdpRelay(UdpCallback cb) {
-            this.cb = cb;
+        UdpRelay(UdpCallback udpCallback) {
+            this.cb = udpCallback;
         }
 
-        synchronized boolean attach(Socket control, DatagramSocket udp,
-                                    InetAddress relayAddr, int relayPort) {
-            if (closed) return false;
-            this.control = control;
-            this.udp = udp;
-            this.relayAddr = relayAddr;
-            this.relayPort = relayPort;
+        synchronized boolean attach(Socket socket, DatagramSocket datagramSocket, InetAddress inetAddress, int i) {
+            if (this.closed) {
+                return false;
+            }
+            this.control = socket;
+            this.udp = datagramSocket;
+            this.relayAddr = inetAddress;
+            this.relayPort = i;
             this.ready = true;
-            // Flush anything queued before the session was ready.
-            while (!early.isEmpty()) {
-                byte[] datagram = early.poll();
+            while (!this.early.isEmpty()) {
+                byte[] bArrPoll = this.early.poll();
                 try {
-                    udp.send(new DatagramPacket(datagram, datagram.length, relayAddr, relayPort));
-                } catch (IOException ignored) {
+                    datagramSocket.send(new DatagramPacket(bArrPoll, bArrPoll.length, inetAddress, i));
+                } catch (IOException e) {
                 }
             }
             return true;
         }
 
-        private boolean closedReported;
-
         synchronized void markDead() {
-            dead = true;
+            this.dead = true;
             reportClosed();
         }
 
         private void reportClosed() {
-            // Called holding the monitor or from pump's finally; the
-            // callback fires at most once.
-            if (closedReported) return;
-            closedReported = true;
-            cb.onClosed();
+            if (this.closedReported) {
+                return;
+            }
+            this.closedReported = true;
+            this.cb.onClosed();
         }
 
         public synchronized boolean isReady() {
-            return ready && !closed && !dead;
+            return (!this.ready || this.closed || this.dead) ? false : true;
         }
 
-        /** Sends one datagram. Before the session is ready,
-         *  datagrams are queued (cap 64, oldest dropped). */
-        public void send(int dstIp, int dstPort, byte[] payload) {
-            byte[] datagram = Socks5.wrapUdp(dstIp, dstPort, payload, 0, payload.length);
-            DatagramSocket u;
-            InetAddress addr;
-            int port;
+        public void send(int i, int i2, byte[] bArr) {
+            byte[] bArrWrapUdp = Socks5.wrapUdp(i, i2, bArr, 0, bArr.length);
             synchronized (this) {
-                if (closed || dead) return;
-                if (!ready) {
-                    if (early.size() >= 64) early.poll();
-                    early.add(datagram);
-                    return;
+                if (!this.closed && !this.dead) {
+                    if (!this.ready) {
+                        if (this.early.size() >= 64) {
+                            this.early.poll();
+                        }
+                        this.early.add(bArrWrapUdp);
+                    } else {
+                        DatagramSocket datagramSocket = this.udp;
+                        InetAddress inetAddress = this.relayAddr;
+                        int i3 = this.relayPort;
+                        try {
+                            datagramSocket.send(new DatagramPacket(bArrWrapUdp, bArrWrapUdp.length, inetAddress, i3));
+                        } catch (IOException e) {
+                        }
+                    }
                 }
-                u = udp;
-                addr = relayAddr;
-                port = relayPort;
-            }
-            try {
-                u.send(new DatagramPacket(datagram, datagram.length, addr, port));
-            } catch (IOException ignored) {
             }
         }
 
+        // M2: jadx dropped the receive body (kept only in its missing-block
+        // dump: udp.receive, Socks5.parseUdp, copy, cb.onDatagram) and duplicated
+        // the reportClosed/close tail into the catches. Restored as one
+        // try/catch(IOException)/finally; packet length reset each round so a
+        // short datagram does not truncate the next receive.
         void pump() {
-            // The control connection's EOF ends the session.
-            Thread watcher = new Thread(() -> {
-                try {
-                    int b;
-                    InputStream in = control.getInputStream();
-                    while ((b = in.read()) >= 0) {
-                        // The gateway sends nothing on the control
-                        // connection; any byte is ignored, EOF ends it.
-                    }
-                } catch (IOException ignored) {
+            Thread thread = new Thread(new Runnable() { // from class: app.control.launcher.SocksClient$UdpRelay$$ExternalSyntheticLambda0
+                @Override // java.lang.Runnable
+                public final void run() {
+                    UdpRelay.this.lambda$pump$0();
                 }
-                close();
             });
-            watcher.setDaemon(true);
-            watcher.setName("socks-udp-watch");
-            watcher.start();
-            byte[] buf = new byte[65535];
-            DatagramPacket p = new DatagramPacket(buf, buf.length);
+            thread.setDaemon(true);
+            thread.setName("socks-udp-watch");
+            thread.start();
+            DatagramPacket datagramPacket = new DatagramPacket(new byte[65535], 65535);
             try {
                 while (true) {
                     synchronized (this) {
-                        if (closed || dead) break;
+                        if (this.closed || this.dead) {
+                            break;
+                        }
                     }
-                    udp.receive(p);
-                    Socks5.Datagram g = Socks5.parseUdp(p.getData(), p.getLength());
-                    if (g == null) continue;
-                    byte[] payload = new byte[g.dataLen];
-                    System.arraycopy(p.getData(), g.dataOff, payload, 0, g.dataLen);
-                    cb.onDatagram(g.dstIpv4, g.dstPort, payload);
+                    datagramPacket.setLength(65535);
+                    this.udp.receive(datagramPacket);
+                    Socks5.Datagram datagram = Socks5.parseUdp(datagramPacket.getData(), datagramPacket.getLength());
+                    if (datagram != null) {
+                        byte[] bArr = new byte[datagram.dataLen];
+                        System.arraycopy(datagramPacket.getData(), datagram.dataOff, bArr, 0, datagram.dataLen);
+                        this.cb.onDatagram(datagram.dstIpv4, datagram.dstPort, bArr);
+                    }
                 }
-            } catch (IOException ignored) {
+            } catch (IOException e) {
             } finally {
                 synchronized (this) {
                     reportClosed();
@@ -428,25 +432,38 @@ public class SocksClient {
             }
         }
 
-        public void close() {
-            Socket c;
-            DatagramSocket u;
-            synchronized (this) {
-                if (closed) return;
-                closed = true;
-                c = control;
-                u = udp;
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$pump$0() {
+            try {
+                do {
+                } while (this.control.getInputStream().read() >= 0);
+            } catch (IOException e) {
             }
-            closeQuietly(c);
-            if (u != null) u.close();
+            close();
+        }
+
+        public void close() {
+            synchronized (this) {
+                if (this.closed) {
+                    return;
+                }
+                this.closed = true;
+                Socket socket = this.control;
+                DatagramSocket datagramSocket = this.udp;
+                SocksClient.closeQuietly(socket);
+                if (datagramSocket != null) {
+                    datagramSocket.close();
+                }
+            }
         }
     }
 
-    private static void closeQuietly(Socket s) {
-        if (s != null) {
+    /* JADX INFO: Access modifiers changed from: private */
+    public static void closeQuietly(Socket socket) {
+        if (socket != null) {
             try {
-                s.close();
-            } catch (IOException ignored) {
+                socket.close();
+            } catch (IOException e) {
             }
         }
     }

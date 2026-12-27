@@ -1,348 +1,404 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
-
+import java.io.BufferedInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.MessageDigest;
+import java.util.Objects;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import org.vosk.LibVosk;
 import org.vosk.LogLevel;
 import org.vosk.Model;
 import org.vosk.Recognizer;
 
-import java.io.BufferedInputStream;
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.security.MessageDigest;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
-
-/**
- * On-device speech transcription for walkie-talkie low-data mode,
- * built on Vosk 0.3.45 (Kaldi-based, Apache 2.0) with the small
- * US-English model. Everything here runs with NO connection: the
- * model is downloaded ONCE, verified, and stored device-local, and
- * every transcription after that is local computation.
- *
- * Why Vosk and not Android's SpeechRecognizer: the framework
- * recognizer is device-dependent and usually phones home to a
- * cloud service even with EXTRA_PREFER_OFFLINE — shipping it
- * labeled "offline" would be a lie. Vosk is a real offline engine
- * with a Java API (JNA) that vendors into this manual build the
- * way Bouncy Castle did: classes in libs/, native libs in
- * native-libs/ (arm64-v8a + armeabi-v7a).
- *
- * The model is deliberately NOT bundled in the APK (68 MB
- * unpacked): it downloads on first enabling low-data mode, with
- * the size shown honestly before the download starts and real
- * progress during it. The zip's SHA-256 is pinned below — a
- * download that doesn't match is deleted, never unpacked.
- *
- * Threading: one single-thread executor owns the Model (Vosk
- * models are shareable, recognizers are not thread-safe, so one
- * recognizer is created per transcription and closed when done).
- * All callbacks fire on the main thread.
- */
 public final class SpeechTranscriber {
-    /** The only model this build knows: small US English, 16 kHz. */
-    public static final String MODEL_URL =
-            "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip";
-    public static final long MODEL_ZIP_BYTES = 41205931L;
-    /** Shown before download; 41,205,931 bytes ≈ 39 MiB. */
-    public static final String MODEL_DISPLAY_SIZE = "39 MB";
-    public static final String MODEL_ZIP_SHA256 =
-            "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498";
-
-    private static final String MODEL_DIR = "vosk-model";
-    private static final String ZIP_TMP = "vosk-model.zip.tmp";
     private static final String DIR_TMP = "vosk-model.tmp";
-    private static final String[] MODEL_MARKERS = {
-            "am/final.mdl", "graph/Gr.fst", "conf/model.conf"
-    };
-
-    public interface DownloadCb {
-        void onProgress(long done, long total);
-        void onDone();
-        void onError(String reason);
-    }
-
-    public interface TranscribeCb {
-        void onResult(VoskResult result);
-        void onError(String reason);
-    }
-
-    private final ExecutorService exec = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "vosk");
-        t.setDaemon(true);
-        return t;
+    private static final String MODEL_DIR = "vosk-model";
+    public static final String MODEL_DISPLAY_SIZE = "39 MB";
+    private static final String[] MODEL_MARKERS = {"am/final.mdl", "graph/Gr.fst", "conf/model.conf"};
+    public static final String MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip";
+    public static final long MODEL_ZIP_BYTES = 41205931;
+    public static final String MODEL_ZIP_SHA256 = "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498";
+    private static final String ZIP_TMP = "vosk-model.zip.tmp";
+    private String engineFailure;
+    private Model model;
+    private final ExecutorService exec = Executors.newSingleThreadExecutor(new ThreadFactory() { // from class: app.control.launcher.SpeechTranscriber$$ExternalSyntheticLambda4
+        @Override // java.util.concurrent.ThreadFactory
+        public final Thread newThread(Runnable runnable) {
+            return SpeechTranscriber.lambda$new$0(runnable);
+        }
     });
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final AtomicBoolean cancelDownload = new AtomicBoolean(false);
-    private Model model;
-    private String engineFailure;
 
-    // ---- model presence ----
+    public interface DownloadCb {
+        void onDone();
 
-    public static File modelDir(Context c) {
-        return new File(c.getFilesDir(), MODEL_DIR);
+        void onError(String str);
+
+        void onProgress(long j, long j2);
     }
 
-    /** True when a complete, verified model sits on disk. The
-     *  filesystem is the source of truth — no pref caches this. */
-    public static boolean isModelReady(Context c) {
-        File dir = modelDir(c);
-        if (!dir.isDirectory()) return false;
-        for (String marker : MODEL_MARKERS) {
-            if (!new File(dir, marker).isFile()) return false;
+    public interface TranscribeCb {
+        void onError(String str);
+
+        void onResult(VoskResult voskResult);
+    }
+
+    static /* synthetic */ Thread lambda$new$0(Runnable runnable) {
+        Thread thread = new Thread(runnable, "vosk");
+        thread.setDaemon(true);
+        return thread;
+    }
+
+    public static File modelDir(Context context) {
+        return new File(context.getFilesDir(), MODEL_DIR);
+    }
+
+    public static boolean isModelReady(Context context) {
+        File fileModelDir = modelDir(context);
+        if (!fileModelDir.isDirectory()) {
+            return false;
+        }
+        for (String str : MODEL_MARKERS) {
+            if (!new File(fileModelDir, str).isFile()) {
+                return false;
+            }
         }
         return true;
     }
 
-    // ---- download ----
-
-    public void downloadModel(final Context context, final DownloadCb cb) {
-        final Context app = context.getApplicationContext();
-        cancelDownload.set(false);
-        exec.execute(() -> {
-            try {
-                downloadAndInstall(app, cb);
-            } catch (Exception e) {
-                postError(cb, cleanReason(e));
+    public void downloadModel(Context context, final DownloadCb downloadCb) {
+        final Context applicationContext = context.getApplicationContext();
+        this.cancelDownload.set(false);
+        this.exec.execute(new Runnable() { // from class: app.control.launcher.SpeechTranscriber$$ExternalSyntheticLambda1
+            @Override // java.lang.Runnable
+            public final void run() {
+                SpeechTranscriber.this.lambda$downloadModel$1(applicationContext, downloadCb);
             }
         });
     }
 
-    public void cancelDownload() {
-        cancelDownload.set(true);
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$downloadModel$1(Context context, DownloadCb downloadCb) {
+        try {
+            downloadAndInstall(context, downloadCb);
+        } catch (Exception e) {
+            postError(downloadCb, cleanReason(e));
+        }
     }
 
-    private void downloadAndInstall(Context app, DownloadCb cb) throws Exception {
-        File zipTmp = new File(app.getFilesDir(), ZIP_TMP);
-        File dirTmp = new File(app.getFilesDir(), DIR_TMP);
-        deleteRecursively(dirTmp);
-        if (zipTmp.exists()) zipTmp.delete();
+    public void cancelDownload() {
+        this.cancelDownload.set(true);
+    }
+
+    private void downloadAndInstall(Context context, final DownloadCb downloadCb) throws Exception {
+        // M2: jadx rendered the try-with-resources/finally layers as nested
+        // catch-Throwable close+rethrow blocks; the outermost catch swallowed
+        // Cancelled (unreachable catch below) and every other failure silently.
+        // Restored: streams close via try-with-resources, connection disconnects
+        // in finally, Cancelled posts "Download cancelled.", other exceptions
+        // propagate to lambda$downloadModel$1, tmp zip/dir always cleaned up.
+        File file = new File(context.getFilesDir(), ZIP_TMP);
+        File file2 = new File(context.getFilesDir(), DIR_TMP);
+        deleteRecursively(file2);
+        if (file.exists()) {
+            file.delete();
+        }
         try {
-            // 1. Download with real progress.
-            HttpURLConnection conn = null;
+            HttpURLConnection httpURLConnection = (HttpURLConnection) new URL(MODEL_URL).openConnection();
             try {
-                conn = (HttpURLConnection) new URL(MODEL_URL).openConnection();
-                conn.setConnectTimeout(30000);
-                conn.setReadTimeout(30000);
-                conn.setInstanceFollowRedirects(true);
-                conn.connect();
-                int code = conn.getResponseCode();
-                if (code < 200 || code >= 300) {
-                    throw new Exception("The model server answered HTTP " + code + ".");
+                httpURLConnection.setConnectTimeout(30000);
+                httpURLConnection.setReadTimeout(30000);
+                httpURLConnection.setInstanceFollowRedirects(true);
+                httpURLConnection.connect();
+                int responseCode = httpURLConnection.getResponseCode();
+                if (responseCode < 200 || responseCode >= 300) {
+                    throw new Exception("The model server answered HTTP " + responseCode + ".");
                 }
-                long total = conn.getContentLengthLong();
-                if (total <= 0) total = MODEL_ZIP_BYTES;
-                final long totalF = total;
-                try (InputStream in = new BufferedInputStream(conn.getInputStream());
-                     OutputStream out = new FileOutputStream(zipTmp)) {
-                    byte[] buf = new byte[8192];
-                    long done = 0;
-                    int n;
-                    while ((n = in.read(buf)) >= 0) {
-                        if (cancelDownload.get()) {
+                long contentLengthLong = httpURLConnection.getContentLengthLong();
+                if (contentLengthLong <= 0) {
+                    contentLengthLong = MODEL_ZIP_BYTES;
+                }
+                final long j2 = contentLengthLong;
+                long j = 0;
+                try (BufferedInputStream bufferedInputStream = new BufferedInputStream(httpURLConnection.getInputStream());
+                     FileOutputStream fileOutputStream = new FileOutputStream(file)) {
+                    byte[] bArr = new byte[8192];
+                    int i;
+                    while ((i = bufferedInputStream.read(bArr)) >= 0) {
+                        if (this.cancelDownload.get()) {
                             throw new Cancelled();
                         }
-                        if (n > 0) {
-                            out.write(buf, 0, n);
-                            done += n;
-                            final long doneF = done;
-                            ui.post(() -> cb.onProgress(doneF, totalF));
+                        if (i > 0) {
+                            fileOutputStream.write(bArr, 0, i);
+                            j += i;
+                            final long j3 = j;
+                            this.ui.post(new Runnable() { // from class: app.control.launcher.SpeechTranscriber$$ExternalSyntheticLambda6
+                                @Override // java.lang.Runnable
+                                public final void run() {
+                                    downloadCb.onProgress(j3, j2);
+                                }
+                            });
                         }
                     }
                 }
             } finally {
-                if (conn != null) conn.disconnect();
+                httpURLConnection.disconnect();
             }
-            if (cancelDownload.get()) throw new Cancelled();
-            // 2. Verify the pinned hash — a mismatch is deleted, never unpacked.
-            String actual = sha256Hex(zipTmp);
-            if (!MODEL_ZIP_SHA256.equalsIgnoreCase(actual)) {
-                throw new Exception("The download didn't match the expected "
-                        + "checksum, so it was deleted. Try again.");
+            if (this.cancelDownload.get()) {
+                throw new Cancelled();
             }
-            // 3. Unzip, stripping the top-level folder, with a zip-slip guard.
-            dirTmp.mkdirs();
-            String canonicalBase = dirTmp.getCanonicalPath() + File.separator;
-            try (ZipInputStream zin = new ZipInputStream(
-                    new BufferedInputStream(new FileInputStream(zipTmp)))) {
-                ZipEntry entry;
-                byte[] buf = new byte[8192];
-                while ((entry = zin.getNextEntry()) != null) {
-                    String name = entry.getName();
-                    int slash = name.indexOf('/');
-                    if (slash < 0) continue; // the top-level folder entry itself
-                    String rel = name.substring(slash + 1);
-                    if (rel.isEmpty()) continue;
-                    File out = new File(dirTmp, rel);
-                    if (!out.getCanonicalPath().startsWith(canonicalBase)) {
-                        throw new Exception("The model archive has an unsafe entry.");
-                    }
-                    if (entry.isDirectory()) {
-                        out.mkdirs();
-                    } else {
-                        File parent = out.getParentFile();
-                        if (parent != null) parent.mkdirs();
-                        try (OutputStream outStream = new FileOutputStream(out)) {
-                            int n;
-                            while ((n = zin.read(buf)) >= 0) outStream.write(buf, 0, n);
+            if (!MODEL_ZIP_SHA256.equalsIgnoreCase(sha256Hex(file))) {
+                throw new Exception("The download didn't match the expected checksum, so it was deleted. Try again.");
+            }
+            file2.mkdirs();
+            String str = file2.getCanonicalPath() + File.separator;
+            try (ZipInputStream zipInputStream = new ZipInputStream(new BufferedInputStream(new FileInputStream(file)))) {
+                byte[] bArr3 = new byte[8192];
+                ZipEntry nextEntry;
+                while ((nextEntry = zipInputStream.getNextEntry()) != null) {
+                    String name = nextEntry.getName();
+                    int iIndexOf = name.indexOf(47);
+                    if (iIndexOf >= 0) {
+                        String strSubstring = name.substring(iIndexOf + 1);
+                        if (!strSubstring.isEmpty()) {
+                            File file3 = new File(file2, strSubstring);
+                            if (!file3.getCanonicalPath().startsWith(str)) {
+                                throw new Exception("The model archive has an unsafe entry.");
+                            }
+                            if (nextEntry.isDirectory()) {
+                                file3.mkdirs();
+                            } else {
+                                File parentFile = file3.getParentFile();
+                                if (parentFile != null) {
+                                    parentFile.mkdirs();
+                                }
+                                try (FileOutputStream fileOutputStream3 = new FileOutputStream(file3)) {
+                                    int i2;
+                                    while ((i2 = zipInputStream.read(bArr3)) >= 0) {
+                                        fileOutputStream3.write(bArr3, 0, i2);
+                                    }
+                                }
+                            }
+                            zipInputStream.closeEntry();
                         }
                     }
-                    zin.closeEntry();
                 }
             }
-            // 4. Verify the markers, then swap the directory into place.
-            for (String marker : MODEL_MARKERS) {
-                if (!new File(dirTmp, marker).isFile()) {
-                    throw new Exception("The downloaded model is incomplete "
-                            + "(missing " + marker + ").");
+            for (String str2 : MODEL_MARKERS) {
+                if (!new File(file2, str2).isFile()) {
+                    throw new Exception("The downloaded model is incomplete (missing " + str2 + ").");
                 }
             }
-            File dir = modelDir(app);
-            deleteRecursively(dir);
-            if (!dirTmp.renameTo(dir)) {
+            File fileModelDir = modelDir(context);
+            deleteRecursively(fileModelDir);
+            if (!file2.renameTo(fileModelDir)) {
                 throw new Exception("Couldn't install the model on this phone.");
             }
-            ui.post(cb::onDone);
-        } catch (Cancelled c) {
-            ui.post(() -> cb.onError("Download cancelled."));
+            Handler handler = this.ui;
+            Objects.requireNonNull(downloadCb);
+            handler.post(new Runnable() { // from class: app.control.launcher.SpeechTranscriber$$ExternalSyntheticLambda7
+                @Override // java.lang.Runnable
+                public final void run() {
+                    downloadCb.onDone();
+                }
+            });
+        } catch (Cancelled e) {
+            this.ui.post(new Runnable() { // from class: app.control.launcher.SpeechTranscriber$$ExternalSyntheticLambda8
+                @Override // java.lang.Runnable
+                public final void run() {
+                    downloadCb.onError("Download cancelled.");
+                }
+            });
         } finally {
-            if (zipTmp.exists()) zipTmp.delete();
-            deleteRecursively(dirTmp);
+            if (file.exists()) {
+                file.delete();
+            }
+            deleteRecursively(file2);
         }
     }
 
+
     private static final class Cancelled extends Exception {
+        private Cancelled() {
+        }
     }
 
-    // ---- transcription ----
-
-    /**
-     * Transcribes 16-bit mono 16 kHz PCM bytes. The model loads
-     * lazily on first use (a second or two); later calls reuse it.
-     * onError carries a plain reason — engine unavailable, model
-     * missing, or a native failure — never a silent drop.
-     */
-    public void transcribe(final Context context, final byte[] pcm16,
-                           final TranscribeCb cb) {
-        final Context app = context.getApplicationContext();
-        exec.execute(() -> {
-            try {
-                if (!isModelReady(app)) {
-                    postTxError(cb, "The speech model isn't downloaded yet.");
-                    return;
-                }
-                Model m = ensureModel(app);
-                if (m == null) {
-                    postTxError(cb, engineFailure != null ? engineFailure
-                            : "The speech engine couldn't start on this phone.");
-                    return;
-                }
-                Recognizer rec = new Recognizer(m, 16000.0f);
-                try {
-                    rec.setWords(true);
-                    int off = 0;
-                    while (off < pcm16.length) {
-                        int n = Math.min(4000, pcm16.length - off);
-                        byte[] chunk = new byte[n];
-                        System.arraycopy(pcm16, off, chunk, 0, n);
-                        rec.acceptWaveForm(chunk, n);
-                        off += n;
-                    }
-                    String finalJson = rec.getFinalResult();
-                    VoskResult result = VoskResult.summarize(finalJson);
-                    ui.post(() -> cb.onResult(result));
-                } finally {
-                    try {
-                        rec.close();
-                    } catch (Exception ignored) {
-                    }
-                }
-            } catch (Throwable t) {
-                postTxError(cb, cleanReason(t));
+    public void transcribe(Context context, final byte[] bArr, final TranscribeCb transcribeCb) {
+        final Context applicationContext = context.getApplicationContext();
+        this.exec.execute(new Runnable() { // from class: app.control.launcher.SpeechTranscriber$$ExternalSyntheticLambda3
+            @Override // java.lang.Runnable
+            public final void run() {
+                SpeechTranscriber.this.lambda$transcribe$5(applicationContext, transcribeCb, bArr);
             }
         });
     }
 
-    /** Worker thread only. Returns null (with engineFailure set) when
-     *  the native engine can't start — e.g. no libvosk.so for this
-     *  phone's ABI, which surfaces as UnsatisfiedLinkError. */
-    private synchronized Model ensureModel(Context app) {
-        if (model != null) return model;
-        if (engineFailure != null) return null;
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$transcribe$5(Context context, final TranscribeCb transcribeCb, byte[] bArr) {
+        try {
+            if (!isModelReady(context)) {
+                postTxError(transcribeCb, "The speech model isn't downloaded yet.");
+                return;
+            }
+            Model modelEnsureModel = ensureModel(context);
+            if (modelEnsureModel == null) {
+                postTxError(transcribeCb, this.engineFailure != null ? this.engineFailure : "The speech engine couldn't start on this phone.");
+                return;
+            }
+            Recognizer recognizer = new Recognizer(modelEnsureModel, 16000.0f);
+            try {
+                recognizer.setWords(true);
+                int i = 0;
+                while (i < bArr.length) {
+                    int iMin = Math.min(LiveRelay.CHUNK_SAMPLES, bArr.length - i);
+                    byte[] bArr2 = new byte[iMin];
+                    System.arraycopy(bArr, i, bArr2, 0, iMin);
+                    recognizer.acceptWaveForm(bArr2, iMin);
+                    i += iMin;
+                }
+                final VoskResult voskResultSummarize = VoskResult.summarize(recognizer.getFinalResult());
+                this.ui.post(new Runnable() { // from class: app.control.launcher.SpeechTranscriber$$ExternalSyntheticLambda9
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        transcribeCb.onResult(voskResultSummarize);
+                    }
+                });
+            } finally {
+                try {
+                    recognizer.close();
+                } catch (Exception e) {
+                }
+            }
+        } catch (Throwable th) {
+            postTxError(transcribeCb, cleanReason(th));
+        }
+    }
+
+    private synchronized Model ensureModel(Context context) {
+        String str;
+        if (this.model != null) {
+            return this.model;
+        }
+        if (this.engineFailure != null) {
+            return null;
+        }
         try {
             LibVosk.setLogLevel(LogLevel.WARNINGS);
-            model = new Model(modelDir(app).getAbsolutePath());
-            return model;
-        } catch (Throwable t) {
-            engineFailure = "The speech engine couldn't start on this phone ("
-                    + t.getClass().getSimpleName()
-                    + (t.getMessage() != null ? ": " + t.getMessage() : "") + ").";
+            this.model = new Model(modelDir(context).getAbsolutePath());
+            return this.model;
+        } catch (Throwable th) {
+            String simpleName = th.getClass().getSimpleName();
+            if (th.getMessage() != null) {
+                str = ": " + th.getMessage();
+            } else {
+                str = "";
+            }
+            this.engineFailure = "The speech engine couldn't start on this phone (" + simpleName + str + ").";
             return null;
         }
     }
 
     public void shutdown() {
-        cancelDownload.set(true);
-        exec.execute(() -> {
-            if (model != null) {
-                try {
-                    model.close();
-                } catch (Exception ignored) {
-                }
-                model = null;
+        this.cancelDownload.set(true);
+        this.exec.execute(new Runnable() { // from class: app.control.launcher.SpeechTranscriber$$ExternalSyntheticLambda0
+            @Override // java.lang.Runnable
+            public final void run() {
+                SpeechTranscriber.this.lambda$shutdown$6();
             }
         });
-        exec.shutdown();
+        this.exec.shutdown();
     }
 
-    // ---- helpers ----
-
-    private void postError(DownloadCb cb, String reason) {
-        ui.post(() -> cb.onError(reason));
-    }
-
-    private void postTxError(TranscribeCb cb, String reason) {
-        ui.post(() -> cb.onError(reason));
-    }
-
-    private static String cleanReason(Throwable t) {
-        String m = t.getMessage();
-        if (m == null || m.isEmpty()) m = t.getClass().getSimpleName();
-        if (m.length() > 200) m = m.substring(0, 200);
-        return m;
-    }
-
-    private static String sha256Hex(File f) throws Exception {
-        MessageDigest md = MessageDigest.getInstance("SHA-256");
-        try (InputStream in = new BufferedInputStream(new FileInputStream(f))) {
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) >= 0) md.update(buf, 0, n);
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$shutdown$6() {
+        if (this.model != null) {
+            try {
+                this.model.close();
+            } catch (Exception e) {
+            }
+            this.model = null;
         }
-        StringBuilder sb = new StringBuilder();
-        for (byte b : md.digest()) sb.append(String.format("%02x", b));
-        return sb.toString();
     }
 
-    private static void deleteRecursively(File f) {
-        if (f == null || !f.exists()) return;
-        if (f.isDirectory()) {
-            File[] kids = f.listFiles();
-            if (kids != null) {
-                for (File kid : kids) deleteRecursively(kid);
+    private void postError(final DownloadCb downloadCb, final String str) {
+        this.ui.post(new Runnable() { // from class: app.control.launcher.SpeechTranscriber$$ExternalSyntheticLambda2
+            @Override // java.lang.Runnable
+            public final void run() {
+                downloadCb.onError(str);
+            }
+        });
+    }
+
+    private void postTxError(final TranscribeCb transcribeCb, final String str) {
+        this.ui.post(new Runnable() { // from class: app.control.launcher.SpeechTranscriber$$ExternalSyntheticLambda5
+            @Override // java.lang.Runnable
+            public final void run() {
+                transcribeCb.onError(str);
+            }
+        });
+    }
+
+    private static String cleanReason(Throwable th) {
+        String message = th.getMessage();
+        if (message == null || message.isEmpty()) {
+            message = th.getClass().getSimpleName();
+        }
+        return message.length() > 200 ? message.substring(0, 200) : message;
+    }
+
+    private static String sha256Hex(File file) throws Exception {
+        int i;
+        MessageDigest messageDigest = MessageDigest.getInstance("SHA-256");
+        BufferedInputStream bufferedInputStream = new BufferedInputStream(new FileInputStream(file));
+        try {
+            byte[] bArr = new byte[8192];
+            while (true) {
+                int i2 = bufferedInputStream.read(bArr);
+                if (i2 < 0) {
+                    break;
+                }
+                messageDigest.update(bArr, 0, i2);
+            }
+            bufferedInputStream.close();
+            StringBuilder sb = new StringBuilder();
+            for (byte b : messageDigest.digest()) {
+                sb.append(String.format("%02x", Byte.valueOf(b)));
+            }
+            return sb.toString();
+        } catch (Throwable th) {
+            try {
+                bufferedInputStream.close();
+            } catch (Throwable th2) {
+                th.addSuppressed(th2);
+            }
+            throw th;
+        }
+    }
+
+    private static void deleteRecursively(File file) {
+        File[] fileArrListFiles;
+        if (file == null || !file.exists()) {
+            return;
+        }
+        if (file.isDirectory() && (fileArrListFiles = file.listFiles()) != null) {
+            for (File file2 : fileArrListFiles) {
+                deleteRecursively(file2);
             }
         }
-        f.delete();
+        file.delete();
     }
 }

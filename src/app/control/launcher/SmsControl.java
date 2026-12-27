@@ -1,444 +1,450 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
-import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.content.pm.PackageManager;
 import android.location.Location;
 import android.location.LocationManager;
 import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
 import android.net.VpnService;
-import android.os.BatteryManager;
 import android.telephony.SmsManager;
-
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Locale;
+import org.apache.commons.lang3.BooleanUtils;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.File;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
-
-/**
- * SMS remote control.
- *
- * Security model: authentication, not encryption. A command is obeyed
- * only when (1) Control is enabled, (2) the sender matches a profile
- * contact flagged as a controller, and (3) the first whitespace-delimited
- * token hashes to the profile's stored command-secret hash. SMS itself
- * remains readable by carriers; the UI and notes say so plainly.
- */
 public final class SmsControl {
-    private static final String PREFS = "sms_audit";
     private static final String KEY = "entries";
     private static final int MAX_LOG = 120;
+    private static final String PREFS = "sms_audit";
 
     public static final class Entry {
-        public final long time;
-        public final String sender;
         public final String command;
-        public final String result;
         public final String origin;
-        public final String target;
         public final String parameters;
+        public final String result;
+        public final String sender;
+        public final String target;
+        public final long time;
 
-        Entry(long time, String sender, String command, String result) {
-            this(time, sender, command, result,
-                    sender == null || sender.isEmpty() ? "SMS" : "SMS", "", "");
+        /* JADX WARN: 'this' call moved to the top of the method (can break code semantics) */
+        Entry(long j, String str, String str2, String str3) {
+            this(j, str, str2, str3, BridgeControl.ORIGIN_SMS, "", "");
+            if (str != null) {
+                str.isEmpty();
+            }
         }
 
-        Entry(long time, String sender, String command, String result,
-              String origin, String target, String parameters) {
-            this.time = time;
-            this.sender = sender;
-            this.command = command;
-            this.result = result;
-            this.origin = origin == null || origin.isEmpty() ? "SMS" : origin;
-            this.target = target == null ? "" : target;
-            this.parameters = parameters == null ? "" : parameters;
+        Entry(long j, String str, String str2, String str3, String str4, String str5, String str6) {
+            this.time = j;
+            this.sender = str;
+            this.command = str2;
+            this.result = str3;
+            this.origin = (str4 == null || str4.isEmpty()) ? BridgeControl.ORIGIN_SMS : str4;
+            this.target = str5 == null ? "" : str5;
+            this.parameters = str6 == null ? "" : str6;
         }
     }
 
-    private SmsControl() {}
+    private SmsControl() {
+    }
 
-    public static void handle(Context context, String sender, String body) {
-        Context c = context.getApplicationContext();
-        if (!Profile.exists(c) || !Profile.smsControlEnabled(c)) return;
-        if (!Profile.isController(c, sender)) return; // total silence for strangers
-        if (body == null) return;
-        String trimmed = body.trim();
-        if (trimmed.isEmpty()) return;
-        String[] firstSplit = trimmed.split("\\s+", 2);
-        String secret = firstSplit[0];
-        if (!Profile.smsSecretMatches(c, secret)) {
-            log(c, sender, "AUTH", "Rejected — wrong command secret");
-            return;
-        }
-        if (firstSplit.length < 2 || firstSplit[1].trim().isEmpty()) {
-            log(c, sender, "(empty)", "Ignored — no command after the secret");
-            return;
-        }
-        String commandLine = firstSplit[1].trim();
-        String upper = commandLine.toUpperCase(Locale.US);
-        String[] parts = upper.split("\\s+");
-
-        try {
-            if ("STATUS".equals(upper)) {
-                String reply = status(c);
-                finish(c, sender, "STATUS", "Replied with status", reply);
-            } else if ("QUIET".equals(upper)) {
-                Prefs.get(c).edit().putBoolean(Prefs.KEY_QUIET_ALL, true).apply();
-                OwnLog.log(c, "Text control", "QUIET executed from SMS");
-                finish(c, sender, "QUIET", "All notifications now held",
-                        "Control: QUIET on. All notifications are being held.");
-            } else if ("LOUD".equals(upper)) {
-                Prefs.get(c).edit().putBoolean(Prefs.KEY_QUIET_ALL, false).apply();
-                OwnLog.log(c, "Text control", "LOUD executed from SMS");
-                finish(c, sender, "LOUD", "Per-app notification muting restored",
-                        "Control: QUIET off. Your normal per-app muting applies.");
-            } else if ("FILTER".equals(parts[0]) && parts.length == 2
-                    && ("ON".equals(parts[1]) || "OFF".equals(parts[1]))) {
-                filter(c, sender, "ON".equals(parts[1]));
-            } else if ("TUNE".equals(parts[0]) && parts.length == 2) {
-                tune(c, sender, parts[1]);
-            } else if ("LOCATE".equals(upper)) {
-                String reply = locate(c);
-                finish(c, sender, "LOCATE", reply.startsWith("Control: location unavailable")
-                        ? "Location unavailable" : "Replied with last known location", reply);
-            } else if ("LOCK".equals(upper)) {
-                if (AdminControl.isActive(c)) {
-                    // Device admin on: a real device lock, not just the UI.
-                    boolean ok = AdminControl.lockNow(c, "SMS", sender);
-                    finish(c, sender, "LOCK",
-                            ok ? "Device locked (device admin)" : "Device lock failed",
-                            ok ? "Control: phone locked."
-                                    : "Control: the device lock failed — see the app log.");
-                } else {
-                    Prefs.get(c).edit().putBoolean(Prefs.KEY_APP_LOCKED, true).apply();
-                    OwnLog.log(c, "Text control", "LOCK executed from SMS");
-                    finish(c, sender, "LOCK", "Control UI locked (no device admin)",
-                            "Control: locked (Control screens only — device admin is "
-                            + "off, so this is not a full phone lock). Unlock with the "
-                            + "command secret inside the app.");
-                }
-            } else if ("WIPE DEVICE".equals(upper)) {
-                // Separate from WIPE PROFILE: this erases the WHOLE phone,
-                // and only through device admin. Two-step, like WIPE PROFILE.
-                long until = System.currentTimeMillis() + 10 * 60 * 1000L;
-                Prefs.get(c).edit()
-                        .putLong(Prefs.KEY_WIPE_DEVICE_ARMED_UNTIL, until)
-                        .putString(Prefs.KEY_WIPE_DEVICE_ARMED_FROM, Profile.phoneKey(sender))
-                        .apply();
-                log(c, sender, "WIPE DEVICE", "Armed for 10 minutes; confirmation required");
-                reply(c, sender, AdminControl.isActive(c)
-                        ? "Control: WIPE DEVICE armed. This ERASES THE WHOLE PHONE — "
-                            + "apps, accounts, photos, and Control itself. To confirm "
-                            + "within 10 minutes, send your secret followed by: "
-                            + "CONFIRM WIPE DEVICE"
-                        : "Control: WIPE DEVICE armed, but device admin is OFF, so "
-                            + "Control cannot erase this phone even if you confirm. "
-                            + "Turn on device admin in Settings → Device admin first. "
-                            + "(WIPE PROFILE still works without it.)");
-            } else if ("CONFIRM WIPE DEVICE".equals(upper)) {
-                confirmWipeDevice(c, sender);
-            } else if ("WIPE PROFILE".equals(upper)) {
-                long until = System.currentTimeMillis() + 10 * 60 * 1000L;
-                Prefs.get(c).edit()
-                        .putLong(Prefs.KEY_WIPE_ARMED_UNTIL, until)
-                        .putString(Prefs.KEY_WIPE_ARMED_FROM, Profile.phoneKey(sender))
-                        .apply();
-                log(c, sender, "WIPE PROFILE", "Armed for 10 minutes; confirmation required");
-                reply(c, sender, "Control: WIPE armed. This erases the profile, contacts, "
-                        + "held notifications, walkie history, and app data for Control. "
-                        + "To confirm within 10 minutes, send your secret followed by: CONFIRM WIPE");
-            } else if ("CONFIRM WIPE".equals(upper)) {
-                confirmWipe(c, sender);
+    public static void handle(Context context, String str, String str2) {
+        Context applicationContext = context.getApplicationContext();
+        if (Profile.exists(applicationContext) && Profile.smsControlEnabled(applicationContext) && Profile.isController(applicationContext, str) && str2 != null) {
+            String strTrim = str2.trim();
+            if (strTrim.isEmpty()) {
+                return;
+            }
+            String[] strArrSplit = strTrim.split("\\s+", 2);
+            if (!Profile.smsSecretMatches(applicationContext, strArrSplit[0])) {
+                log(applicationContext, str, "AUTH", "Rejected — wrong command secret");
+            } else if (strArrSplit.length < 2 || strArrSplit[1].trim().isEmpty()) {
+                log(applicationContext, str, "(empty)", "Ignored — no command after the secret");
             } else {
-                log(c, sender, parts[0], "Ignored — unknown or malformed command");
+                execute(applicationContext, str, strArrSplit[1].trim(), BridgeControl.ORIGIN_SMS);
             }
-        } catch (Exception e) {
-            log(c, sender, parts.length > 0 ? parts[0] : "COMMAND",
-                    "Failed: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
         }
     }
 
-    private static void filter(Context c, String sender, boolean on) {
-        if (!on) {
-            Intent stop = new Intent(c, DnsVpnService.class);
-            stop.setAction(DnsVpnService.ACTION_STOP);
+    public static void handleAuthenticated(Context context, String str, String str2, String str3) {
+        Context applicationContext = context.getApplicationContext();
+        if (str2 == null || str2.trim().isEmpty()) {
+            return;
+        }
+        execute(applicationContext, str, str2.trim(), str3);
+    }
+
+    private static void execute(Context context, String str, String str2, String str3) {
+        String str4;
+        String upperCase = str2.toUpperCase(Locale.US);
+        String[] strArrSplit = upperCase.split("\\s+");
+        try {
+            if ("STATUS".equals(upperCase)) {
+                finish(context, str, str3, "STATUS", "Replied with status", status(context));
+                return;
+            }
+            if ("QUIET".equals(upperCase)) {
+                Prefs.get(context).edit().putBoolean(Prefs.KEY_QUIET_ALL, true).apply();
+                OwnLog.log(context, "Text control", "QUIET executed from SMS");
+                finish(context, str, str3, "QUIET", "All notifications now held", "Control: QUIET on. All notifications are being held.");
+                return;
+            }
+            if ("LOUD".equals(upperCase)) {
+                Prefs.get(context).edit().putBoolean(Prefs.KEY_QUIET_ALL, false).apply();
+                OwnLog.log(context, "Text control", "LOUD executed from SMS");
+                finish(context, str, str3, "LOUD", "Per-app notification muting restored", "Control: QUIET off. Your normal per-app muting applies.");
+                return;
+            }
+            if (BridgeControl.ORIGIN_FILTER.equals(strArrSplit[0]) && strArrSplit.length == 2 && ("ON".equals(strArrSplit[1]) || "OFF".equals(strArrSplit[1]))) {
+                filter(context, str, str3, "ON".equals(strArrSplit[1]));
+                return;
+            }
+            if ("TUNE".equals(strArrSplit[0]) && strArrSplit.length == 2) {
+                tune(context, str, str3, strArrSplit[1]);
+                return;
+            }
+            if ("LOCATE".equals(upperCase)) {
+                String strLocate = locate(context);
+                finish(context, str, str3, "LOCATE", strLocate.startsWith("Control: location unavailable") ? "Location unavailable" : "Replied with last known location", strLocate);
+                return;
+            }
+            if ("LOCK".equals(upperCase)) {
+                if (AdminControl.isActive(context)) {
+                    boolean zLockNow = AdminControl.lockNow(context, BridgeControl.ORIGIN_SMS, str);
+                    finish(context, str, str3, "LOCK", zLockNow ? "Device locked (device admin)" : "Device lock failed", zLockNow ? "Control: phone locked." : "Control: the device lock failed — see the app log.");
+                    return;
+                } else {
+                    Prefs.get(context).edit().putBoolean(Prefs.KEY_APP_LOCKED, true).apply();
+                    OwnLog.log(context, "Text control", "LOCK executed from SMS");
+                    finish(context, str, str3, "LOCK", "Control UI locked (no device admin)", "Control: locked (Control screens only — device admin is off, so this is not a full phone lock). Unlock with the command secret inside the app.");
+                    return;
+                }
+            }
+            if ("WIPE DEVICE".equals(upperCase)) {
+                Prefs.get(context).edit().putLong(Prefs.KEY_WIPE_DEVICE_ARMED_UNTIL, System.currentTimeMillis() + 600000).putString(Prefs.KEY_WIPE_DEVICE_ARMED_FROM, armedKey(str, str3)).apply();
+                logOrigin(context, str, str3, "WIPE DEVICE", "Armed for 10 minutes; confirmation required");
+                if (AdminControl.isActive(context)) {
+                    str4 = "Control: WIPE DEVICE armed. This ERASES THE WHOLE PHONE — apps, accounts, photos, and Control itself. To confirm within 10 minutes, send your secret followed by: CONFIRM WIPE DEVICE";
+                } else {
+                    str4 = "Control: WIPE DEVICE armed, but device admin is OFF, so Control cannot erase this phone even if you confirm. Turn on device admin in Settings → Device admin first. (WIPE PROFILE still works without it.)";
+                }
+                reply(context, str, str3, str4);
+                return;
+            }
+            if ("CONFIRM WIPE DEVICE".equals(upperCase)) {
+                confirmWipeDevice(context, str, str3);
+                return;
+            }
+            if ("WIPE PROFILE".equals(upperCase)) {
+                Prefs.get(context).edit().putLong(Prefs.KEY_WIPE_ARMED_UNTIL, System.currentTimeMillis() + 600000).putString(Prefs.KEY_WIPE_ARMED_FROM, armedKey(str, str3)).apply();
+                logOrigin(context, str, str3, "WIPE PROFILE", "Armed for 10 minutes; confirmation required");
+                reply(context, str, str3, "Control: WIPE armed. This erases the profile, contacts, held notifications, walkie history, and app data for Control. To confirm within 10 minutes, send your secret followed by: CONFIRM WIPE");
+            } else {
+                if ("CONFIRM WIPE".equals(upperCase)) {
+                    confirmWipe(context, str, str3);
+                    return;
+                }
+                if (!"RING".equals(upperCase)) {
+                    if ("CALL".equals(strArrSplit[0])) {
+                        String strCall = NotificationCommands.call(context, str2.length() > 4 ? str2.substring(4).trim() : "");
+                        finish(context, str, str3, "CALL", strCall, "Control: " + strCall + ".");
+                        return;
+                    } else {
+                        logOrigin(context, str, str3, strArrSplit[0], "Ignored — unknown or malformed command");
+                        return;
+                    }
+                }
+                String strRing = NotificationCommands.ring(context);
+                finish(context, str, str3, "RING", strRing, "Control: " + strRing + ".");
+            }
+        } catch (Exception e) {
+            logOrigin(context, str, str3, strArrSplit.length > 0 ? strArrSplit[0] : "COMMAND", "Failed: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+        }
+    }
+
+    private static void filter(Context context, String str, String str2, boolean z) {
+        if (!z) {
+            Intent intent = new Intent(context, (Class<?>) DnsVpnService.class);
+            intent.setAction(DnsVpnService.ACTION_STOP);
             try {
-                c.startService(stop);
-            } catch (Exception ignored) {
+                context.startService(intent);
+            } catch (Exception e) {
             }
-            Prefs.get(c).edit().putBoolean(Prefs.KEY_FILTER_ON, false).apply();
-            finish(c, sender, "FILTER OFF", "Ad filter stopped", "Control: ad filter off.");
+            Prefs.get(context).edit().putBoolean(Prefs.KEY_FILTER_ON, false).apply();
+            finish(context, str, str2, "FILTER OFF", "Ad filter stopped", "Control: ad filter off.");
             return;
         }
-        Intent consent = VpnService.prepare(c);
-        if (consent != null) {
-            finish(c, sender, "FILTER ON", "Blocked — VPN consent not yet granted",
-                    "Control: the ad filter needs one-time VPN approval inside the app first.");
+        if (VpnService.prepare(context) != null) {
+            finish(context, str, str2, "FILTER ON", "Blocked — VPN consent not yet granted", "Control: the ad filter needs one-time VPN approval inside the app first.");
             return;
         }
         try {
-            Intent start = new Intent(c, DnsVpnService.class);
-            start.setAction(DnsVpnService.ACTION_START);
-            c.startForegroundService(start);
-            // Pre-declared SMS → bridge mapping (the only one): FILTER ON
-            // may set the recommended Private DNS resolver, but only if
-            // the governed bridge is already running. Audited as SMS.
-            String dns = BridgeControl.trySetFilterDns(c, BridgeControl.ORIGIN_SMS);
-            boolean dnsSet = dns.startsWith("Private DNS set");
-            finish(c, sender, "FILTER ON", "Ad filter start requested; " + dns,
-                    "Control: ad filter on." + (dnsSet ? " Private DNS set by the bridge." : ""));
-        } catch (Exception e) {
-            finish(c, sender, "FILTER ON", "Start failed: " + e.getMessage(),
-                    "Control: Android would not start the filter from a text. Open Control and turn it on.");
+            Intent intent2 = new Intent(context, (Class<?>) DnsVpnService.class);
+            intent2.setAction(DnsVpnService.ACTION_START);
+            context.startForegroundService(intent2);
+            String strTrySetFilterDns = BridgeControl.trySetFilterDns(context, BridgeControl.ORIGIN_SMS);
+            finish(context, str, str2, "FILTER ON", "Ad filter start requested; " + strTrySetFilterDns, "Control: ad filter on." + (strTrySetFilterDns.startsWith("Private DNS set") ? " Private DNS set by the bridge." : ""));
+        } catch (Exception e2) {
+            finish(context, str, str2, "FILTER ON", "Start failed: " + e2.getMessage(), "Control: Android would not start the filter from a text. Open Control and turn it on.");
         }
     }
 
-    private static void tune(Context c, String sender, String numberText) {
+    private static void tune(Context context, String str, String str2, String str3) {
         try {
-            int n = Integer.parseInt(numberText);
-            if (n < 1 || n > Profile.BANK_SIZE) throw new NumberFormatException();
-            Prefs.get(c).edit().putInt(ChannelsActivity.PREF_LAST_CHANNEL, n).apply();
-            org.json.JSONObject slot = Profile.slot(c, n);
-            finish(c, sender, "TUNE " + n, "Walkie channel set",
-                    "Control: tuned to " + Profile.slotDisplayName(slot)
-                            + " (" + TunerView.frequencyText(n) + ").");
+            int i = Integer.parseInt(str3);
+            if (i < 1 || i > 50) {
+                throw new NumberFormatException();
+            }
+            Prefs.get(context).edit().putInt("last_channel_number", i).apply();
+            finish(context, str, str2, "TUNE " + i, "Walkie channel set", "Control: tuned to " + Profile.slotDisplayName(Profile.slot(context, i)) + " (" + TunerView.frequencyText(i) + ").");
         } catch (Exception e) {
-            log(c, sender, "TUNE", "Ignored — channel must be 1–" + Profile.BANK_SIZE);
+            logOrigin(context, str, str2, "TUNE", "Ignored — channel must be 1–50");
         }
     }
 
-    private static String status(Context c) {
-        int battery = batteryPercent(c);
-        boolean filter = Prefs.get(c).getBoolean(Prefs.KEY_FILTER_ON, false);
-        int channel = Prefs.get(c).getInt(ChannelsActivity.PREF_LAST_CHANNEL, 1);
-        org.json.JSONObject slot = Profile.slot(c, channel);
-        boolean quiet = Prefs.get(c).getBoolean(Prefs.KEY_QUIET_ALL, false);
-        return "Control: battery " + (battery >= 0 ? battery + "%" : "unknown")
-                + "; filter " + (filter ? "on" : "off")
-                + "; notifications " + (quiet ? "QUIET" : "normal")
-                + "; channel " + Profile.slotDisplayName(slot)
-                + "; internet " + (internetAvailable(c) ? "available" : "unavailable")
-                + "; walkie " + Prefs.get(c).getString(Prefs.KEY_WALKIE_STATE,
-                "no live local session reported") + ".";
+    private static String status(Context context) {
+        int iBatteryPercent = batteryPercent(context);
+        boolean z = Prefs.get(context).getBoolean(Prefs.KEY_FILTER_ON, false);
+        JSONObject jSONObjectSlot = Profile.slot(context, Prefs.get(context).getInt("last_channel_number", 1));
+        boolean z2 = Prefs.get(context).getBoolean(Prefs.KEY_QUIET_ALL, false);
+        return "Control: battery " + (iBatteryPercent >= 0 ? iBatteryPercent + "%" : "unknown") + "; filter " + (z ? BooleanUtils.ON : "off") + "; notifications " + (z2 ? "QUIET" : "normal") + "; channel " + Profile.slotDisplayName(jSONObjectSlot) + "; internet " + (internetAvailable(context) ? "available" : "unavailable") + "; walkie " + Prefs.get(context).getString(Prefs.KEY_WALKIE_STATE, "no live local session reported") + ".";
     }
 
-    private static int batteryPercent(Context c) {
+    private static int batteryPercent(Context context) {
         try {
-            Intent battery = c.registerReceiver(null,
-                    new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-            if (battery == null) return -1;
-            int level = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
-            int scale = battery.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
-            if (level < 0 || scale <= 0) return -1;
-            return Math.round(level * 100f / scale);
+            Intent intentRegisterReceiver = context.registerReceiver(null, new IntentFilter("android.intent.action.BATTERY_CHANGED"));
+            if (intentRegisterReceiver == null) {
+                return -1;
+            }
+            int intExtra = intentRegisterReceiver.getIntExtra("level", -1);
+            int intExtra2 = intentRegisterReceiver.getIntExtra("scale", -1);
+            if (intExtra >= 0 && intExtra2 > 0) {
+                return Math.round((intExtra * 100.0f) / intExtra2);
+            }
+            return -1;
         } catch (Exception e) {
             return -1;
         }
     }
 
-    private static boolean internetAvailable(Context c) {
+    private static boolean internetAvailable(Context context) {
+        NetworkInfo activeNetworkInfo;
         try {
-            ConnectivityManager cm = (ConnectivityManager)
-                    c.getSystemService(Context.CONNECTIVITY_SERVICE);
-            if (cm == null) return false;
-            NetworkInfo info = cm.getActiveNetworkInfo();
-            return info != null && info.isConnected();
+            ConnectivityManager connectivityManager = (ConnectivityManager) context.getSystemService("connectivity");
+            return (connectivityManager == null || (activeNetworkInfo = connectivityManager.getActiveNetworkInfo()) == null || !activeNetworkInfo.isConnected()) ? false : true;
         } catch (Exception e) {
             return false;
         }
     }
 
-    private static String locate(Context c) {
-        boolean granted = c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
-                == PackageManager.PERMISSION_GRANTED
-                || c.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
-                == PackageManager.PERMISSION_GRANTED;
-        if (!granted) {
+    private static String locate(Context context) {
+        if (!(context.checkSelfPermission("android.permission.ACCESS_FINE_LOCATION") == 0 || context.checkSelfPermission("android.permission.ACCESS_COARSE_LOCATION") == 0)) {
             return "Control: location unavailable — location permission is off for Control.";
         }
         try {
-            LocationManager lm = (LocationManager) c.getSystemService(Context.LOCATION_SERVICE);
-            if (lm == null) return "Control: location unavailable on this phone.";
-            Location best = null;
-            for (String provider : lm.getProviders(true)) {
-                Location candidate = lm.getLastKnownLocation(provider);
-                if (candidate != null && (best == null
-                        || candidate.getTime() > best.getTime())) best = candidate;
+            LocationManager locationManager = (LocationManager) context.getSystemService("location");
+            if (locationManager == null) {
+                return "Control: location unavailable on this phone.";
             }
-            if (best == null) {
+            Iterator<String> it = locationManager.getProviders(true).iterator();
+            Location location = null;
+            while (it.hasNext()) {
+                Location lastKnownLocation = locationManager.getLastKnownLocation(it.next());
+                if (lastKnownLocation != null && (location == null || lastKnownLocation.getTime() > location.getTime())) {
+                    location = lastKnownLocation;
+                }
+            }
+            if (location == null) {
                 return "Control: location unavailable — Android has no recent location fix.";
             }
-            long ageMinutes = Math.max(0,
-                    (System.currentTimeMillis() - best.getTime()) / 60000L);
-            return String.format(Locale.US,
-                    "Control location: https://maps.google.com/?q=%.5f,%.5f (±%.0fm, %d min old)",
-                    best.getLatitude(), best.getLongitude(),
-                    best.hasAccuracy() ? best.getAccuracy() : -1, ageMinutes);
+            return String.format(Locale.US, "Control location: https://maps.google.com/?q=%.5f,%.5f (±%.0fm, %d min old)", Double.valueOf(location.getLatitude()), Double.valueOf(location.getLongitude()), Float.valueOf(location.hasAccuracy() ? location.getAccuracy() : -1.0f), Long.valueOf(Math.max(0L, (System.currentTimeMillis() - location.getTime()) / 60000)));
         } catch (SecurityException e) {
             return "Control: location unavailable — location permission is off for Control.";
-        } catch (Exception e) {
-            return "Control: location unavailable — " + e.getMessage();
+        } catch (Exception e2) {
+            return "Control: location unavailable — " + e2.getMessage();
         }
     }
 
-    private static void confirmWipeDevice(Context c, String sender) {
-        long until = Prefs.get(c).getLong(Prefs.KEY_WIPE_DEVICE_ARMED_UNTIL, 0);
-        String from = Prefs.get(c).getString(Prefs.KEY_WIPE_DEVICE_ARMED_FROM, "");
-        boolean armed = until >= System.currentTimeMillis()
-                && Profile.phoneKey(sender).equals(from);
-        if (!armed) {
-            log(c, sender, "CONFIRM WIPE DEVICE", "Ignored — no matching armed wipe");
+    private static void confirmWipeDevice(Context context, String str, String str2) {
+        if (!(Prefs.get(context).getLong(Prefs.KEY_WIPE_DEVICE_ARMED_UNTIL, 0L) >= System.currentTimeMillis() && armedKey(str, str2).equals(Prefs.get(context).getString(Prefs.KEY_WIPE_DEVICE_ARMED_FROM, "")))) {
+            logOrigin(context, str, str2, "CONFIRM WIPE DEVICE", "Ignored — no matching armed wipe");
             return;
         }
-        // Disarm first: the window never survives an attempt.
-        Prefs.get(c).edit()
-                .putLong(Prefs.KEY_WIPE_DEVICE_ARMED_UNTIL, 0)
-                .putString(Prefs.KEY_WIPE_DEVICE_ARMED_FROM, "")
-                .apply();
-        if (!AdminControl.isActive(c)) {
-            SmsControl.logDetailed(c, "SMS", sender, "WIPE DEVICE",
-                    "Device admin", "", "Confirmed but refused — device admin is not active");
-            reply(c, sender, "Control: device admin is off, so the phone was NOT erased. "
-                    + "Turn on device admin in Settings → Device admin, then arm again.");
-            return;
+        Prefs.get(context).edit().putLong(Prefs.KEY_WIPE_DEVICE_ARMED_UNTIL, 0L).putString(Prefs.KEY_WIPE_DEVICE_ARMED_FROM, "").apply();
+        if (!AdminControl.isActive(context)) {
+            logDetailed(context, str2, str, "WIPE DEVICE", "Device admin", "", "Confirmed but refused — device admin is not active");
+            reply(context, str, str2, "Control: device admin is off, so the phone was NOT erased. Turn on device admin in Settings → Device admin, then arm again.");
+        } else {
+            reply(context, str, str2, "Control: erasing this phone now.");
+            AdminControl.wipeDevice(context, BridgeControl.ORIGIN_SMS, str);
         }
-        reply(c, sender, "Control: erasing this phone now.");
-        AdminControl.wipeDevice(c, "SMS", sender);
     }
 
-    private static void confirmWipe(Context c, String sender) {
-        long until = Prefs.get(c).getLong(Prefs.KEY_WIPE_ARMED_UNTIL, 0);
-        String from = Prefs.get(c).getString(Prefs.KEY_WIPE_ARMED_FROM, "");
-        boolean armed = until >= System.currentTimeMillis()
-                && Profile.phoneKey(sender).equals(from);
-        if (!armed) {
-            log(c, sender, "CONFIRM WIPE", "Ignored — no matching armed wipe");
+    private static void confirmWipe(Context context, String str, String str2) {
+        if (!(Prefs.get(context).getLong(Prefs.KEY_WIPE_ARMED_UNTIL, 0L) >= System.currentTimeMillis() && armedKey(str, str2).equals(Prefs.get(context).getString(Prefs.KEY_WIPE_ARMED_FROM, "")))) {
+            logOrigin(context, str, str2, "CONFIRM WIPE", "Ignored — no matching armed wipe");
             return;
         }
-        log(c, sender, "CONFIRM WIPE", "Profile wipe executed");
-        reply(c, sender, "Control: profile wiped.");
-        wipeEverything(c);
+        logOrigin(context, str, str2, "CONFIRM WIPE", "Profile wipe executed");
+        reply(context, str, str2, "Control: profile wiped.");
+        wipeEverything(context);
     }
 
-    private static void wipeEverything(Context c) {
+    private static void wipeEverything(Context context) {
         try {
-            Intent stop = new Intent(c, DnsVpnService.class);
-            stop.setAction(DnsVpnService.ACTION_STOP);
-            c.startService(stop);
-        } catch (Exception ignored) {
+            Intent intent = new Intent(context, (Class<?>) DnsVpnService.class);
+            intent.setAction(DnsVpnService.ACTION_STOP);
+            context.startService(intent);
+        } catch (Exception e) {
         }
-        Profile.wipe(c);
-        HeldStore.clear(c);
-        NotificationFeedStore.wipe(c);
-        WalkieStore.wipe(c);
-        OwnLog.wipe(c);
-        clearLog(c);
-        deleteRecursive(new File(c.getFilesDir(), "walkie"));
-        Prefs.get(c).edit().clear().apply();
+        Profile.wipe(context);
+        HeldStore.clear(context);
+        NotificationFeedStore.wipe(context);
+        WalkieStore.wipe(context);
+        ChatStore.wipe(context);
+        OwnLog.wipe(context);
+        clearLog(context);
+        deleteRecursive(new File(context.getFilesDir(), KeyInvite.KIND_WALKIE));
+        Prefs.get(context).edit().clear().apply();
     }
 
     private static void deleteRecursive(File file) {
-        if (file == null || !file.exists()) return;
-        if (file.isDirectory()) {
-            File[] children = file.listFiles();
-            if (children != null) for (File child : children) deleteRecursive(child);
+        File[] fileArrListFiles;
+        if (file == null || !file.exists()) {
+            return;
+        }
+        if (file.isDirectory() && (fileArrListFiles = file.listFiles()) != null) {
+            for (File file2 : fileArrListFiles) {
+                deleteRecursive(file2);
+            }
         }
         file.delete();
     }
 
-    private static void finish(Context c, String sender, String command,
-                               String result, String replyText) {
-        boolean sent = reply(c, sender, replyText);
-        log(c, sender, command, result + (sent ? "" : " (reply not sent — SEND_SMS unavailable)"));
-        OwnLog.log(c, "Text control", command + " — " + result);
+    private static void finish(Context context, String str, String str2, String str3, String str4, String str5) {
+        logOrigin(context, str, str2, str3, str4 + (reply(context, str, str2, str5) ? "" : " (reply not sent)"));
+        OwnLog.log(context, "Text control", str3 + " — " + str4);
     }
 
-    private static boolean reply(Context c, String sender, String text) {
+    private static boolean reply(Context context, String str, String str2, String str3) {
+        SmsManager smsManager;
+        if (!BridgeControl.ORIGIN_SMS.equals(str2)) {
+            return NotificationCommands.postReply(context, str3);
+        }
         try {
-            if (c.checkSelfPermission(Manifest.permission.SEND_SMS)
-                    != PackageManager.PERMISSION_GRANTED) return false;
-            SmsManager manager = SmsManager.getDefault();
-            if (manager == null) return false;
-            ArrayList<String> parts = manager.divideMessage(text);
-            if (parts.size() == 1) manager.sendTextMessage(sender, null, text, null, null);
-            else manager.sendMultipartTextMessage(sender, null, parts, null, null);
+            if (context.checkSelfPermission("android.permission.SEND_SMS") != 0 || (smsManager = SmsManager.getDefault()) == null) {
+                return false;
+            }
+            ArrayList<String> arrayListDivideMessage = smsManager.divideMessage(str3);
+            if (arrayListDivideMessage.size() == 1) {
+                smsManager.sendTextMessage(str, null, str3, null, null);
+            } else {
+                smsManager.sendMultipartTextMessage(str, null, arrayListDivideMessage, null, null);
+            }
             return true;
         } catch (Exception e) {
             return false;
         }
     }
 
-    // ---- audit log ----
-
-    public static synchronized void log(Context c, String sender, String command,
-                                        String result) {
-        logDetailed(c, "SMS", sender, command, "", "", result);
+    private static String armedKey(String str, String str2) {
+        if (BridgeControl.ORIGIN_SMS.equals(str2)) {
+            return Profile.phoneKey(str);
+        }
+        if (str == null) {
+            str = "";
+        }
+        return str2 + "|" + str;
     }
 
-    /** Shared command/control audit log. SMS commands and governed
-     *  bridge writes use the same store and retention cap. */
-    public static synchronized void logDetailed(Context c, String origin, String sender,
-                                                String command, String target,
-                                                String parameters, String result) {
+    private static void logOrigin(Context context, String str, String str2, String str3, String str4) {
+        logDetailed(context, str2, str, str3, "", "", str4);
+    }
+
+    public static synchronized void log(Context context, String str, String str2, String str3) {
+        logDetailed(context, BridgeControl.ORIGIN_SMS, str, str2, "", "", str3);
+    }
+
+    public static synchronized void logDetailed(Context context, String str, String str2, String str3, String str4, String str5, String str6) {
         try {
-            JSONArray old = raw(c);
-            JSONArray next = new JSONArray();
-            JSONObject entry = new JSONObject();
-            entry.put("time", System.currentTimeMillis());
-            entry.put("sender", sender == null ? "" : sender);
-            entry.put("command", command == null ? "" : command);
-            entry.put("result", result == null ? "" : result);
-            entry.put("origin", origin == null ? "" : origin);
-            entry.put("target", target == null ? "" : target);
-            entry.put("parameters", parameters == null ? "" : parameters);
-            next.put(entry);
-            for (int i = 0; i < old.length() && next.length() < MAX_LOG; i++) {
-                next.put(old.get(i));
+            JSONArray jSONArrayRaw = raw(context);
+            JSONArray jSONArray = new JSONArray();
+            JSONObject jSONObject = new JSONObject();
+            jSONObject.put("time", System.currentTimeMillis());
+            if (str2 == null) {
+                str2 = "";
             }
-            save(c, next);
-        } catch (Exception ignored) {
+            jSONObject.put("sender", str2);
+            if (str3 == null) {
+                str3 = "";
+            }
+            jSONObject.put("command", str3);
+            if (str6 == null) {
+                str6 = "";
+            }
+            jSONObject.put("result", str6);
+            if (str == null) {
+                str = "";
+            }
+            jSONObject.put("origin", str);
+            if (str4 == null) {
+                str4 = "";
+            }
+            jSONObject.put("target", str4);
+            if (str5 == null) {
+                str5 = "";
+            }
+            jSONObject.put("parameters", str5);
+            jSONArray.put(jSONObject);
+            for (int i = 0; i < jSONArrayRaw.length() && jSONArray.length() < 120; i++) {
+                jSONArray.put(jSONArrayRaw.get(i));
+            }
+            save(context, jSONArray);
+        } catch (Exception e) {
         }
     }
 
-    public static synchronized List<Entry> entries(Context c) {
-        List<Entry> out = new ArrayList<>();
+    public static synchronized List<Entry> entries(Context context) {
+        ArrayList arrayList;
+        arrayList = new ArrayList();
         try {
-            JSONArray arr = raw(c);
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject o = arr.getJSONObject(i);
-                String sender = o.optString("sender");
-                String origin = o.optString("origin", "");
-                if (origin.isEmpty()) origin = sender.isEmpty() ? "SMS" : "SMS";
-                out.add(new Entry(o.optLong("time"), sender,
-                        o.optString("command"), o.optString("result"), origin,
-                        o.optString("target"), o.optString("parameters")));
+            JSONArray jSONArrayRaw = raw(context);
+            for (int i = 0; i < jSONArrayRaw.length(); i++) {
+                JSONObject jSONObject = jSONArrayRaw.getJSONObject(i);
+                String strOptString = jSONObject.optString("sender");
+                String strOptString2 = jSONObject.optString("origin", "");
+                if (strOptString2.isEmpty()) {
+                    strOptString.isEmpty();
+                    strOptString2 = BridgeControl.ORIGIN_SMS;
+                }
+                arrayList.add(new Entry(jSONObject.optLong("time"), strOptString, jSONObject.optString("command"), jSONObject.optString("result"), strOptString2, jSONObject.optString("target"), jSONObject.optString("parameters")));
             }
-        } catch (Exception ignored) {
+        } catch (Exception e) {
         }
-        return out;
+        return arrayList;
     }
 
-    public static synchronized void clearLog(Context c) {
-        save(c, new JSONArray());
+    public static synchronized void clearLog(Context context) {
+        save(context, new JSONArray());
     }
 
-    public static synchronized void wipe(Context c) {
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().clear().apply();
+    public static synchronized void wipe(Context context) {
+        context.getSharedPreferences(PREFS, 0).edit().clear().apply();
     }
 
-    private static JSONArray raw(Context c) throws Exception {
-        String s = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "[]");
-        return new JSONArray(s == null ? "[]" : s);
+    private static JSONArray raw(Context context) throws Exception {
+        String string = context.getSharedPreferences(PREFS, 0).getString(KEY, "[]");
+        return new JSONArray(string != null ? string : "[]");
     }
 
-    private static void save(Context c, JSONArray arr) {
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit().putString(KEY, arr.toString()).apply();
+    private static void save(Context context, JSONArray jSONArray) {
+        context.getSharedPreferences(PREFS, 0).edit().putString(KEY, jSONArray.toString()).apply();
     }
 }

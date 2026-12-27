@@ -1,3 +1,4 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import java.io.BufferedInputStream;
@@ -15,212 +16,261 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.Set;
 
-/**
- * The minimal HTTP server behind hotspot sharing (v1.25). It
- * binds to the hotspot interface's address only (never a
- * wildcard), on an ephemeral port, and serves exactly two
- * things: the download page and the one selected APK. Routing
- * is {@link ShareHttp}'s exact-match rule — every other path
- * is a 404, so there is no directory listing, no file access
- * beyond the selected APK, and no path traversal to exploit.
- *
- * The server lives only while the share screen shows the
- * hotspot: {@link #stop()} closes the listening socket and
- * every open connection. A client that disconnects mid-
- * download fails silently on its own thread and affects
- * nothing else. Nothing about a request is logged.
- */
 public final class ShareHttpServer {
-
-    private static final int MAX_LINE = 2048;
-    private static final int MAX_HEADERS = 8192;
     private static final int BUFFER = 65536;
-
-    private final InetAddress bindAddr;
-    private final File apkFile;
-    private final byte[] pageBytes;
-    private final String apkFileName;
-
-    private ServerSocket server;
+    private static final int MAX_HEADERS = 8192;
+    private static final int MAX_LINE = 2048;
     private Thread acceptThread;
-    private final Set<Socket> clients =
-            Collections.synchronizedSet(new HashSet<Socket>());
+    private final File apkFile;
+    private final String apkFileName;
+    private final InetAddress bindAddr;
+    private final Set<Socket> clients = Collections.synchronizedSet(new HashSet());
+    private final byte[] pageBytes;
     private volatile boolean running;
+    private ServerSocket server;
 
-    public ShareHttpServer(InetAddress bindAddr, File apkFile,
-                           String appLabel, String sizeText, String apkFileName) {
-        this.bindAddr = bindAddr;
-        this.apkFile = apkFile;
-        this.pageBytes = SharePayload.pageHtml(appLabel, sizeText)
-                .getBytes(StandardCharsets.UTF_8);
-        this.apkFileName = apkFileName;
+    public ShareHttpServer(InetAddress inetAddress, File file, String str, String str2, String str3) {
+        this.bindAddr = inetAddress;
+        this.apkFile = file;
+        this.pageBytes = SharePayload.pageHtml(str, str2).getBytes(StandardCharsets.UTF_8);
+        this.apkFileName = str3;
     }
 
-    /** Starts listening. The port is ephemeral; read it back
-     *  with {@link #port()} for the QR code. */
     public synchronized void start() throws IOException {
-        if (running) return;
-        server = new ServerSocket();
-        server.setReuseAddress(true);
-        server.bind(new InetSocketAddress(bindAddr, 0));
-        running = true;
-        acceptThread = new Thread(this::acceptLoop, "share-http-accept");
-        acceptThread.setDaemon(true);
-        acceptThread.start();
-    }
-
-    /** The bound port, or -1 before {@link #start()}. */
-    public synchronized int port() {
-        return server != null ? server.getLocalPort() : -1;
-    }
-
-    /** Stops listening and closes every open connection. */
-    public synchronized void stop() {
-        running = false;
-        try {
-            if (server != null) server.close();
-        } catch (IOException ignored) {
-        }
-        synchronized (clients) {
-            for (Socket s : clients) {
-                try {
-                    s.close();
-                } catch (IOException ignored) {
-                }
-            }
-            clients.clear();
-        }
-    }
-
-    private void acceptLoop() {
-        while (running) {
-            try {
-                Socket client = server.accept();
-                clients.add(client);
-                Thread t = new Thread(() -> serve(client), "share-http-client");
-                t.setDaemon(true);
-                t.start();
-            } catch (IOException e) {
-                if (running) {
-                    // Accept failed while running (e.g. the
-                    // interface went away): stop quietly rather
-                    // than spin. The activity's stop path owns
-                    // the user-facing wording.
-                    running = false;
-                }
-            }
-        }
-    }
-
-    private void serve(Socket client) {
-        try {
-            client.setSoTimeout(30000);
-            InputStream in = new BufferedInputStream(client.getInputStream());
-            OutputStream out = new BufferedOutputStream(client.getOutputStream());
-            String requestLine = readLine(in, MAX_LINE);
-            if (requestLine == null) return;
-            skipHeaders(in);
-            ShareHttp.Request req = ShareHttp.parseRequestLine(requestLine);
-            ShareHttp.Route route = ShareHttp.route(req);
-            boolean head = req != null && "HEAD".equals(req.method);
-            switch (route) {
-                case PAGE:
-                    sendHeaders(out, 200, "OK", "text/html; charset=utf-8",
-                            pageBytes.length, null);
-                    if (!head) out.write(pageBytes);
-                    break;
-                case APK:
-                    sendApk(out, head);
-                    break;
-                default:
-                    byte[] body = "Not found.".getBytes(StandardCharsets.UTF_8);
-                    sendHeaders(out, 404, "Not Found", "text/plain; charset=utf-8",
-                            body.length, null);
-                    if (!head) out.write(body);
-                    break;
-            }
-            out.flush();
-        } catch (IOException ignored) {
-            // Client went away or misbehaved; nothing to do.
-        } finally {
-            clients.remove(client);
-            try {
-                client.close();
-            } catch (IOException ignored) {
-            }
-        }
-    }
-
-    private void sendApk(OutputStream out, boolean head) throws IOException {
-        long length = apkFile.length();
-        if (length <= 0 || !apkFile.isFile()) {
-            byte[] body = "Not found.".getBytes(StandardCharsets.UTF_8);
-            sendHeaders(out, 404, "Not Found", "text/plain; charset=utf-8",
-                    body.length, null);
-            if (!head) out.write(body);
+        if (this.running) {
             return;
         }
-        sendHeaders(out, 200, "OK", SharePayload.APK_MIME, length,
-                "attachment; filename=\"" + apkFileName + "\"");
-        if (head) return;
-        // The read timeout applies to header reads; a slow
-        // download must not be cut off mid-stream, so the
-        // socket timeout is left as-is and the copy below
-        // runs to completion or client disconnect.
-        try (InputStream fileIn = new FileInputStream(apkFile)) {
-            byte[] buf = new byte[BUFFER];
-            int n;
-            while ((n = fileIn.read(buf)) != -1) {
-                out.write(buf, 0, n);
+        this.server = new ServerSocket();
+        this.server.setReuseAddress(true);
+        this.server.bind(new InetSocketAddress(this.bindAddr, 0));
+        this.running = true;
+        this.acceptThread = new Thread(new Runnable() { // from class: app.control.launcher.ShareHttpServer$$ExternalSyntheticLambda0
+            @Override // java.lang.Runnable
+            public final void run() {
+                ShareHttpServer.this.acceptLoop();
+            }
+        }, "share-http-accept");
+        this.acceptThread.setDaemon(true);
+        this.acceptThread.start();
+    }
+
+    public synchronized int port() {
+        return this.server != null ? this.server.getLocalPort() : -1;
+    }
+
+    public synchronized void stop() {
+        this.running = false;
+        try {
+            if (this.server != null) {
+                this.server.close();
+            }
+        } catch (IOException e) {
+        }
+        synchronized (this.clients) {
+            Iterator<Socket> it = this.clients.iterator();
+            while (it.hasNext()) {
+                try {
+                    it.next().close();
+                } catch (IOException e2) {
+                }
+            }
+            this.clients.clear();
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void acceptLoop() {
+        while (this.running) {
+            try {
+                final Socket socketAccept = this.server.accept();
+                this.clients.add(socketAccept);
+                Thread thread = new Thread(new Runnable() { // from class: app.control.launcher.ShareHttpServer$$ExternalSyntheticLambda1
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        ShareHttpServer.this.lambda$acceptLoop$0(socketAccept);
+                    }
+                }, "share-http-client");
+                thread.setDaemon(true);
+                thread.start();
+            } catch (IOException e) {
+                if (this.running) {
+                    this.running = false;
+                }
             }
         }
     }
 
-    private void sendHeaders(OutputStream out, int status, String reason,
-                             String contentType, long length,
-                             String disposition) throws IOException {
-        StringBuilder h = new StringBuilder();
-        h.append("HTTP/1.1 ").append(status).append(' ').append(reason).append("\r\n");
-        h.append("Content-Type: ").append(contentType).append("\r\n");
-        h.append("Content-Length: ").append(length).append("\r\n");
-        if (disposition != null) {
-            h.append("Content-Disposition: ").append(disposition).append("\r\n");
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX INFO: renamed from: serve, reason: merged with bridge method [inline-methods] */
+    public void lambda$acceptLoop$0(Socket socket) {
+        try {
+            try {
+                socket.setSoTimeout(30000);
+                BufferedInputStream bufferedInputStream = new BufferedInputStream(socket.getInputStream());
+                BufferedOutputStream bufferedOutputStream = new BufferedOutputStream(socket.getOutputStream());
+                String line = readLine(bufferedInputStream, 2048);
+                if (line == null) {
+                    this.clients.remove(socket);
+                    try {
+                        socket.close();
+                        return;
+                    } catch (IOException e) {
+                        return;
+                    }
+                }
+                skipHeaders(bufferedInputStream);
+                ShareHttp.Request requestLine = ShareHttp.parseRequestLine(line);
+                ShareHttp.Route route = ShareHttp.route(requestLine);
+                boolean z = requestLine != null && "HEAD".equals(requestLine.method);
+                switch (route) {
+                    case PAGE:
+                        sendHeaders(bufferedOutputStream, 200, "OK", "text/html; charset=utf-8", this.pageBytes.length, null);
+                        if (!z) {
+                            bufferedOutputStream.write(this.pageBytes);
+                        }
+                        break;
+                    case APK:
+                        sendApk(bufferedOutputStream, z);
+                        break;
+                    case PORTAL_PROBE:
+                        sendRedirect(bufferedOutputStream, SharePayload.PAGE_PATH, z);
+                        break;
+                    default:
+                        byte[] bytes = "Not found.".getBytes(StandardCharsets.UTF_8);
+                        sendHeaders(bufferedOutputStream, 404, "Not Found", "text/plain; charset=utf-8", bytes.length, null);
+                        if (!z) {
+                            bufferedOutputStream.write(bytes);
+                        }
+                        break;
+                }
+                bufferedOutputStream.flush();
+                this.clients.remove(socket);
+                socket.close();
+            } catch (IOException e2) {
+                this.clients.remove(socket);
+                socket.close();
+            } catch (Throwable th) {
+                this.clients.remove(socket);
+                try {
+                    socket.close();
+                } catch (IOException e3) {
+                }
+                throw th;
+            }
+        } catch (IOException e4) {
         }
-        h.append("Connection: close\r\n\r\n");
-        out.write(h.toString().getBytes(StandardCharsets.UTF_8));
     }
 
-    /** Reads one CRLF/LF-terminated line, capped. Null on EOF
-     *  before any byte, or when the cap is hit (a runaway
-     *  request line is treated as no request at all). */
-    private String readLine(InputStream in, int cap) throws IOException {
-        ByteArrayOutputStream buf = new ByteArrayOutputStream();
-        int b;
-        int count = 0;
-        boolean sawCr = false;
-        while ((b = in.read()) != -1) {
-            if (++count > cap) return null;
-            if (b == '\n') break;
-            if (sawCr) buf.write('\r');
-            sawCr = (b == '\r');
-            if (!sawCr) buf.write(b);
+    private void sendApk(OutputStream outputStream, boolean z) throws IOException {
+        long length = this.apkFile.length();
+        if (length <= 0 || !this.apkFile.isFile()) {
+            byte[] bytes = "Not found.".getBytes(StandardCharsets.UTF_8);
+            sendHeaders(outputStream, 404, "Not Found", "text/plain; charset=utf-8", bytes.length, null);
+            if (!z) {
+                outputStream.write(bytes);
+                return;
+            }
+            return;
         }
-        if (b == -1 && buf.size() == 0) return null;
-        return buf.toString(StandardCharsets.UTF_8.name());
+        sendHeaders(outputStream, 200, "OK", SharePayload.APK_MIME, length, "attachment; filename=\"" + this.apkFileName + "\"");
+        if (z) {
+            return;
+        }
+        FileInputStream fileInputStream = new FileInputStream(this.apkFile);
+        try {
+            byte[] bArr = new byte[65536];
+            while (true) {
+                int i = fileInputStream.read(bArr);
+                if (i != -1) {
+                    outputStream.write(bArr, 0, i);
+                } else {
+                    fileInputStream.close();
+                    return;
+                }
+            }
+        } catch (Throwable th) {
+            try {
+                fileInputStream.close();
+            } catch (Throwable th2) {
+                th.addSuppressed(th2);
+            }
+            throw th;
+        }
     }
 
-    /** Consumes header lines until the blank line, capped in
-     *  total so a client cannot hold the thread with an
-     *  endless header block. */
-    private void skipHeaders(InputStream in) throws IOException {
-        int total = 0;
+    private void sendRedirect(OutputStream outputStream, String str, boolean z) throws IOException {
+        byte[] bytes = "Open the download page.".getBytes(StandardCharsets.UTF_8);
+        StringBuilder sb = new StringBuilder();
+        sb.append("HTTP/1.1 302 Found\r\n");
+        sb.append("Location: ").append(str).append("\r\n");
+        sb.append("Content-Type: text/plain; charset=utf-8\r\n");
+        sb.append("Content-Length: ").append(bytes.length).append("\r\n");
+        sb.append("Connection: close\r\n\r\n");
+        outputStream.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+        if (!z) {
+            outputStream.write(bytes);
+        }
+    }
+
+    private void sendHeaders(OutputStream outputStream, int i, String str, String str2, long j, String str3) throws IOException {
+        StringBuilder sb = new StringBuilder();
+        sb.append("HTTP/1.1 ").append(i).append(' ').append(str).append("\r\n");
+        sb.append("Content-Type: ").append(str2).append("\r\n");
+        sb.append("Content-Length: ").append(j).append("\r\n");
+        if (str3 != null) {
+            sb.append("Content-Disposition: ").append(str3).append("\r\n");
+        }
+        sb.append("Connection: close\r\n\r\n");
+        outputStream.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    private String readLine(InputStream inputStream, int i) throws IOException {
+        int i2;
+        ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
+        int i3 = 0;
+        boolean z = false;
         while (true) {
-            String line = readLine(in, MAX_LINE);
-            if (line == null || line.isEmpty()) return;
-            total += line.length();
-            if (total > MAX_HEADERS) return;
+            i2 = inputStream.read();
+            if (i2 == -1) {
+                break;
+            }
+            i3++;
+            if (i3 > i) {
+                return null;
+            }
+            if (i2 == 10) {
+                break;
+            }
+            if (z) {
+                byteArrayOutputStream.write(13);
+            }
+            if (i2 != 13) {
+                z = false;
+            } else {
+                z = true;
+            }
+            if (!z) {
+                byteArrayOutputStream.write(i2);
+            }
         }
+        if (i2 == -1 && byteArrayOutputStream.size() == 0) {
+            return null;
+        }
+        return byteArrayOutputStream.toString(StandardCharsets.UTF_8.name());
+    }
+
+    private void skipHeaders(InputStream inputStream) throws IOException {
+        int length = 0;
+        do {
+            String line = readLine(inputStream, 2048);
+            if (line == null || line.isEmpty()) {
+                return;
+            } else {
+                length += line.length();
+            }
+        } while (length <= 8192);
     }
 }

@@ -1,83 +1,110 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
-import android.app.Activity;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ListAdapter;
 import android.widget.ListView;
-import android.widget.TextView;
-
 import java.text.DateFormat;
 import java.util.Date;
 import java.util.List;
 
-/** Shared audit log for SMS commands and governed bridge controls. */
 public class SmsLogActivity extends ThemedActivity {
-    private List<SmsControl.Entry> entries;
     private LogAdapter adapter;
+    private List<SmsControl.Entry> entries;
 
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        LinearLayout root = Ui.column(this);
-        int pad = Ui.dp(this, 18);
-        root.setPadding(pad, Ui.dp(this, 18), pad, Ui.dp(this, 16));
-        setContentView(root);
-        root.addView(Ui.screenTitle(this, "Command & control log"));
-        root.addView(Ui.body(this,
-                "SMS commands Control obeyed, rejected controller attempts, and "
-                + "every governed bridge control attempt (origin, target, parameters, "
-                + "result). SMS is authenticated, not encrypted."));
-        ListView list = new ListView(this);
-        list.setDivider(null);
-        adapter = new LogAdapter();
-        list.setAdapter(adapter);
-        root.addView(list, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        Button clear = Ui.button(this, "Clear log", false);
-        clear.setOnClickListener(v -> {
-            SmsControl.clearLog(this);
-            entries = SmsControl.entries(this);
-            adapter.notifyDataSetChanged();
+    @Override // app.control.launcher.ThemedActivity, android.app.Activity
+    protected void onCreate(Bundle bundle) {
+        super.onCreate(bundle);
+        LinearLayout linearLayoutColumn = Ui.column(this);
+        int iDp = Ui.dp(this, 18.0f);
+        linearLayoutColumn.setPadding(iDp, Ui.dp(this, 18.0f), iDp, Ui.dp(this, 16.0f));
+        setContentView(linearLayoutColumn);
+        linearLayoutColumn.addView(Ui.screenTitle(this, "Command & control log"));
+        linearLayoutColumn.addView(Ui.body(this, "SMS commands Control obeyed, rejected controller attempts, and every governed bridge control attempt (origin, target, parameters, result). SMS is authenticated, not encrypted."));
+        ListView listView = new ListView(this);
+        listView.setDivider(null);
+        this.adapter = new LogAdapter();
+        listView.setAdapter((ListAdapter) this.adapter);
+        linearLayoutColumn.addView(listView, new LinearLayout.LayoutParams(-1, 0, 1.0f));
+        Button button = Ui.button(this, "Clear log", false);
+        button.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.SmsLogActivity$$ExternalSyntheticLambda0
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                SmsLogActivity.this.lambda$onCreate$0(view);
+            }
         });
-        root.addView(clear, Ui.wrap(0, 10, 0, 0, this));
+        linearLayoutColumn.addView(button, Ui.wrap(0, 10, 0, 0, this));
     }
 
-    @Override
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$0(View view) {
+        SmsControl.clearLog(this);
+        this.entries = SmsControl.entries(this);
+        this.adapter.notifyDataSetChanged();
+    }
+
+    @Override // app.control.launcher.ThemedActivity, android.app.Activity
     protected void onResume() {
         super.onResume();
-        entries = SmsControl.entries(this);
-        adapter.notifyDataSetChanged();
+        this.entries = SmsControl.entries(this);
+        this.adapter.notifyDataSetChanged();
     }
 
     private class LogAdapter extends BaseAdapter {
-        @Override public int getCount() { return entries == null ? 0 : Math.max(1, entries.size()); }
-        @Override public Object getItem(int pos) { return entries.get(pos); }
-        @Override public long getItemId(int pos) { return pos; }
+        private LogAdapter() {
+        }
 
-        @Override
-        public View getView(int pos, View convert, ViewGroup parent) {
-            if (entries == null || entries.isEmpty()) {
+        @Override // android.widget.Adapter
+        public int getCount() {
+            if (SmsLogActivity.this.entries == null) {
+                return 0;
+            }
+            return Math.max(1, SmsLogActivity.this.entries.size());
+        }
+
+        @Override // android.widget.Adapter
+        public Object getItem(int i) {
+            return SmsLogActivity.this.entries.get(i);
+        }
+
+        @Override // android.widget.Adapter
+        public long getItemId(int i) {
+            return i;
+        }
+
+        @Override // android.widget.Adapter
+        public View getView(int i, View view, ViewGroup viewGroup) {
+            String str;
+            String str2;
+            if (SmsLogActivity.this.entries == null || SmsLogActivity.this.entries.isEmpty()) {
                 return Ui.body(SmsLogActivity.this, "No commands or controls have been logged.");
             }
-            SmsControl.Entry e = entries.get(pos);
-            LinearLayout row = Ui.column(SmsLogActivity.this);
-            row.setBackgroundColor(Ui.SURFACE);
-            row.setPadding(Ui.dp(SmsLogActivity.this, 10), Ui.dp(SmsLogActivity.this, 8),
-                    Ui.dp(SmsLogActivity.this, 10), Ui.dp(SmsLogActivity.this, 8));
-            TextView title = Ui.text(SmsLogActivity.this,
-                    e.origin + " · " + e.command + " · " + DateFormat.getDateTimeInstance(
-                            DateFormat.SHORT, DateFormat.SHORT).format(new Date(e.time)),
-                    14, Ui.TEXT);
-            row.addView(title);
-            String sub = (e.sender.isEmpty() ? "" : "From " + e.sender + " · ")
-                    + (e.target.isEmpty() ? "" : "Target " + e.target + " · ")
-                    + (e.parameters.isEmpty() ? "" : e.parameters + " · ") + e.result;
-            row.addView(Ui.text(SmsLogActivity.this, sub, 13, Ui.DIM));
-            return row;
+            SmsControl.Entry entry = (SmsControl.Entry) SmsLogActivity.this.entries.get(i);
+            LinearLayout linearLayoutColumn = Ui.column(SmsLogActivity.this);
+            linearLayoutColumn.setBackgroundColor(Ui.SURFACE);
+            linearLayoutColumn.setPadding(Ui.dp(SmsLogActivity.this, 10.0f), Ui.dp(SmsLogActivity.this, 8.0f), Ui.dp(SmsLogActivity.this, 10.0f), Ui.dp(SmsLogActivity.this, 8.0f));
+            linearLayoutColumn.addView(Ui.text(SmsLogActivity.this, entry.origin + " · " + entry.command + " · " + DateFormat.getDateTimeInstance(3, 3).format(new Date(entry.time)), 14.0f, Ui.TEXT));
+            String str3 = "";
+            if (entry.sender.isEmpty()) {
+                str = "";
+            } else {
+                str = "From " + entry.sender + " · ";
+            }
+            if (entry.target.isEmpty()) {
+                str2 = "";
+            } else {
+                str2 = "Target " + entry.target + " · ";
+            }
+            if (!entry.parameters.isEmpty()) {
+                str3 = entry.parameters + " · ";
+            }
+            linearLayoutColumn.addView(Ui.text(SmsLogActivity.this, str + str2 + str3 + entry.result, 13.0f, Ui.DIM));
+            return linearLayoutColumn;
         }
     }
 }
