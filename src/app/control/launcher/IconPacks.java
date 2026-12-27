@@ -25,7 +25,8 @@ final class IconPacks {
     private static volatile String appPackId;
     private static volatile String menuPackId;
     private static List<InstalledApps.Entry> spectrumList;
-    static final MenuPack[] MENU_PACKS = {new MenuPack("classic", "Classic Line", "The original Control line glyphs in theme ink.", null, 1.0f, false, false, 0, 0, 0, false, false, false), new MenuPack("bold", "Bold Ink", "Heavy filled strokes that read at a glance.", null, 1.9f, false, true, 0, 0, 0, false, false, false), new MenuPack("neon", "Neon Nights", "Glowing sign colors on the night sky.", new int[]{-13110044, -45096, -4784324, -11557889, -7857}, 1.15f, false, false, 0, 0, 0, true, false, false), new MenuPack("sunset", "Sunset Mesa", "Warm desert dusk: coral, amber, rose.", new int[]{-34215, -19641, -1553793, -11930, -3777137}, 1.1f, false, false, 1, -12968402, 110, false, false, false), new MenuPack("ocean", "Deep Ocean", "Cool lagoon blues over a deep disc.", new int[]{-11544344, -12805121, -13110072, -8408321, -13703512}, 1.1f, false, false, 1, -16045500, 130, false, false, false), new MenuPack("forest", "Forest Trail", "Pine, moss and trail-marker greens.", new int[]{-8660854, -12603798, -4726165, -13726862, -1518997}, 1.1f, false, false, 4, -15587044, 130, false, false, false), new MenuPack("candy", "Candy Pop", "Saturated sweets on pastel discs.", new int[]{-45189, -7712769, -16729895, -30208, -16725933}, 1.25f, false, true, 1, -7186, 190, false, false, false), new MenuPack("blueprint", "Blueprint", "Drafting-table dashes on blueprint blue.", new int[]{-2691841}, 0.95f, true, false, 2, -15448194, NfcShare.INS_COMMIT, false, false, true), new MenuPack("golden", "Golden Hour", "Gilded glyphs inside a thin gold ring.", new int[]{-868018, -1529539, -9846, -2519509, -532342}, 1.05f, false, false, 5, -868018, 220, false, false, false), new MenuPack("papercut", "Paper Cut", "Filled silhouettes with a cut-paper shadow.", new int[]{-38070, -13712202, -15043, -9673729, -1095825}, 1.35f, false, true, 3, -1, 36, false, true, false)};
+    private static int spectrumGeneration = -1;
+    static final MenuPack[] MENU_PACKS = {new MenuPack("mac", "Mac", "Personal Mac icon pack: edited macOS-style artwork, round in the ring, original in Finder. Credits in About.", null, 1.0f, false, false, 0, 0, 0, false, false, false), new MenuPack("holographic", "Holographic 3D", "Every icon rounded dimensional holographic: clean globe wireframe, rainbow spectrum hue by position. Original Control artwork.", null, 1.0f, false, false, 0, 0, 0, false, false, false), new MenuPack("classic", "Classic Line", "The original Control line glyphs in theme ink.", null, 1.0f, false, false, 0, 0, 0, false, false, false), new MenuPack("bold", "Bold Ink", "Heavy filled strokes that read at a glance.", null, 1.9f, false, true, 0, 0, 0, false, false, false), new MenuPack("neon", "Neon Nights", "Glowing sign colors on the night sky.", new int[]{-13110044, -45096, -4784324, -11557889, -7857}, 1.15f, false, false, 0, 0, 0, true, false, false), new MenuPack("sunset", "Sunset Mesa", "Warm desert dusk: coral, amber, rose.", new int[]{-34215, -19641, -1553793, -11930, -3777137}, 1.1f, false, false, 1, -12968402, 110, false, false, false), new MenuPack("ocean", "Deep Ocean", "Cool lagoon blues over a deep disc.", new int[]{-11544344, -12805121, -13110072, -8408321, -13703512}, 1.1f, false, false, 1, -16045500, 130, false, false, false), new MenuPack("forest", "Forest Trail", "Pine, moss and trail-marker greens.", new int[]{-8660854, -12603798, -4726165, -13726862, -1518997}, 1.1f, false, false, 4, -15587044, 130, false, false, false), new MenuPack("candy", "Candy Pop", "Saturated sweets on pastel discs.", new int[]{-45189, -7712769, -16729895, -30208, -16725933}, 1.25f, false, true, 1, -7186, 190, false, false, false), new MenuPack("blueprint", "Blueprint", "Drafting-table dashes on blueprint blue.", new int[]{-2691841}, 0.95f, true, false, 2, -15448194, NfcShare.INS_COMMIT, false, false, true), new MenuPack("golden", "Golden Hour", "Gilded glyphs inside a thin gold ring.", new int[]{-868018, -1529539, -9846, -2519509, -532342}, 1.05f, false, false, 5, -868018, 220, false, false, false), new MenuPack("papercut", "Paper Cut", "Filled silhouettes with a cut-paper shadow.", new int[]{-38070, -13712202, -15043, -9673729, -1095825}, 1.35f, false, true, 3, -1, 36, false, true, false)};
     static final AppPack[] APP_PACKS = {new AppPack("original", "Original", "App icons exactly as their makers drew them.", 0), new AppPack("circle", "Circle Crop", "Every icon clipped to a clean circle.", 1), new AppPack("squircle", "Squircle", "Soft superellipse corners, uniform grid.", 2), new AppPack("rounded", "Rounded Square", "Gentle corners on a square tile.", 3), new AppPack("diamond", "Diamond", "Icons turned on point, gem-cut.", 4), new AppPack("hexagon", "Hexagon", "Honeycomb cells across the ring.", 5), new AppPack("teardrop", "Teardrop", "One sharp corner, three round.", 6), new AppPack("ring", "Ring Frame", "Circle crop inside an accent ring.", 7), new AppPack("boldframe", "Bold Frame", "Rounded tile with a thick ink border.", 8), new AppPack("shadowcard", "Shadow Card", "Icons lifted on a soft-shadow card.", 9), new AppPack("glyph-spectrum", "Spectrum Glyphs", "Redrawn category glyphs, spectrum ink on a dark tile.", 2, 1), new AppPack("glyph-neon", "Neon Glyphs", "Redrawn category glyphs as glowing neon signs.", 2, 2), new AppPack("glyph-mesa", "Mesa Glyphs", "Redrawn category glyphs in desert dusk colors.", 2, 3), new AppPack("glyph-ocean", "Ocean Glyphs", "Redrawn category glyphs in lagoon blues.", 2, 4), new AppPack("glyph-candy", "Candy Glyphs", "Redrawn category glyphs, saturated on pastel.", 2, 5), new AppPack("glyph-ios", "iOS-Style Glyphs", "Glossy gradient tiles, white glyphs, soft highlight.", 3, 6), new AppPack("glyph-win95", "Windows 95-Style", "Gray beveled tiles, navy title strip, chunky glyphs.", 0, 7), new AppPack("glyph-blackberry", "BlackBerry-Style", "Dark tiles, silver ring, red accent dot.", 1, 8), new AppPack("glyph-android", "Android-Style", "Flat material tiles, bold white glyphs.", 1, 9), new AppPack("glyph-pixel", "Pixelated Glyphs", "Chunky pixel-grid glyphs on a dark tile.", 0, 10)};
     private static volatile boolean spectrum = true;
     private static final Paint BACK_PAINT = new Paint(1);
@@ -98,6 +99,262 @@ final class IconPacks {
         return spectrum;
     }
 
+    // 3.331 (Tim): Wireframe globe Themes
+    // option, default ON, works on every
+    // icon style (Mac/Holographic/Classic/
+    // all packs), independent of the Custom
+    // icons module. OFF = clean artwork.
+    private static Boolean wireframeGlobe;
+
+    static boolean wireframeGlobeEnabled(
+            Context context) {
+        Boolean cached = wireframeGlobe;
+        if (cached != null) {
+            return cached.booleanValue();
+        }
+        boolean on = context == null || Prefs
+                .get(context).getBoolean(
+                        Prefs.KEY_ICON_WIREFRAME_GLOBE,
+                        true);
+        wireframeGlobe = Boolean.valueOf(on);
+        return on;
+    }
+
+    static void setWireframeGlobe(
+            Context context, boolean z) {
+        Prefs.get(context).edit().putBoolean(
+                Prefs.KEY_ICON_WIREFRAME_GLOBE,
+                z).apply();
+        wireframeGlobe = Boolean.valueOf(z);
+    }
+
+    // 3.335 (Tim): Wiggle Stereoscopy
+    // Themes mode, default ON, ring uses
+    // it. Rapidly alternate 3 views at
+    // slightly different horizontal
+    // angles (eye distance), locked loop
+    // 10-15 fps, each angle ~0.07-0.1s;
+    // brain reads depth/parallax pop.
+    // Works on all icon styles; OFF =
+    // clean still ring.
+    private static Boolean wiggleOn;
+    private static int wiggleRate = -1;
+    private static int wiggleRateX10 = -1;
+    private static int wiggleAmp = -1;
+
+    static boolean wiggleEnabled(
+            Context context) {
+        Boolean cached = wiggleOn;
+        if (cached != null) {
+            return cached.booleanValue();
+        }
+        boolean on = context == null || Prefs
+                .get(context).getBoolean(
+                        Prefs.KEY_WIGGLE_STEREOSCOPY,
+                        true);
+        wiggleOn = Boolean.valueOf(on);
+        return on;
+    }
+
+    static void setWiggle(Context context,
+            boolean z) {
+        Prefs.get(context).edit().putBoolean(
+                Prefs.KEY_WIGGLE_STEREOSCOPY,
+                z).apply();
+        wiggleOn = Boolean.valueOf(z);
+    }
+
+    /** 3.337 (Tim): rate slider
+     *  10-100 fps in tenths, default
+     *  12.0. Migrates the old 10/12/15
+     *  choice. Visible steps are capped
+     *  by the display refresh rate (and
+     *  the ring redraw interval follows
+     *  the rate); above refresh the
+     *  steps alias to a beat drift. */
+    static int wiggleRateTenths337(
+            Context context) {
+        if (wiggleRateX10 < 0) {
+            if (context == null) {
+                wiggleRateX10 = 120;
+            } else {
+                int x10 = Prefs.get(context)
+                        .getInt(Prefs
+                                .KEY_WIGGLE_RATE_FPS_X10,
+                                -1);
+                if (x10 < 0) {
+                    x10 = Prefs.get(context)
+                            .getInt(Prefs
+                                    .KEY_WIGGLE_RATE_FPS,
+                                    12) * 10;
+                }
+                wiggleRateX10 = x10;
+            }
+        }
+        return Math.max(100,
+                Math.min(1000, wiggleRateX10));
+    }
+
+    static float wiggleRateFpsFloat337(
+            Context context) {
+        return wiggleRateTenths337(context)
+                / 10f;
+    }
+
+    static void setWiggleRateTenths337(
+            Context context, int tenths) {
+        int v = Math.max(100,
+                Math.min(1000, tenths));
+        Prefs.get(context).edit().putInt(
+                Prefs.KEY_WIGGLE_RATE_FPS_X10,
+                v).apply();
+        wiggleRateX10 = v;
+        wiggleRate = Math.round(v / 10f);
+    }
+
+    /** Rate fps rounded, clamp 10-100. */
+    static int wiggleRateFps(
+            Context context) {
+        return Math.max(10, Math.min(100,
+                Math.round(
+                        wiggleRateFpsFloat337(
+                                context))));
+    }
+
+    static void setWiggleRateFps(
+            Context context, int fps) {
+        setWiggleRateTenths337(context,
+                Math.max(10,
+                        Math.min(100, fps))
+                        * 10);
+    }
+
+    /** Amplitude dp, default 4, clamp 0-10. */
+    static int wiggleAmplitudeDp(
+            Context context) {
+        if (wiggleAmp < 0) {
+            wiggleAmp = context == null ? 3
+                    : Prefs.get(context).getInt(
+                            Prefs.KEY_WIGGLE_AMPLITUDE_DP,
+                            3);
+        }
+        return Math.max(0,
+                Math.min(10, wiggleAmp));
+    }
+
+    static void setWiggleAmplitudeDp(
+            Context context, int dp) {
+        int v = Math.max(0,
+                Math.min(10, dp));
+        Prefs.get(context).edit().putInt(
+                Prefs.KEY_WIGGLE_AMPLITUDE_DP,
+                v).apply();
+        wiggleAmp = v;
+    }
+
+    /** Pure 3.335: wiggle view index
+     *  ping-pong -1,0,+1,0 locked loop,
+     *  each angle held 1000/rate ms
+     *  (10fps=100ms, 15fps=67ms). */
+    public static float wiggleView335(
+            long nowMs, int rateFps) {
+        return wiggleView337(nowMs,
+                (float) rateFps);
+    }
+
+    /** Pure 3.337: same ping-pong at a
+     *  continuous 10-100 fps rate. */
+    public static float wiggleView337(
+            long nowMs, float rateFps) {
+        float rate = Math.max(10f,
+                Math.min(100f,
+                        Float.isFinite(rateFps)
+                                ? rateFps
+                                : 12f));
+        long stepMs = Math.max(1L,
+                Math.round(1000.0 / rate));
+        long idx = (nowMs / stepMs) % 4L;
+        if (idx < 0) idx += 4L;
+        return idx == 0 ? -1f
+                : idx == 2 ? 1f : 0f;
+    }
+
+    static String wiggleMarker335() {
+        return "wiggle-stereoscopy-3.335 wiggle-in-ring-3.336 wiggle-selected-only-3.337 wiggle-rate-slider-3.337";
+    }
+
+    // 3.335 (Tim): Wiggle modes selector.
+    // off/classic, wireframe-stereowiggle
+    // (globe layers wiggle, icons still),
+    // wireframe-icon (both wiggle
+    // together, default), wireframe-icon-
+    // depth (wireframe foreground, depth
+    // icon background, opposite parallax).
+    public static final String
+            WIGGLE_OFF = "off";
+    public static final String
+            WIGGLE_WIREFRAME =
+            "wireframe-stereowiggle";
+    public static final String
+            WIGGLE_BOTH = "wireframe-icon";
+    public static final String
+            WIGGLE_DEPTH =
+            "wireframe-icon-depth";
+    private static String wiggleMode;
+
+    static String wiggleMode335(
+            Context context) {
+        if (wiggleMode == null) {
+            String m = context == null
+                    ? WIGGLE_BOTH
+                    : Prefs.get(context)
+                            .getString(
+                                    Prefs.KEY_WIGGLE_MODE,
+                                    null);
+            if (m == null) {
+                // Migrate the on/off toggle:
+                // explicit off stays off,
+                // otherwise default both.
+                m = wiggleEnabled(context)
+                        ? WIGGLE_BOTH
+                        : WIGGLE_OFF;
+            }
+            wiggleMode = m;
+        }
+        return wiggleMode;
+    }
+
+    static void setWiggleMode335(
+            Context context, String mode) {
+        String m = WIGGLE_WIREFRAME.equals(mode)
+                || WIGGLE_DEPTH.equals(mode)
+                || WIGGLE_OFF.equals(mode)
+                ? mode : WIGGLE_BOTH;
+        Prefs.get(context).edit()
+                .putString(Prefs.KEY_WIGGLE_MODE,
+                        m)
+                .putBoolean(
+                        Prefs.KEY_WIGGLE_STEREOSCOPY,
+                        !WIGGLE_OFF.equals(m))
+                .apply();
+        wiggleMode = m;
+        wiggleOn = Boolean.valueOf(
+                !WIGGLE_OFF.equals(m));
+    }
+
+    /** Current wiggle offset in dp
+     *  (view x amplitude), 0 when off. */
+    static float wiggleOffsetDp335(
+            Context context, long nowMs) {
+        if (WIGGLE_OFF.equals(
+                wiggleMode335(context))) {
+            return 0f;
+        }
+        return wiggleView337(nowMs,
+                wiggleRateFpsFloat337(context))
+                * wiggleAmplitudeDp(context);
+    }
+
     static void setSpectrum(Context context, boolean z) {
         Prefs.get(context).edit().putBoolean(Prefs.KEY_ICON_SPECTRUM, z).apply();
         spectrum = z;
@@ -123,7 +380,12 @@ final class IconPacks {
     }
 
     static String menuPackId(Context context) {
-        String string = Prefs.get(context).getString(Prefs.KEY_MENU_ICON_PACK, "classic");
+        // 3.327: personal build defaults to the
+        // Mac pack (its 3.325/326 look); shipping
+        // builds without the pack default Classic.
+        // An explicit Themes choice always wins.
+        String string = Prefs.get(context).getString(Prefs.KEY_MENU_ICON_PACK,
+                PersonalIcons325.present(context) ? PersonalIcons325.PACK_ID : "classic");
         menuPackId = string;
         return string;
     }
@@ -187,6 +449,16 @@ final class IconPacks {
     }
 
     private static void drawGlyph(Canvas canvas, MenuPack menuPack, int i, float f, float f2, float f3, Paint paint, int i2) {
+        // 3.328 Holographic 3D: every glyph
+        // road (ring, camera, search nearby,
+        // editor, walkie, messages) renders
+        // the dimensional holographic tile.
+        // No scanlines here -- ring keeps
+        // selected-only globe wireframe.
+        if (HolographicIcons328.PACK_ID.equals(menuPack.id) && i >= 0) {
+            HolographicIcons328.draw(canvas, "glyph/" + i, i, f, f2, f3 * 1.55f, paint.getAlpha(), true, false);
+            return;
+        }
         if (menuPack.backing != 0) {
             Paint paint2 = BACK_PAINT;
             paint2.setColor(menuPack.backingColor);
@@ -249,9 +521,9 @@ final class IconPacks {
         path.reset();
         switch (i) {
             case 2:
-                BACK_RECT.set(f - f3, f2 - f3, f + f3, f2 + f3);
-                float f4 = f3 * 0.62f;
-                path.addRoundRect(BACK_RECT, f4, f4, Path.Direction.CW);
+                // 3.330: no square backing behind
+                // ring glyphs; round disc only.
+                path.addCircle(f, f2, f3, Path.Direction.CW);
                 return path;
             case 3:
                 float f5 = f3 * 1.08f;
@@ -288,12 +560,34 @@ final class IconPacks {
         if (str.endsWith(".clone")) {
             str = str.substring(0, str.length() - 6);
         }
+        int generation = AppListStore.snapshotGeneration();
+        // 3.324: fast path -- index already built
+        // for this snapshot generation: lookup
+        // only. Was InstalledApps.all() (a fresh
+        // ArrayList copy of the whole app list,
+        // synchronized) on EVERY puck EVERY frame.
+        synchronized (spectrumIndex) {
+            if (spectrumGeneration == generation
+                    && spectrumList != null
+                    && !spectrumList.isEmpty()
+                    && spectrumIndex.size()
+                            == spectrumList.size()) {
+                Integer hit = spectrumIndex.get(str);
+                return spectrumColor(hit == null
+                        ? spectrumList.size() - 1
+                        : hit.intValue(),
+                        spectrumList.size());
+            }
+        }
         List<InstalledApps.Entry> listAll = InstalledApps.all(context);
         if (listAll == null || listAll.isEmpty()) {
             return spectrumColor(0, 1);
         }
         synchronized (spectrumIndex) {
-            if (spectrumList != listAll) {
+            // 3.323: cached() returns a fresh copy each call, so
+            // identity never hit and the index rebuilt per puck/frame.
+            if (spectrumGeneration != generation || spectrumIndex.size() != listAll.size()) {
+                spectrumGeneration = generation;
                 spectrumList = listAll;
                 spectrumIndex.clear();
                 for (int i = 0; i < listAll.size(); i++) {
@@ -323,6 +617,15 @@ final class IconPacks {
         }
         boolean zSpectrumEnabled = spectrumEnabled(context);
         int iSpectrumColorForPackage = zSpectrumEnabled ? spectrumColorForPackage(context, str) : 0;
+        // 3.328: Holographic 3D menu pack
+        // also styles installed-app icons:
+        // circle clip, interference wash,
+        // spectrum rim by app-list index.
+        if (HolographicIcons328.selected(context)) {
+            int rim328 = iSpectrumColorForPackage != 0 ? iSpectrumColorForPackage
+                    : spectrumColorForPackage(context, str);
+            return new MaskedIcon(drawable, 7, rim328);
+        }
         if (appPack.imageStyle == 0 || str == null || str.isEmpty()) {
             return (appPack.shape != 0 || zSpectrumEnabled) ? new MaskedIcon(drawable, appPack.shape, iSpectrumColorForPackage) : drawable;
         }
@@ -421,7 +724,7 @@ final class IconPacks {
                 fMin = Math.max(fMin, Math.min(bounds.width(), bounds.height()) * 0.035f);
             }
             rectF.inset(fMin, fMin);
-            Path pathAppShapePath = IconPacks.appShapePath(this.shape == 0 ? 3 : this.shape, rectF);
+            Path pathAppShapePath = IconPacks.appShapePath(this.shape == 0 ? 1 : this.shape, rectF);
             if (this.shape == 9) {
                 Paint paint = new Paint(1);
                 paint.setColor(1426063360);
@@ -461,7 +764,7 @@ final class IconPacks {
                 RectF rectF2 = new RectF(rectF);
                 float strokeWidth = paint2.getStrokeWidth() / 2.0f;
                 rectF2.inset(strokeWidth, strokeWidth);
-                canvas.drawPath(IconPacks.appShapePath(this.shape != 0 ? this.shape : 3, rectF2), paint2);
+                canvas.drawPath(IconPacks.appShapePath(this.shape != 0 ? this.shape : 1, rectF2), paint2);
             }
         }
 

@@ -309,12 +309,39 @@ public class ResourceEditorActivity extends ThemedActivity {
         linearLayoutColumn2.addView(this.status, Ui.wrap(0, 0, 0, 0, this));
         this.listBox = Ui.column(this);
         linearLayoutColumn2.addView(this.listBox, Ui.wrap(0, 6, 0, 0, this));
-        buildSidebar();
-        render();
-        loadApk();
-        handleInstallResultIntent(getIntent());
-        DecompilerExtras.makeTopRowScrollable(this);
-        DebugBadgeFix.maybeSwitch(this);
+        // 3.332: decompiler must work again --
+        // every onCreate stage guarded, a
+        // failure renders in-window with the
+        // stage named, never crash-closes.
+        try {
+            buildSidebar();
+        } catch (Throwable t332) {
+            this.status.setText("Decompiler sidebar failed: " + t332);
+        }
+        try {
+            render();
+        } catch (Throwable t332) {
+            this.status.setText("Decompiler render failed: " + t332);
+        }
+        try {
+            loadApk();
+        } catch (Throwable t332) {
+            this.status.setText("Decompiler load failed: " + t332);
+        }
+        try {
+            handleInstallResultIntent(getIntent());
+        } catch (Throwable ignored332) {
+        }
+        try {
+            DecompilerExtras.makeTopRowScrollable(this);
+        } catch (Throwable ignored332) {
+        }
+        try {
+            DebugBadgeFix.maybeSwitch(this);
+        } catch (Throwable ignored332) {
+        }
+        StartupGuard.breadcrumb(this,
+                "decompiler-open-3.333 " + this.pkg);
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -583,8 +610,8 @@ public class ResourceEditorActivity extends ThemedActivity {
                 }
                 throw th;
             }
-        } catch (Exception e2) {
-            str = "Could not read this app: " + e2.getMessage();
+        } catch (Throwable e2) {
+            str = "Could not read this app: " + e2;
         }
         final String strCapture = str;
         runOnUiThread(new Runnable() { // from class: app.control.launcher.ResourceEditorActivity$$ExternalSyntheticLambda4
@@ -597,6 +624,19 @@ public class ResourceEditorActivity extends ThemedActivity {
 
     /* JADX INFO: Access modifiers changed from: private */
     public /* synthetic */ void lambda$loadApk$12(String str) {
+        try {
+            loadComplete333(str);
+        } catch (Throwable t333) {
+            try {
+                if (this.status != null) {
+                    this.status.setText("Decompiler stage failed: " + t333 + " — view stays open, Back returns to Finder.");
+                }
+            } catch (Throwable ignored333) {
+            }
+        }
+    }
+
+    private void loadComplete333(String str) {
         if (this.destroyed) {
             return;
         }
@@ -626,7 +666,14 @@ public class ResourceEditorActivity extends ThemedActivity {
             return;
         }
         if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_AUTO_CONVERT, false)) {
-            autoConvertOnDecompile();
+            try {
+                autoConvertOnDecompile();
+            } catch (Throwable t330) {
+                // 3.330: never close the window
+                // on decompile failure.
+                render();
+                this.status.setText("Decompile failed: " + t330 + " — pick a road below or Back.");
+            }
         } else if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_MAKE_DEBUGGABLE, false)) {
             makeDebuggable();
         } else {
@@ -2666,7 +2713,9 @@ public class ResourceEditorActivity extends ThemedActivity {
             String originalFingerprint = ApkRepack.signerCertFingerprint(new File(this.apkPath));
             String controlFingerprint = ApkRepack.certFingerprint(signingKey.certificate);
             signerInfo = "Original signer: " + shortFp(originalFingerprint) + "\nControl signer: " + shortFp(controlFingerprint) + ((controlFingerprint != null && controlFingerprint.equals(originalFingerprint)) ? "\nSame signer: installs as an update." : "\nDifferent signer: uninstall original first.");
-        } catch (Exception e) {
+        } catch (Throwable e) {
+            // 3.333: OOM/Error must not kill
+            // the process and close the view.
             error = e.getClass().getSimpleName() + ": " + e.getMessage();
         }
         final String strError = error;
@@ -3510,8 +3559,12 @@ public class ResourceEditorActivity extends ThemedActivity {
                 }
             }
             verifyCloneNoConflicts(str, arrayList3);
-        } catch (Exception e) {
-            str2 = e.getClass().getSimpleName() + ": " + e.getMessage();
+        } catch (Throwable e) {
+            // 3.333: OOM/Error in auto-convert
+            // clone build reported in-window,
+            // decompiler stays open.
+            str2 = e.getClass().getSimpleName() + ": " + e.getMessage()
+                    + " (decompiler stays open; try Swap road or a smaller app)";
         }
         // M2: jadx placed this callback inside the try, leaving the catch assignment
         // and lambda$buildClone$87's error branch dead; moved after catch (original shape)

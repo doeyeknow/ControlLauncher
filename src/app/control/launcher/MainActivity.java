@@ -450,7 +450,7 @@ public class MainActivity extends ThemedActivity {
     public void noteRingSearchActivity() {
         this.ringSearchIdleHandler.removeCallbacks(this.ringSearchIdleHide);
         if (this.ringSearchImeVisible) {
-            this.ringSearchIdleHandler.postDelayed(this.ringSearchIdleHide, CamProxy.ANNOUNCE_INTERVAL_MS);
+            this.ringSearchIdleHandler.postDelayed(this.ringSearchIdleHide, 5000L);
         }
     }
 
@@ -650,14 +650,65 @@ public class MainActivity extends ThemedActivity {
             int iMax2 = Math.max(systemWindowInsetBottom, i);
             setStageChildInsets(this.pager, systemWindowInsetTop, iMax2);
             if (this.circleMenu.hostedBy(this.stage)) {
+                // 3.330 (Tim screenshot: ring
+                // not whole screen, search in
+                // Camera): ring open = true
+                // fullscreen, no status/nav
+                // inset margins, search field
+                // gone in Camera/Location/
+                // Open-apps submenus.
+                boolean ringOpen330 = false;
+                int parent330 = -1;
+                try {
+                    java.lang.reflect.Field of =
+                            this.circleMenu
+                                    .getClass()
+                                    .getDeclaredField(
+                                            "open");
+                    of.setAccessible(true);
+                    ringOpen330 = of.getBoolean(
+                            this.circleMenu);
+                    java.lang.reflect.Field pf =
+                            this.circleMenu
+                                    .getClass()
+                                    .getDeclaredField(
+                                            "parent");
+                    pf.setAccessible(true);
+                    parent330 = pf.getInt(
+                            this.circleMenu);
+                } catch (Throwable ignored) {
+                }
+                if (ringOpen330
+                        && RingZoom
+                                .searchHiddenParent321(
+                                        parent330)
+                        && this.ringSearchField
+                                != null) {
+                    this.ringSearchField
+                            .setVisibility(8);
+                }
                 if (this.ringSearchField != null && this.ringSearchField.getVisibility() == 0) {
                     FrameLayout.LayoutParams layoutParams = (FrameLayout.LayoutParams) this.ringSearchField.getLayoutParams();
                     int iMax3 = Math.max(i, iMax);
                     layoutParams.bottomMargin = Ui.dp(this, 12.0f) + iMax3;
                     this.ringSearchField.setLayoutParams(layoutParams);
-                    iMax2 = Ui.dp(this, 76.0f) + iMax3;
+                    // 3.324 (Tim): surrounding section
+                    // around the search pill is
+                    // transparent -- the ring itself
+                    // extends full-height behind the
+                    // pill (padding reserves the old
+                    // 76dp geometry, boundsHeight
+                    // subtracts it) instead of ending
+                    // above a separate dark stage
+                    // band. Pill itself unchanged.
+                    this.circleMenu.setPadding(0, 0, 0, Ui.dp(this, 76.0f));
+                } else {
+                    this.circleMenu.setPadding(0, 0, 0, 0);
                 }
-                setStageChildInsets(this.circleMenu, systemWindowInsetTop, iMax2);
+                setStageChildInsets(this.circleMenu,
+                        ringOpen330 ? 0
+                                : systemWindowInsetTop,
+                        ringOpen330 ? 0 : iMax2);
             }
         } catch (Throwable th) {
         }
@@ -1323,6 +1374,7 @@ public class MainActivity extends ThemedActivity {
 
     /* JADX INFO: Access modifiers changed from: private */
     public void syncRingSearchField(boolean z) {
+        RingZoom.onSyncSearch300(this, z); // 3.323 parity hook
         if (z && this.circleMenu.hostedBy(this.stage)) {
             if (this.browserPage != null) {
                 this.browserPage.setSearchChromeVisible(false);
@@ -1387,6 +1439,11 @@ public class MainActivity extends ThemedActivity {
         this.ringSearchField.setTextColor(Ui.TEXT);
         this.ringSearchField.setHintTextColor(Ui.DIM);
         this.ringSearchField.setBackground(Ui.roundedStroke(this, Ui.SURFACE, 24.0f, Ui.LINE));
+        // 3.324: no system focus-highlight
+        // rectangle around ring/search.
+        if (Build.VERSION.SDK_INT >= 26) {
+            this.ringSearchField.setDefaultFocusHighlightEnabled(false);
+        }
         int iDp = Ui.dp(this, 18.0f);
         this.ringSearchField.setPadding(iDp, Ui.dp(this, 12.0f), iDp, Ui.dp(this, 12.0f));
         this.ringSearchField.setImeOptions(3);
@@ -1487,6 +1544,7 @@ public class MainActivity extends ThemedActivity {
 
     public void openRingSearch(String str) {
         List<RingItems.Item> listEmptyList;
+        RingZoom.onSearchOpen300(this); // 3.323 parity hook
         RingZoom.searchBackdrop(this, true);
         ensurePage(0);
         this.gripOpenedRing = false;

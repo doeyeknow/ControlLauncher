@@ -85,6 +85,12 @@ public final class Prefs {
     public static final String KEY_LOWDATA_AUTOREAD = "lowdata_autoread";
     public static final String KEY_LOWDATA_ON = "lowdata_on";
     public static final String KEY_MENU_ICON_PACK = "menu_icon_pack";
+    public static final String KEY_ICON_WIREFRAME_GLOBE = "icon_wireframe_globe";
+    public static final String KEY_WIGGLE_STEREOSCOPY = "wiggle_stereoscopy";
+    public static final String KEY_WIGGLE_RATE_FPS = "wiggle_rate_fps";
+    public static final String KEY_WIGGLE_RATE_FPS_X10 = "wiggle_rate_fps_x10";
+    public static final String KEY_WIGGLE_AMPLITUDE_DP = "wiggle_amplitude_dp";
+    public static final String KEY_WIGGLE_MODE = "wiggle_mode";
     public static final String KEY_MESH_LAST_GW_NAME = "mesh_last_gw_name";
     public static final String KEY_MESH_LAST_GW_P2P = "mesh_last_gw_p2p";
     public static final String KEY_MESH_NAT_ON = "mesh_nat_on";

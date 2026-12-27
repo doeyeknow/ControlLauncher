@@ -34,7 +34,7 @@ public final class PrivilegedHelperClient {
     private static volatile String autoNote = "";
 
     public static Result shellContent(String str) {
-        return call(19, str, (String) null, -1);
+        return call(20, str, (String) null, -1);
     }
 
     public static final class Result {
@@ -360,6 +360,13 @@ public final class PrivilegedHelperClient {
 
     public static Result forceStop(String str) {
         return call(4, str, (String) null, -1);
+    }
+
+    /** 3.338: remove this package's recent
+     *  tasks via shell helper, verified by
+     *  re-reading getRecentTasks. */
+    public static Result removeTasks338(String str) {
+        return call(19, str, (String) null, -1);
     }
 
     public static Result setPackageEnabled(String str, boolean z) {

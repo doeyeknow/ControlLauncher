@@ -92,6 +92,9 @@ public final class Modules {
     public static final String
             IMAGE_EDITOR =
             "image_editor";
+    public static final String
+            FINDER_PLUGIN =
+            "finder_plugin";
 
     /** id, name, description, introduced,
      *  prefKey, dependencies(csv or ""). */
@@ -287,7 +290,24 @@ public final class Modules {
                             + "intent instead",
                     "3.319",
                     "module_image_editor",
-                    "", "1"}};
+                    "", "1"},
+            {FINDER_PLUGIN, "Finder plugin",
+                    "Light Finder window like "
+                            + "Tim's reference: "
+                            + "white content, pale "
+                            + "sidebar/preview, "
+                            + "traffic lights, blue "
+                            + "selection, view modes, "
+                            + "group/sort, Sharing/"
+                            + "Tags/Actions, slide-"
+                            + "out top search, "
+                            + "breadcrumb, gallery "
+                            + "scrubber + preview "
+                            + "info; off: prior "
+                            + "Finder theme/layout",
+                    "3.324",
+                    "module_finder_plugin", "",
+                    "1"}};
     }
 
     public static String[] entry(String id) {

@@ -3648,64 +3648,33 @@ public final class LocationPin287 {
                         Paint.Style.STROKE);
                 paint.setStrokeWidth(Math.max(
                         1.2f, density * 1.4f));
-                int wireN =
-                        wireframeLines317(
-                                liveZoom294(ctx));
-                float[][] wire =
-                        new float[][]{
-                                wireframeFracs317(
-                                        wireN),
-                                wireframeFracs317(
-                                        wireN)};
-                // Interference layers:
-                // offset pink/yellow/blue
-                // copies, slow shimmer.
-                int[] layerColors = {
-                        0xFFFF5FA2, 0xFFFFE14F,
-                        0xFF4FC3FF};
-                long nowI = SystemClock
-                        .uptimeMillis();
-                for (int layer = 0;
-                        layer < 3; layer++) {
-                    float[] inter =
-                            interference315(
-                                    nowI, layer);
-                    float off = inter[0]
-                            * density;
-                    paint.setColor(
-                            layerColors[layer]);
-                    paint.setAlpha(Math.round(
-                            inter[1]));
-                    for (float f : wire[0]) {
-                        canvas.drawOval(
-                                new RectF(
-                                        cx - r * f
-                                                + off,
-                                        cy - r,
-                                        cx + r * f
-                                                + off,
-                                        cy + r),
-                                paint);
-                    }
-                    canvas.drawLine(
-                            cx + off, cy - r,
-                            cx + off, cy + r,
+                // 3.333 (Tim): clean single
+                // Location-form wireframe layer,
+                // transparent; map behind stays
+                // readable. No interference stack.
+                paint.setColor(0xFF2EE66B);
+                paint.setAlpha(104);
+                for (float f : new float[]{
+                        0.30f, 0.60f, 0.86f}) {
+                    canvas.drawOval(
+                            new RectF(
+                                    cx - r * f,
+                                    cy - r,
+                                    cx + r * f,
+                                    cy + r),
                             paint);
-                    for (float f : wire[1]) {
-                        canvas.drawOval(
-                                new RectF(
-                                        cx - r,
-                                        cy - r * f
-                                                + off,
-                                        cx + r,
-                                        cy + r * f
-                                                + off),
-                                paint);
-                    }
-                    canvas.drawLine(cx - r,
-                            cy + off, cx + r,
-                            cy + off, paint);
+                    canvas.drawOval(
+                            new RectF(
+                                    cx - r,
+                                    cy - r * f,
+                                    cx + r,
+                                    cy + r * f),
+                            paint);
                 }
+                canvas.drawLine(cx, cy - r,
+                        cx, cy + r, paint);
+                canvas.drawLine(cx - r, cy,
+                        cx + r, cy, paint);
                 canvas.restoreToCount(saveG);
                 // Blue dot on top of pattern.
                 float[] pulse = pulse315(
@@ -4017,58 +3986,35 @@ public final class LocationPin287 {
                     Paint.Style.STROKE);
             paint.setStrokeWidth(Math.max(
                     1.2f, density * 1.4f));
-            // z20 street: densest grid.
-            float[][] wire =
-                    new float[][]{
-                            wireframeFracs317(
-                                    wireframeLines317(
-                                            20f)),
-                            wireframeFracs317(
-                                    wireframeLines317(
-                                            20f))};
-            int[] colors = {0xFFFF5FA2,
-                    0xFFFFE14F, 0xFF4FC3FF};
+            // 3.333 (Tim): clean single
+            // Location-form wireframe layer,
+            // transparent; map behind stays
+            // readable. No interference stack.
+            paint.setColor(0xFF2EE66B);
+            paint.setAlpha(88);
+            for (float f : new float[]{
+                    0.30f, 0.60f, 0.86f}) {
+                canvas.drawOval(
+                        new RectF(
+                                cx - r * f,
+                                cy - r,
+                                cx + r * f,
+                                cy + r),
+                        paint);
+                canvas.drawOval(
+                        new RectF(
+                                cx - r,
+                                cy - r * f,
+                                cx + r,
+                                cy + r * f),
+                        paint);
+            }
+            canvas.drawLine(cx, cy - r,
+                    cx, cy + r, paint);
+            canvas.drawLine(cx - r, cy,
+                    cx + r, cy, paint);
             long now = SystemClock
                     .uptimeMillis();
-            for (int layer = 0; layer < 3;
-                    layer++) {
-                float[] inter =
-                        interference315(now,
-                                layer);
-                float off = inter[0]
-                        * density;
-                paint.setColor(
-                        colors[layer]);
-                paint.setAlpha(Math.round(
-                        inter[1]));
-                for (float f : wire[0]) {
-                    canvas.drawOval(
-                            new RectF(
-                                    cx - r * f
-                                            + off,
-                                    cy - r,
-                                    cx + r * f
-                                            + off,
-                                    cy + r),
-                            paint);
-                }
-                canvas.drawLine(cx + off,
-                        cy - r, cx + off,
-                        cy + r, paint);
-                for (float f : wire[1]) {
-                    canvas.drawOval(
-                            new RectF(cx - r,
-                                    cy - r * f
-                                            + off,
-                                    cx + r,
-                                    cy + r * f
-                                            + off),
-                            paint);
-                }
-                canvas.drawLine(cx - r,
-                        cy + off, cx + r,
-                        cy + off, paint);
-            }
             float[] pulse = pulse315(now);
             float dotR = Math.max(3f,
                     Math.min(r * 0.16f,

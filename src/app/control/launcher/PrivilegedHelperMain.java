@@ -232,6 +232,11 @@ public final class PrivilegedHelperMain {
                     parcel2.writeInt(startResultShellContent.code);
                     parcel2.writeString(startResultShellContent.message);
                     return true;
+                case 20:
+                    StartResult startResultRemoveTasks = PrivilegedHelperMain.removeTasks338(parcel.readString());
+                    parcel2.writeInt(startResultRemoveTasks.code);
+                    parcel2.writeString(startResultRemoveTasks.message);
+                    return true;
                 default:
                     return super.onTransact(i, parcel, parcel2, i2);
             }
@@ -699,6 +704,101 @@ public final class PrivilegedHelperMain {
         } catch (Exception e4) {
             return failed("Minimize road", e4);
         }
+    }
+
+
+    /** 3.338: remove every recent task for
+     *  a package (shell identity), then
+     *  re-read getRecentTasks to verify none
+     *  remain. Refuses Control itself. */
+    static StartResult removeTasks338(String str) {
+        if (!BridgeOps.validPackage(str)) {
+            return new StartResult(RESULT_EXCEPTION, "Invalid package name.");
+        }
+        if (refuseOwn(str)) {
+            return new StartResult(RESULT_EXCEPTION, "Refused: Control will not remove its own tasks.");
+        }
+        try {
+            Object am = activityManager();
+            java.util.List<Integer> ids = recentTaskIds338(am, str);
+            if (ids == null) {
+                return new StartResult(RESULT_EXCEPTION, "Recent tasks unreadable.");
+            }
+            Method remove = findMethod(am.getClass(), "removeTask");
+            if (remove == null) {
+                return new StartResult(RESULT_EXCEPTION, "removeTask not found on this build.");
+            }
+            int removed = 0;
+            String err = "";
+            for (int id : ids) {
+                Object[] args = new Object[remove.getParameterTypes().length];
+                boolean firstInt = true;
+                for (int i = 0; i < args.length; i++) {
+                    Class<?> t = remove.getParameterTypes()[i];
+                    if (t == Integer.TYPE) {
+                        args[i] = Integer.valueOf(firstInt ? id : 0);
+                        firstInt = false;
+                    } else if (t == Boolean.TYPE) {
+                        args[i] = Boolean.FALSE;
+                    }
+                }
+                try {
+                    Object r = remove.invoke(am, args);
+                    if (!(r instanceof Boolean) || ((Boolean) r).booleanValue()) removed++;
+                    else err = "removeTask returned false";
+                } catch (InvocationTargetException e) {
+                    Throwable c = e.getCause() != null ? e.getCause() : e;
+                    err = c.getClass().getSimpleName() + ": " + c.getMessage();
+                }
+            }
+            java.util.List<Integer> left = recentTaskIds338(am, str);
+            int remaining = left == null ? -1 : left.size();
+            if (remaining == 0) {
+                return new StartResult(0, "Removed " + removed + " task(s) for " + str + "; verified none remain.");
+            }
+            return new StartResult(RESULT_EXCEPTION,
+                    "Removed " + removed + " task(s) for " + str + "; " + remaining + " remain. " + err);
+        } catch (Exception e) {
+            return failed("Remove tasks", e);
+        }
+    }
+
+    private static java.util.List<Integer> recentTaskIds338(Object am, String pkg) throws Exception {
+        Method m = null;
+        for (Method cand : am.getClass().getMethods()) {
+            if ("getRecentTasks".equals(cand.getName())) { m = cand; break; }
+        }
+        if (m == null) return null;
+        Object[] args = new Object[m.getParameterTypes().length];
+        int ints = 0;
+        for (int i = 0; i < args.length; i++) {
+            Class<?> t = m.getParameterTypes()[i];
+            if (t == Integer.TYPE) args[i] = Integer.valueOf(ints++ == 0 ? 50 : 0);
+            else if (t == Boolean.TYPE) args[i] = Boolean.FALSE;
+        }
+        Object out = m.invoke(am, args);
+        java.util.List<?> list = null;
+        if (out instanceof java.util.List) list = (java.util.List<?>) out;
+        else if (out != null) {
+            try {
+                Object l = out.getClass().getMethod("getList").invoke(out);
+                if (l instanceof java.util.List) list = (java.util.List<?>) l;
+            } catch (Exception ignored) {}
+        }
+        if (list == null) return null;
+        java.util.List<Integer> ids = new java.util.ArrayList<>();
+        for (Object task : list) {
+            if (task == null) continue;
+            ComponentName top = componentField(task, "topActivity");
+            ComponentName base = componentField(task, "baseActivity");
+            if ((top != null && pkg.equals(top.getPackageName()))
+                    || (base != null && pkg.equals(base.getPackageName()))) {
+                int id = intField(task, "taskId", -1);
+                if (id < 0) id = intField(task, "id", -1);
+                if (id >= 0) ids.add(id);
+            }
+        }
+        return ids;
     }
 
     private static boolean matches(ComponentName componentName, String str, String str2) {

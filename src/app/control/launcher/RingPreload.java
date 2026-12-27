@@ -162,6 +162,55 @@ public final class RingPreload {
         return null;
     }
 
+    /** Marker: contacts-initials-3.332 */
+    public static String contactsInitials332Marker() {
+        return "contacts-initials-3.332 wireframe-clean-3.333 tilt-continuous-3.333 tilt-override-3.333 decompiler-stays-open-3.333 decompiler-eof-sign-3.333 no-ghost-icon-3.332";
+    }
+
+    /** Pure: contact initials, first + last
+     *  name token, uppercase; single token one
+     *  letter; digit-led names keep two
+     *  alphanumerics; empty -> "?". */
+    public static String initialsOf(String name) {
+        if (name == null) return "?";
+        String[] parts = name.trim().split("\\s+");
+        String first = null;
+        String last = null;
+        for (String part : parts) {
+            for (int i = 0; i < part.length(); i++) {
+                char c = part.charAt(i);
+                if (Character.isLetter(c)) {
+                    if (first == null) first = String.valueOf(Character.toUpperCase(c));
+                    last = String.valueOf(Character.toUpperCase(c));
+                    break;
+                }
+            }
+        }
+        if (first == null) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < name.length() && sb.length() < 2; i++) {
+                char c = name.charAt(i);
+                if (Character.isLetterOrDigit(c)) sb.append(Character.toUpperCase(c));
+            }
+            return sb.length() == 0 ? "?" : sb.toString();
+        }
+        // last = first letter of last token with a letter
+        String lastInit = first;
+        for (int p = parts.length - 1; p >= 0; p--) {
+            boolean found = false;
+            for (int i = 0; i < parts[p].length(); i++) {
+                char c = parts[p].charAt(i);
+                if (Character.isLetter(c)) {
+                    lastInit = String.valueOf(Character.toUpperCase(c));
+                    found = true;
+                    break;
+                }
+            }
+            if (found) break;
+        }
+        return first.equals(lastInit) && parts.length < 2 ? first : first + lastInit;
+    }
+
     public static List<RingItems.Item> contactsItems(Context context) {
         RingItems.Action actionOpenContact;
         List<SystemContacts.Contact> listContacts = contacts(context);
@@ -188,15 +237,18 @@ public final class RingPreload {
             } else {
                 continue; // M3 parity: smali skips no-profile/no-lookup contact
             }
+            // 3.332: photo if present, else the
+            // contact's initials as the icon --
+            // never a shared glyph / blank disc.
             if (str2 != null && !str2.isEmpty() && SystemContacts.photoDrawable(applicationContext, str2) != null) {
-                arrayList.add(RingItems.Item.appLazy(str, new RingItems.Item.IconSource() { // from class: app.control.launcher.RingPreload$$ExternalSyntheticLambda2
-                    @Override // app.control.launcher.RingItems.Item.IconSource
+                arrayList.add(RingItems.Item.contact(str, initialsOf(str), new RingItems.Item.IconSource() {
+                    @Override
                     public final Drawable get() {
                         return SystemContacts.photoDrawable(applicationContext, str2);
                     }
                 }, actionOpenContact));
             } else {
-                arrayList.add(RingItems.Item.glyph(str, i, actionOpenContact));
+                arrayList.add(RingItems.Item.contact(str, initialsOf(str), null, actionOpenContact));
             }
         }
         return arrayList;

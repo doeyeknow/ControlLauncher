@@ -60,6 +60,9 @@ public final class RingItems {
         public final String label;
         private final IconSource lazyIcon;
         public boolean lockBadge;
+        // 3.332: contact initials icon (photo
+        // wins when resolveIcon() != null).
+        public String initials;
         public String lockKey;
         public final int numberColor;
         public final String numberText;
@@ -107,6 +110,12 @@ public final class RingItems {
 
         public static Item appLazy(String str, IconSource iconSource, Action action) {
             return new Item(str, -1, null, iconSource, null, 0, action);
+        }
+
+        public static Item contact(String str, String initials, IconSource iconSource, Action action) {
+            Item item = new Item(str, -1, null, iconSource, null, 0, action);
+            item.initials = initials;
+            return item;
         }
 
         public static Item number(String str, String str2, int i, Action action) {

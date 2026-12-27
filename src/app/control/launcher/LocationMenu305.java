@@ -463,6 +463,112 @@ public final class LocationMenu305 {
     private static Paint paint305;
     private static long volLastStepMs305;
     private static long volLastActMs305;
+    // 3.330 continuous ring zoom: the
+    // large map disc grows out of the
+    // selected Location puck (enter)
+    // and shrinks back into it (back),
+    // same view/canvas, sharing the
+    // ring transition clock. No abrupt
+    // new-view render.
+    private static int transitionDir330;
+    private static long transitionStart330;
+    private static float[] transitionFrom330;
+    private static float[] transitionTo330;
+
+    public static String
+            locationZoom330Marker() {
+        return "location-ring-zoom-3.330";
+    }
+
+    /** Pure 3.330: disc geometry at eased
+     *  progress t between puck and large
+     *  disc {cx, cy, r} (either order). */
+    public static float[]
+            discGeometry330(float[] from,
+                    float[] to, float t) {
+        float e = RingZoom.ease(t);
+        return new float[] {
+                from[0] + (to[0] - from[0]) * e,
+                from[1] + (to[1] - from[1]) * e,
+                Math.max(1f, from[2]
+                        + (to[2] - from[2]) * e)};
+    }
+
+    public static boolean
+            transitionActive330() {
+        return transitionDir330 != 0
+                && transitionFrom330 != null;
+    }
+
+    private static void beginTransition330(
+            View view, int dir,
+            float[] from, float[] to) {
+        try {
+            if (view == null || from == null
+                    || RingZoom
+                            .transitionDuration330(
+                                    view
+                                            .getContext())
+                            <= 0L) {
+                transitionDir330 = 0;
+                transitionFrom330 = null;
+                transitionTo330 = null;
+                return;
+            }
+            transitionDir330 = dir;
+            transitionFrom330 = from;
+            transitionTo330 = to;
+            transitionStart330 = android.os
+                    .SystemClock.uptimeMillis();
+            view.postInvalidateOnAnimation();
+        } catch (Throwable ignored) {
+            transitionDir330 = 0;
+        }
+    }
+
+    /** Back road: capture the live large
+     *  disc and shrink it into the main
+     *  Location puck while the main ring
+     *  zooms back. Called before reset. */
+    public static void beginBack330(
+            View view, float[] puck) {
+        float[] large = discR305 > 0f
+                ? new float[] {discCx305,
+                        discCy305, discR305}
+                : null;
+        beginTransition330(view,
+                RingZoom.DIR_BACK, large,
+                puck);
+    }
+
+    public static void
+            clearTransition330() {
+        transitionDir330 = 0;
+        transitionFrom330 = null;
+        transitionTo330 = null;
+    }
+
+    /** Progress sharing the ring zoom
+     *  clock; own-clock fallback capped
+     *  so a missed ring transition can
+     *  never strand the disc mid-zoom. */
+    private static float
+            transitionProgress330(
+                    View view) {
+        float p = RingZoom
+                .transitionProgress330(view,
+                        transitionDir330);
+        if (p >= 0f) return p;
+        long dur = Math.max(1L, RingZoom
+                .transitionDuration330(
+                        view.getContext()));
+        float own = (android.os.SystemClock
+                .uptimeMillis()
+                - transitionStart330)
+                / (float) dur;
+        return Math.max(0f,
+                Math.min(1f, own));
+    }
 
     public static int level305() {
         return level305;
@@ -563,9 +669,19 @@ public final class LocationMenu305 {
             View view) {
         try {
             Context ctx = view.getContext();
+            // 3.330: capture the selected
+            // Location puck geometry first;
+            // the large disc grows out of
+            // it as the ring zooms in.
+            float[] puck330 = RingZoom
+                    .locationPuckGeometry330(
+                            view);
             RingZoom.setParentPivot294(view,
                     PARENT);
             RingZoom.onOpenSubmenu(view);
+            beginTransition330(view,
+                    RingZoom.DIR_ENTER,
+                    puck330, null);
             level305 = LV_MAIN;
             active305 = true;
             setField(view, "parent",
@@ -1249,12 +1365,21 @@ public final class LocationMenu305 {
     public static void drawShell305(
             View view, Canvas canvas) {
         try {
+            boolean inParent330 = view != null
+                    && boolField(view, "open")
+                    && intField(view,
+                            "parent", -1)
+                            == PARENT;
+            boolean backZoom330 = view != null
+                    && boolField(view, "open")
+                    && !inParent330
+                    && transitionDir330
+                            == RingZoom.DIR_BACK
+                    && transitionActive330();
             if (view == null
                     || canvas == null
-                    || !boolField(view, "open")
-                    || intField(view,
-                            "parent", -1)
-                            != PARENT) {
+                    || (!inParent330
+                            && !backZoom330)) {
                 return;
             }
             Context ctx = view.getContext();
@@ -1276,10 +1401,48 @@ public final class LocationMenu305 {
                             sliderTop305(view,
                                     density),
                             0f);
-            float cx = b[0];
-            float cy = b[1];
-            float r = b[2];
-            if (!(r > 0f)) return;
+            float targetCx330 = b[0];
+            float targetCy330 = b[1];
+            float targetR330 = b[2];
+            if (!(targetR330 > 0f)) return;
+            float cx = targetCx330;
+            float cy = targetCy330;
+            float r = targetR330;
+            boolean morphing330 = false;
+            if (transitionActive330()
+                    && ((transitionDir330
+                                    == RingZoom
+                                            .DIR_ENTER
+                            && inParent330)
+                            || backZoom330)) {
+                float p330 =
+                        transitionProgress330(
+                                view);
+                float[] from330 =
+                        transitionFrom330;
+                float[] to330 = backZoom330
+                        && transitionTo330 != null
+                        ? transitionTo330
+                        : new float[] {
+                                targetCx330,
+                                targetCy330,
+                                targetR330};
+                float[] g330 = discGeometry330(
+                        from330, to330, p330);
+                cx = g330[0];
+                cy = g330[1];
+                r = g330[2];
+                morphing330 = p330 < 1f;
+                if (p330 >= 1f) {
+                    clearTransition330();
+                    if (backZoom330) return;
+                    cx = targetCx330;
+                    cy = targetCy330;
+                    r = targetR330;
+                } else {
+                    view.postInvalidateOnAnimation();
+                }
+            }
             discCx305 = cx;
             discCy305 = cy;
             discR305 = r;
@@ -1287,7 +1450,13 @@ public final class LocationMenu305 {
             // circle at z20 (submenu large
             // disc; main icon disc stays
             // map). Zoom out returns map.
-            syncStreet317(view, cx, cy, r);
+            // 3.330: street sync only once
+            // the zoom settles, never a
+            // WebView pop mid-morph.
+            if (inParent330
+                    && !morphing330) {
+                syncStreet317(view, cx, cy, r);
+            }
             discDrawnAt305 = System
                     .currentTimeMillis();
             if (paint305 == null) {
@@ -1297,9 +1466,39 @@ public final class LocationMenu305 {
             Paint paint = paint305;
             paint.setAlpha(255);
             paint.setColorFilter(null);
-            LocationPin287.drawLargeMap305(
-                    view, canvas, cx, cy, r,
-                    paint);
+            if (morphing330
+                    || backZoom330) {
+                // Same large-disc view,
+                // canvas-scaled about the
+                // morphing centre: map,
+                // wireframe, address bar
+                // and badge all zoom as
+                // one continuous disc.
+                int save330 = canvas.save();
+                try {
+                    float k330 = r
+                            / targetR330;
+                    canvas.translate(cx, cy);
+                    canvas.scale(k330, k330);
+                    canvas.translate(
+                            -targetCx330,
+                            -targetCy330);
+                    LocationPin287
+                            .drawLargeMap305(
+                                    view, canvas,
+                                    targetCx330,
+                                    targetCy330,
+                                    targetR330,
+                                    paint);
+                } finally {
+                    canvas.restoreToCount(
+                            save330);
+                }
+            } else {
+                LocationPin287.drawLargeMap305(
+                        view, canvas, cx, cy, r,
+                        paint);
+            }
             // Tap ripple feedback.
             long rippleAge = System
                     .currentTimeMillis()
@@ -1415,6 +1614,10 @@ public final class LocationMenu305 {
                     || intField(view,
                             "parent", -1)
                             != PARENT) {
+                downInDisc305 = false;
+                return false;
+            }
+            if (transitionActive330()) {
                 downInDisc305 = false;
                 return false;
             }

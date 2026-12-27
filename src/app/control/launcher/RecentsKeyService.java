@@ -66,10 +66,17 @@ public class RecentsKeyService extends AccessibilityService {
         instance = this;
         try {
             AccessibilityServiceInfo serviceInfo = getServiceInfo();
-            if (serviceInfo != null && (serviceInfo.flags & 32) == 0) {
-                serviceInfo.flags |= 32;
+            // 3.338: nav recents + accessibility
+            // button both need their flags; the
+            // button flag was missing from the
+            // XML config, so Android never
+            // offered/called the button.
+            int wantFlags = AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
+                    | AccessibilityServiceInfo.FLAG_REQUEST_ACCESSIBILITY_BUTTON;
+            if (serviceInfo != null && (serviceInfo.flags & wantFlags) != wantFlags) {
+                serviceInfo.flags |= wantFlags;
                 setServiceInfo(serviceInfo);
-                OwnLog.log(this, "Volume ring", "Key filter flag was OFF in loaded config; asserted in code");
+                OwnLog.log(this, "Recents338", "Asserted key-filter + accessibility-button flags");
             }
         } catch (Exception e) {
             OwnLog.log(this, "Volume ring", "Key filter assert failed: " + e.getClass().getSimpleName());
@@ -82,11 +89,9 @@ public class RecentsKeyService extends AccessibilityService {
                 @Override // android.accessibilityservice.AccessibilityButtonController.AccessibilityButtonCallback
                 public void onClicked(AccessibilityButtonController accessibilityButtonController) {
                     OwnLog.log(RecentsKeyService.this, "App switch ring", "Accessibility button tapped");
-                    if (RecentsKeyService.takeoverOn(RecentsKeyService.this)) {
-                        RecentsKeyService.this.performRecentsAction("Accessibility button");
-                    } else {
-                        RecentsKeyService.this.toggleSwitcher();
-                    }
+                    // 3.338: accessibility button
+                    // always toggles Open apps ring.
+                    RecentsKeyService.this.toggleOpenApps338("Accessibility button");
                 }
             };
             getAccessibilityButtonController().registerAccessibilityButtonCallback(this.buttonCallback, this.main);
@@ -139,8 +144,14 @@ public class RecentsKeyService extends AccessibilityService {
             });
             this.menu.setSource(this.source);
             this.menu.setOutsideTouchDismisses(true);
-            this.searchBox = new RingSearchBox(this, this.menu, new RecentsKeyService$$ExternalSyntheticLambda6(this));
-            this.searchBox.attachTo(frameLayout);
+            // 3.338: recents overlay opens
+            // search-closed -- no search field
+            // attached at all on the Open apps
+            // road; main ring keeps search.
+            if (z) {
+                this.searchBox = new RingSearchBox(this, this.menu, new RecentsKeyService$$ExternalSyntheticLambda6(this));
+                this.searchBox.attachTo(frameLayout);
+            }
             frameLayout.setOnKeyListener(new View.OnKeyListener() { // from class: app.control.launcher.RecentsKeyService$$ExternalSyntheticLambda7
                 @Override // android.view.View.OnKeyListener
                 public final boolean onKey(View view, int i, KeyEvent keyEvent) {
@@ -191,6 +202,59 @@ public class RecentsKeyService extends AccessibilityService {
         }
     }
 
+    public static final String MARKER338 = "recents-open-apps-3.338";
+
+    /** 3.338 pure: tap decision for nav /
+     *  accessibility / floating recents.
+     *  Attached showing ring closes; stale
+     *  unattached root recovers then opens;
+     *  otherwise opens. Empty recents still
+     *  opens (All apps + red Close). */
+    public static int recentsDecision338(boolean rootPresent,
+            boolean rootAttached, boolean showing) {
+        if (rootPresent && rootAttached && showing) return 2;
+        if (rootPresent && !rootAttached) return 3;
+        return 1;
+    }
+
+    /** 3.338: every recents road toggles
+     *  the Open apps ring directly --
+     *  All apps left, open apps middle
+     *  (current selected), red Close right,
+     *  search closed, fullscreen overlay. */
+    public void toggleOpenApps338(String source) {
+        if (DisplayLockActivity.ACTIVE) {
+            hideRing();
+            hideStyle();
+            hideFloatButton();
+            recordPress(source + ": skipped, display off is showing");
+            return;
+        }
+        KeyguardManager km = (KeyguardManager) getSystemService("keyguard");
+        if (km != null && km.isKeyguardLocked()) {
+            recordPress(source + ": skipped, lockscreen is up");
+            return;
+        }
+        boolean attached = this.ringRoot != null
+                && this.ringRoot.isAttachedToWindow();
+        int decision = recentsDecision338(
+                this.ringRoot != null, attached, ringShowing);
+        recordPress(source + " -> Open apps ring decision=" + decision);
+        if (decision == 2) {
+            hideRing();
+            ensureFloatButton();
+            return;
+        }
+        if (this.styleRoot != null) hideStyle();
+        if (decision == 3) hideRing();
+        toggleRing(false);
+        // Floating button re-added after the
+        // ring window so it stays reachable
+        // above the ring to tap-close.
+        removeFloatButtonWindow();
+        showFloatButton();
+    }
+
     /* JADX INFO: Access modifiers changed from: private */
     public void toggleSwitcher() {
         if (DisplayLockActivity.ACTIVE) {
@@ -200,12 +264,10 @@ public class RecentsKeyService extends AccessibilityService {
             return;
         }
         String string = Prefs.get(this).getString(Prefs.KEY_APP_SWITCH_STYLE, "ring");
-        if (OpenApps.recentPackages(this).isEmpty()) {
-            toggleRing(true);
-            return;
-        }
+        // 3.338: empty recents still opens
+        // Open apps (All + red Close always).
         if ("ring".equals(string)) {
-            toggleRing(false);
+            toggleOpenApps338("App switch");
         } else if (this.styleRoot != null) {
             hideStyle();
         } else {
@@ -610,7 +672,7 @@ public class RecentsKeyService extends AccessibilityService {
     }
 
     public static boolean takeoverOn(Context context) {
-        return Prefs.get(context).getBoolean(Prefs.KEY_RECENTS_TAKEOVER, false);
+        return Prefs.get(context).getBoolean(Prefs.KEY_RECENTS_TAKEOVER, true); // 3.338 default on
     }
 
     public static String recentsAction(Context context) {
@@ -691,8 +753,7 @@ public class RecentsKeyService extends AccessibilityService {
                 recordPress(str + " → Messages");
                 return true;
             default:
-                recordPress(str + " → " + actionLabel(strRecentsAction));
-                toggleSwitcher();
+                toggleOpenApps338(str);
                 return true;
         }
     }
@@ -702,7 +763,7 @@ public class RecentsKeyService extends AccessibilityService {
             return false;
         }
         String string = charSequence.toString();
-        if (!string.equals("com.android.systemui") && !string.equals("com.sec.android.app.launcher") && !string.startsWith("com.android.launcher")) {
+        if (!string.equals("com.android.systemui") && !string.equals("com.sec.android.app.launcher") && !string.startsWith("com.android.launcher") && !string.contains("launcher") && !string.startsWith("com.motorola.")) {
             return false;
         }
         String lowerCase = charSequence2.toString().toLowerCase(Locale.US);

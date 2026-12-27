@@ -19,6 +19,105 @@ public final class MessageNotifier {
     private static final NotifyPolicy.Talking talking = new NotifyPolicy.Talking();
     private static volatile String openChatChannelId = "";
     private static volatile int visibleWalkieChannel = 0;
+    // 3.330 real Walkie activity registry
+    // for main-menu mini numbers. Fed
+    // only by actual talking chunks /
+    // starts / ends and non-duplicate
+    // message arrivals (tuned, mesh,
+    // Bluetooth, subscribed background).
+    // No presence counts, no fake glow.
+    private static final long[]
+            walkieActivityAt330 = new long[51];
+    private static final long[]
+            walkieTalkingUntil330 = new long[51];
+    private static final int[]
+            walkieActivityVariant330 =
+            new int[51];
+    static {
+        java.util.Arrays.fill(
+                walkieActivityVariant330, -1);
+    }
+
+    public static String
+            walkieActivity330Marker() {
+        return "walkie-mini-activity-3.330";
+    }
+
+    /** variant: 1 private, 0 public,
+     *  -1 infer tuned identity. */
+    public static void noteWalkieActivity330(
+            Context context, int slot,
+            int variant, boolean talking,
+            boolean ended) {
+        if (slot < 1 || slot > 50) return;
+        long now = System.currentTimeMillis();
+        int v = variant;
+        if (v < 0 && context != null) {
+            try {
+                org.json.JSONObject s =
+                        Profile.slot(context,
+                                slot);
+                v = Profile.isPrivate(s)
+                        ? 1 : 0;
+            } catch (Throwable ignored) {
+                v = -1;
+            }
+        }
+        synchronized (walkieActivityAt330) {
+            walkieActivityAt330[slot] = now;
+            walkieActivityVariant330[slot] = v;
+            if (talking && !ended) {
+                walkieTalkingUntil330[slot] =
+                        now + 2500L;
+            } else if (ended) {
+                walkieTalkingUntil330[slot] =
+                        Math.min(
+                                walkieTalkingUntil330[slot],
+                                now + 1200L);
+            }
+        }
+    }
+
+    /** Pure 3.330 glow intensity 0..1:
+     *  talking pulses, recent activity
+     *  fades over 9s, then dark. */
+    public static float
+            walkieGlow330(long now,
+                    long activityAt,
+                    long talkingUntil) {
+        if (activityAt <= 0L) return 0f;
+        if (now < talkingUntil) {
+            double ph = (now % 900L)
+                    / 900.0 * Math.PI * 2.0;
+            return 0.78f + 0.22f
+                    * (float) Math.sin(ph);
+        }
+        long age = now - activityAt;
+        if (age < 0L || age >= 9000L) {
+            return 0f;
+        }
+        return 0.68f * (1f - age / 9000f);
+    }
+
+    /** Glow for one mini item variant
+     *  (privateItem true/false). */
+    public static float walkieGlow330(
+            int slot, boolean privateItem,
+            long now) {
+        if (slot < 1 || slot > 50) return 0f;
+        synchronized (walkieActivityAt330) {
+            int v =
+                    walkieActivityVariant330[slot];
+            if (v >= 0
+                    && v != (privateItem
+                            ? 1 : 0)) {
+                return 0f;
+            }
+            return walkieGlow330(now,
+                    walkieActivityAt330[slot],
+                    walkieTalkingUntil330[slot]);
+        }
+    }
 
     private MessageNotifier() {
     }
@@ -111,8 +210,17 @@ public final class MessageNotifier {
     }
 
     public static void notifyWalkie(Context context, int i, String str, String str2, String str3, String str4, boolean z) {
+        notifyWalkieVariant330(context, i, str, str2, str3, str4, z, -1);
+    }
+
+    public static void notifyWalkieVariant330(Context context, int i, String str, String str2, String str3, String str4, boolean z, int variant330) {
         NotificationManager notificationManagerManager;
-        if (NotifyPolicy.decideMessage(z, !seen.claim("walkie:" + str4), false, isWalkieChannelVisible(i), quietAll(context), canPost(context)) == NotifyPolicy.Decision.NOTIFY && (notificationManagerManager = manager(context)) != null) {
+        boolean duplicate330 = !seen.claim("walkie:" + str4);
+        if (!duplicate330) {
+            noteWalkieActivity330(context, i,
+                    variant330, false, false);
+        }
+        if (NotifyPolicy.decideMessage(z, duplicate330, false, isWalkieChannelVisible(i), quietAll(context), canPost(context)) == NotifyPolicy.Decision.NOTIFY && (notificationManagerManager = manager(context)) != null) {
             Intent intent = new Intent(context, (Class<?>) MainActivity.class);
             intent.setFlags(805306368);
             intent.putExtra(MainActivity.EXTRA_TUNE_CHANNEL, i);
@@ -141,14 +249,30 @@ public final class MessageNotifier {
     }
 
     public static void talkingStart(Context context, int i, String str, String str2, String str3) {
+        noteWalkieActivity330(context, i, -1,
+                true, false);
         applyTalking(context, talking.onStart(talkingKey(i, str2, str3), System.currentTimeMillis(), quietAll(context), canPost(context)), i, str, str2);
     }
 
     public static void talkingChunk(Context context, int i, String str, String str2, String str3) {
+        talkingChunkVariant330(context, i, str,
+                str2, str3, -1);
+    }
+
+    public static void talkingChunkVariant330(Context context, int i, String str, String str2, String str3, int variant330) {
+        noteWalkieActivity330(context, i,
+                variant330, true, false);
         applyTalking(context, talking.onChunk(talkingKey(i, str2, str3), System.currentTimeMillis(), quietAll(context), canPost(context)), i, str, str2);
     }
 
     public static void talkingEnd(Context context, int i, String str, String str2) {
+        talkingEndVariant330(context, i, str,
+                str2, -1);
+    }
+
+    public static void talkingEndVariant330(Context context, int i, String str, String str2, int variant330) {
+        noteWalkieActivity330(context, i,
+                variant330, true, true);
         applyTalking(context, talking.onEnd(talkingKey(i, str, str2)), i, "", str);
     }
 
@@ -163,6 +287,10 @@ public final class MessageNotifier {
     }
 
     public static void clearTalking(Context context) {
+        synchronized (walkieActivityAt330) {
+            java.util.Arrays.fill(
+                    walkieTalkingUntil330, 0L);
+        }
         talking.onEnd(talking.currentKey());
         NotificationManager notificationManagerManager = manager(context);
         if (notificationManagerManager != null) {

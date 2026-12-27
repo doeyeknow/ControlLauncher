@@ -25,6 +25,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.time.DateUtils;
 
 final class OpenApps {
+    public static final String MARKER338 = "close-all-tasks-3.338";
     private static final String CLOSED_PREFS = "open_apps_closed";
     private static volatile Set<String> liveProcesses;
     private static volatile long liveProcessesAt;
@@ -53,9 +54,72 @@ final class OpenApps {
             while (it.hasNext()) {
                 editorEdit.putLong(it.next(), j);
             }
-            editorEdit.apply();
+            editorEdit.commit(); // 3.338 durable
         } catch (Exception e) {
         }
+    }
+
+    /** 3.338 pure: packages Close all /
+     *  single close must never kill --
+     *  Control, home/launcher, core system,
+     *  locked apps. Plainly counted. */
+    static boolean protected338(String pkg, String own,
+            String homePkg, java.util.Set<String> locked) {
+        if (pkg == null) return true;
+        if (pkg.equals(own) || pkg.equals(homePkg)) return true;
+        if (locked != null && locked.contains(pkg)) return true;
+        return pkg.equals("android")
+                || pkg.equals("com.android.systemui")
+                || pkg.equals("com.android.phone")
+                || pkg.equals("com.android.server.telecom")
+                || pkg.contains(".launcher");
+    }
+
+    static String homePackage338(Context context) {
+        try {
+            Intent home = new Intent(Intent.ACTION_MAIN);
+            home.addCategory(Intent.CATEGORY_HOME);
+            android.content.pm.ResolveInfo ri = context.getPackageManager()
+                    .resolveActivity(home, 0);
+            if (ri != null && ri.activityInfo != null) {
+                return ri.activityInfo.packageName;
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    /** 3.338: actually remove tasks +
+     *  force-stop one package. Success only
+     *  when helper task-removal verifies or
+     *  a force-stop road answers ok --
+     *  killBackgroundProcesses never counts. */
+    static boolean killVerified338(Context context, String pkg) {
+        try {
+            PrivilegedHelperClient.Result r =
+                    PrivilegedHelperClient.removeTasks338(pkg);
+            if (r != null && r.ok) {
+                BridgeControl.forceStop(context, BridgeControl.ORIGIN_UI, pkg);
+                return true;
+            }
+        } catch (Throwable ignored) {}
+        if (BridgeControl.forceStop(context, BridgeControl.ORIGIN_UI, pkg).ok) {
+            return true;
+        }
+        java.util.List<String> one = new ArrayList<>();
+        one.add(pkg);
+        return AdbStarter.forceStopViaAdb(context, one).contains(pkg);
+    }
+
+    static void refreshRing338(final Context context) {
+        liveProcesses = null;
+        liveProcessesAt = 0L;
+        new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+            @Override public void run() {
+                try {
+                    CircleMenuView.shared(context).refreshSubRing();
+                } catch (Throwable ignored) {}
+            }
+        }, 600L);
     }
 
     static final class Entry {
@@ -320,7 +384,7 @@ final class OpenApps {
                 String str = (String) entry.getKey();
                 if (str != null && !str.equals(packageName) && (set == null || jCurrentTimeMillis - j >= 60000 || ((Long) entry.getValue()).longValue() > j || set.contains(str))) {
                     Long l = mapClosedAt.get(str);
-                    if (l == null || ((Long) entry.getValue()).longValue() > l.longValue() + CamProxy.ANNOUNCE_INTERVAL_MS) {
+                    if (l == null || ((Long) entry.getValue()).longValue() > l.longValue()) { // 3.338
                         if (context.getPackageManager().getLaunchIntentForPackage(str) != null) {
                             arrayList.add(str);
                             if (arrayList.size() >= 12) {
@@ -376,51 +440,31 @@ final class OpenApps {
 
     static void closeOne(Context context, final String str, final String str2) {
         final Context applicationContext = context.getApplicationContext();
-        final ArrayList arrayList = new ArrayList();
-        arrayList.add(str);
-        markClosed(applicationContext, arrayList, System.currentTimeMillis());
-        new Thread(new Runnable() { // from class: app.control.launcher.OpenApps$$ExternalSyntheticLambda1
-            @Override // java.lang.Runnable
-            public final void run() {
-                OpenApps.lambda$closeOne$5(applicationContext, str, arrayList, str2);
+        if (protected338(str, applicationContext.getPackageName(),
+                homePackage338(applicationContext), LockedApps.all(applicationContext))) {
+            Toast.makeText(applicationContext,
+                    "Protected — not closed: " + (str2 != null ? str2 : str), 0).show();
+            return;
+        }
+        new Thread(new Runnable() {
+            @Override public void run() {
+                boolean ok = killVerified338(applicationContext, str);
+                if (ok) {
+                    java.util.List<String> one = new ArrayList<>();
+                    one.add(str);
+                    markClosed(applicationContext, one, System.currentTimeMillis());
+                }
+                refreshRing338(applicationContext);
+                final boolean okF = ok;
+                new Handler(Looper.getMainLooper()).post(new Runnable() {
+                    @Override public void run() {
+                        Toast.makeText(applicationContext,
+                                (okF ? "Closed " : "Could not close — still open: ")
+                                        + (str2 != null ? str2 : str), 0).show();
+                    }
+                });
             }
         }, "close-one-app").start();
-    }
-
-    static /* synthetic */ void lambda$closeOne$5(final Context context, final String str, List list, final String str2) {
-        boolean z = true;
-        boolean zContains = BridgeControl.forceStop(context, BridgeControl.ORIGIN_UI, str).ok;
-        if (!zContains) {
-            zContains = AdbStarter.forceStopViaAdb(context, list).contains(str);
-        }
-        if (!zContains) {
-            try {
-                ActivityManager activityManager = (ActivityManager) context.getSystemService("activity");
-                if (activityManager != null) {
-                    activityManager.killBackgroundProcesses(str);
-                }
-            } catch (Exception e) {
-                z = zContains;
-            }
-        } else {
-            z = zContains;
-        }
-        markClosed(context, list, System.currentTimeMillis());
-        final boolean zFinal = z; // M2: capture copy; z is reassigned above
-        new Handler(Looper.getMainLooper()).post(new Runnable() { // from class: app.control.launcher.OpenApps$$ExternalSyntheticLambda2
-            @Override // java.lang.Runnable
-            public final void run() {
-                OpenApps.lambda$closeOne$4(context, zFinal, str2, str);
-            }
-        });
-    }
-
-    static /* synthetic */ void lambda$closeOne$4(Context context, boolean z, String str, String str2) {
-        String str3 = z ? "Closed " : "Could not close ";
-        if (str == null) {
-            str = str2;
-        }
-        Toast.makeText(context, str3 + str, 0).show();
     }
 
     static void closeAll(Context context) {
@@ -428,14 +472,16 @@ final class OpenApps {
         final Context applicationContext = context.getApplicationContext();
         final List<String> listRecentPackages = recentPackages(applicationContext);
         Set<String> setAll = LockedApps.all(applicationContext);
+        String home338 = homePackage338(applicationContext);
         final ArrayList arrayList = new ArrayList();
-        for (String str : listRecentPackages) {
-            if (setAll.contains(str)) {
+        for (String str : new ArrayList<>(listRecentPackages)) {
+            if (protected338(str, applicationContext.getPackageName(), home338, setAll)) {
                 arrayList.add(str);
             }
         }
-        listRecentPackages.removeAll(setAll);
-        markClosed(applicationContext, listRecentPackages, System.currentTimeMillis());
+        listRecentPackages.removeAll(arrayList);
+        // 3.338: no unconditional closed mark
+        // before the kill is verified.
         int i2 = 0;
         try {
             ActivityManager activityManager = (ActivityManager) applicationContext.getSystemService("activity");
@@ -475,6 +521,9 @@ final class OpenApps {
         int size = 0;
         while (it.hasNext()) {
             String str = (String) it.next();
+            // 3.338: only locked apps minimize;
+            // Control/home/system untouched.
+            if (!LockedApps.isLocked(context, str)) continue;
             PrivilegedHelperClient.Result resultMoveTaskToBack = PrivilegedHelperClient.moveTaskToBack(str);
             if (resultMoveTaskToBack != null && resultMoveTaskToBack.ok) {
                 size++;
@@ -517,18 +566,22 @@ final class OpenApps {
             }
             arrayList2.removeAll(listForceStopViaAdb);
         }
-        for (String str3 : arrayList2) {
-            try {
-                ActivityManager activityManager = (ActivityManager) context.getSystemService("activity");
-                if (activityManager != null) {
-                    activityManager.killBackgroundProcesses(str3);
-                }
+        // 3.338: killBackgroundProcesses is
+        // not a close and never counts. Retry
+        // remaining via verified task removal.
+        for (String str3 : new ArrayList<>(arrayList2)) {
+            if (killVerified338(context, str3)) {
                 i3++;
                 arrayList.add(str3);
-            } catch (Exception e2) {
+                arrayList2.remove(str3);
             }
         }
         markClosed(context, arrayList, System.currentTimeMillis());
+        refreshRing338(context);
+        final int remaining338 = recentPackages(context).size();
+        OwnLog.log(context, "Open apps", MARKER338
+                + " closed=" + i3 + " failed=" + arrayList2.size()
+                + " recentsAfter=" + remaining338);
         final int i5 = i3 + i2;
         new Handler(Looper.getMainLooper()).post(new Runnable() { // from class: app.control.launcher.OpenApps$$ExternalSyntheticLambda6
             @Override // java.lang.Runnable
@@ -549,7 +602,7 @@ final class OpenApps {
             str = "Closed " + i + (i == 1 ? " app" : " apps");
         }
         if (i2 > 0) {
-            str2 = " · minimized " + i2 + " locked";
+            str2 = " · protected/locked kept " + i2;
         } else {
             str2 = "";
         }
