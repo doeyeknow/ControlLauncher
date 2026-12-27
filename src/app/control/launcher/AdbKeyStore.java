@@ -1,199 +1,173 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import android.content.Context;
-
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.security.KeyFactory;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.MessageDigest;
-import java.security.PrivateKey;
-import java.security.PublicKey;
 import java.security.Signature;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateFactory;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
-import java.security.KeyFactory;
+import org.apache.commons.compress.harmony.unpack200.bytecode.ConstantPoolEntry;
+import org.apache.commons.lang3.CharEncoding;
 
-/**
- * Control's own ADB identity (v1.1, for wireless-debugging self-start
- * of the shell bridge).
- *
- * One RSA-2048 keypair is generated on first use and kept in
- * app-private files (adb-key.pk8 / adb-key.pub / adb-key.cert), so
- * pairing — whenever and however it happens — is one-time: the phone
- * authorizes THIS key. The TLS client certificate is a minimal
- * self-signed X.509 certificate wrapping the key, DER-encoded by hand
- * because Android gives apps no certificate-minting API; the ADB
- * protocol only needs the public key inside it.
- *
- * Server-side trust: the phone's connect service presents its own
- * self-signed certificate. There is no CA to check it against — the
- * security of ADB-over-TLS is that the phone only accepts client keys
- * it has authorized, and only offers the connect service while
- * wireless debugging is on. We therefore accept the peer certificate
- * and record its fingerprint for display.
- */
 public final class AdbKeyStore {
-
+    private static final String F_CERT = "adb-key.cert";
     private static final String F_PRIV = "adb-key.pk8";
     private static final String F_PUB = "adb-key.pub";
-    private static final String F_CERT = "adb-key.cert";
-
     private static KeyPair cached;
     private static Certificate cachedCert;
+    static volatile String lastPeerFingerprint = "";
 
-    private AdbKeyStore() {}
+    private AdbKeyStore() {
+    }
 
-    public static synchronized KeyPair keyPair(Context c) throws Exception {
-        if (cached != null) return cached;
-        File priv = new File(c.getFilesDir(), F_PRIV);
-        File pub = new File(c.getFilesDir(), F_PUB);
-        if (priv.exists() && pub.exists()) {
+    public static synchronized KeyPair keyPair(Context context) throws Exception {
+        if (cached != null) {
+            return cached;
+        }
+        File file = new File(context.getFilesDir(), F_PRIV);
+        File file2 = new File(context.getFilesDir(), F_PUB);
+        if (file.exists() && file2.exists()) {
             try {
-                KeyFactory kf = KeyFactory.getInstance("RSA");
-                PrivateKey pk = kf.generatePrivate(
-                        new PKCS8EncodedKeySpec(readAll(priv)));
-                PublicKey pu = kf.generatePublic(
-                        new X509EncodedKeySpec(readAll(pub)));
-                cached = new KeyPair(pu, pk);
+                KeyFactory keyFactory = KeyFactory.getInstance("RSA");
+                cached = new KeyPair(keyFactory.generatePublic(new X509EncodedKeySpec(readAll(file2))), keyFactory.generatePrivate(new PKCS8EncodedKeySpec(readAll(file))));
                 return cached;
             } catch (Exception e) {
-                // fall through and mint a fresh identity
             }
         }
-        KeyPairGenerator g = KeyPairGenerator.getInstance("RSA");
-        g.initialize(2048);
-        cached = g.generateKeyPair();
-        writeAll(priv, cached.getPrivate().getEncoded());
-        writeAll(pub, cached.getPublic().getEncoded());
-        // A fresh key invalidates any stored certificate.
-        new File(c.getFilesDir(), F_CERT).delete();
+        KeyPairGenerator keyPairGenerator = KeyPairGenerator.getInstance("RSA");
+        keyPairGenerator.initialize(2048);
+        cached = keyPairGenerator.generateKeyPair();
+        writeAll(file, cached.getPrivate().getEncoded());
+        writeAll(file2, cached.getPublic().getEncoded());
+        new File(context.getFilesDir(), F_CERT).delete();
         cachedCert = null;
         return cached;
     }
 
-    public static synchronized Certificate certificate(Context c) throws Exception {
-        if (cachedCert != null) return cachedCert;
-        File f = new File(c.getFilesDir(), F_CERT);
-        if (f.exists()) {
+    public static synchronized Certificate certificate(Context context) throws Exception {
+        if (cachedCert != null) {
+            return cachedCert;
+        }
+        File file = new File(context.getFilesDir(), F_CERT);
+        if (file.exists()) {
             try {
-                cachedCert = CertificateFactory.getInstance("X.509")
-                        .generateCertificate(new ByteArrayInputStream(readAll(f)));
+                cachedCert = CertificateFactory.getInstance("X.509").generateCertificate(new ByteArrayInputStream(readAll(file)));
                 return cachedCert;
             } catch (Exception e) {
-                // rebuild below
             }
         }
-        KeyPair kp = keyPair(c);
-        byte[] der = buildSelfSignedCert(kp);
-        writeAll(f, der);
-        cachedCert = CertificateFactory.getInstance("X.509")
-                .generateCertificate(new ByteArrayInputStream(der));
+        byte[] bArrBuildSelfSignedCert = buildSelfSignedCert(keyPair(context));
+        writeAll(file, bArrBuildSelfSignedCert);
+        cachedCert = CertificateFactory.getInstance("X.509").generateCertificate(new ByteArrayInputStream(bArrBuildSelfSignedCert));
         return cachedCert;
     }
 
-    /** Fingerprint of the phone's self-signed ADB certificate from
-     *  the most recent connection, recorded by AdbTls (which accepts
-     *  the peer certificate as-is — see the class doc) for the
-     *  status lines. Through v1.3 this was written by the framework
-     *  SSLContext's trust manager; that context is gone in v1.4 —
-     *  its only caller was AdbClient, which now runs on the shared
-     *  Bouncy Castle stack like pairing. */
-    static volatile String lastPeerFingerprint = "";
-
-    /** Short fingerprint of Control's own ADB public key, for display. */
-    public static String ownFingerprint(Context c) {
+    public static String ownFingerprint(Context context) {
         try {
-            return fingerprint(keyPair(c).getPublic().getEncoded());
+            return fingerprint(keyPair(context).getPublic().getEncoded());
         } catch (Exception e) {
             return "unavailable";
         }
     }
 
-    public static String fingerprint(byte[] der) throws Exception {
-        byte[] d = MessageDigest.getInstance("SHA-256").digest(der);
+    public static String fingerprint(byte[] bArr) throws Exception {
+        byte[] bArrDigest = MessageDigest.getInstance("SHA-256").digest(bArr);
         StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < 8 && i < d.length; i++) {
-            if (i > 0) sb.append(':');
-            sb.append(String.format("%02X", d[i]));
+        for (int i = 0; i < 8 && i < bArrDigest.length; i++) {
+            if (i > 0) {
+                sb.append(':');
+            }
+            sb.append(String.format("%02X", Byte.valueOf(bArrDigest[i])));
         }
         return sb.toString();
     }
 
-    // ---- minimal DER writer for the self-signed certificate ----
-
-    private static byte[] buildSelfSignedCert(KeyPair kp) throws Exception {
-        // AlgorithmIdentifier: sha256WithRSAEncryption (1.2.840.113549.1.1.11), NULL params
-        byte[] algId = tlv(0x30, concat(
-                tlv(0x06, new byte[]{0x2A, (byte) 0x86, 0x48, (byte) 0x86, (byte) 0xF7,
-                        0x0D, 0x01, 0x01, 0x0B}),
-                tlv(0x05, new byte[0])));
-        byte[] name = derName("Control ADB");
-        byte[] validity = tlv(0x30, concat(
-                tlv(0x17, "240101000000Z".getBytes("US-ASCII")),
-                tlv(0x17, "450101000000Z".getBytes("US-ASCII"))));
-        byte[] version = tlv(0xA0, tlv(0x02, new byte[]{2})); // [0] EXPLICIT v3
-        byte[] serial = tlv(0x02, new byte[]{1});
-        byte[] spki = kp.getPublic().getEncoded(); // already DER SubjectPublicKeyInfo
-        byte[] tbs = tlv(0x30, concat(version, serial, algId, name, validity, name, spki));
-        Signature sig = Signature.getInstance("SHA256withRSA");
-        sig.initSign(kp.getPrivate());
-        sig.update(tbs);
-        byte[] sigBytes = sig.sign();
-        byte[] sigBitString = tlv(0x03, concat(new byte[]{0}, sigBytes));
-        return tlv(0x30, concat(tbs, algId, sigBitString));
+    private static byte[] buildSelfSignedCert(KeyPair keyPair) throws Exception {
+        byte[] bArrTlv = tlv(48, concat(tlv(6, new byte[]{42, -122, 72, -122, -9, 13, 1, 1, ConstantPoolEntry.CP_InterfaceMethodref}), tlv(5, new byte[0])));
+        byte[] bArrDerName = derName("Control ADB");
+        byte[] bArrTlv2 = tlv(48, concat(tlv(160, tlv(2, new byte[]{2})), tlv(2, new byte[]{1}), bArrTlv, bArrDerName, tlv(48, concat(tlv(23, "240101000000Z".getBytes(CharEncoding.US_ASCII)), tlv(23, "450101000000Z".getBytes(CharEncoding.US_ASCII)))), bArrDerName, keyPair.getPublic().getEncoded()));
+        Signature signature = Signature.getInstance("SHA256withRSA");
+        signature.initSign(keyPair.getPrivate());
+        signature.update(bArrTlv2);
+        return tlv(48, concat(bArrTlv2, bArrTlv, tlv(3, concat(new byte[]{0}, signature.sign()))));
     }
 
-    /** Name ::= RDNSequence with one CN attribute. */
-    private static byte[] derName(String cn) throws Exception {
-        byte[] atv = tlv(0x30, concat(
-                tlv(0x06, new byte[]{0x55, 0x04, 0x03}), // CN = 2.5.4.3
-                tlv(0x0C, cn.getBytes("UTF-8"))));       // UTF8String
-        return tlv(0x30, tlv(0x31, atv));                // SEQUENCE OF SET OF
+    private static byte[] derName(String str) throws Exception {
+        return tlv(48, tlv(49, tlv(48, concat(tlv(6, new byte[]{85, 4, 3}), tlv(12, str.getBytes(CharEncoding.UTF_8))))));
     }
 
-    private static byte[] tlv(int tag, byte[] content) {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        out.write(tag);
-        int len = content.length;
-        if (len < 0x80) {
-            out.write(len);
-        } else if (len < 0x100) {
-            out.write(0x81);
-            out.write(len);
+    private static byte[] tlv(int i, byte[] bArr) {
+        ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
+        byteArrayOutputStream.write(i);
+        int length = bArr.length;
+        if (length < 128) {
+            byteArrayOutputStream.write(length);
+        } else if (length < 256) {
+            byteArrayOutputStream.write(129);
+            byteArrayOutputStream.write(length);
         } else {
-            out.write(0x82);
-            out.write((len >> 8) & 0xFF);
-            out.write(len & 0xFF);
+            byteArrayOutputStream.write(130);
+            byteArrayOutputStream.write((length >> 8) & 255);
+            byteArrayOutputStream.write(length & 255);
         }
-        out.write(content, 0, content.length);
-        return out.toByteArray();
+        byteArrayOutputStream.write(bArr, 0, bArr.length);
+        return byteArrayOutputStream.toByteArray();
     }
 
-    private static byte[] concat(byte[]... parts) {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        for (byte[] p : parts) out.write(p, 0, p.length);
-        return out.toByteArray();
+    private static byte[] concat(byte[]... bArr) {
+        ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
+        for (byte[] bArr2 : bArr) {
+            byteArrayOutputStream.write(bArr2, 0, bArr2.length);
+        }
+        return byteArrayOutputStream.toByteArray();
     }
 
-    private static byte[] readAll(File f) throws Exception {
-        try (FileInputStream in = new FileInputStream(f)) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[4096];
-            int n;
-            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-            return out.toByteArray();
+    private static byte[] readAll(File file) throws Exception {
+        FileInputStream fileInputStream = new FileInputStream(file);
+        try {
+            ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
+            byte[] bArr = new byte[4096];
+            while (true) {
+                int i = fileInputStream.read(bArr);
+                if (i <= 0) {
+                    byte[] byteArray = byteArrayOutputStream.toByteArray();
+                    fileInputStream.close();
+                    return byteArray;
+                }
+                byteArrayOutputStream.write(bArr, 0, i);
+            }
+        } catch (Throwable th) {
+            try {
+                fileInputStream.close();
+            } catch (Throwable th2) {
+                th.addSuppressed(th2);
+            }
+            throw th;
         }
     }
 
-    private static void writeAll(File f, byte[] data) throws Exception {
-        try (FileOutputStream out = new FileOutputStream(f)) {
-            out.write(data);
+    private static void writeAll(File file, byte[] bArr) throws Exception {
+        FileOutputStream fileOutputStream = new FileOutputStream(file);
+        try {
+            fileOutputStream.write(bArr);
+            fileOutputStream.close();
+        } catch (Throwable th) {
+            try {
+                fileOutputStream.close();
+            } catch (Throwable th2) {
+                th.addSuppressed(th2);
+            }
+            throw th;
         }
     }
 }

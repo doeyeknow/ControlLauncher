@@ -1,626 +1,958 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
-
+import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.net.NetworkInterface;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Enumeration;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
-/**
- * Computer-free bridge start (v1.1): the same job the one-line adb
- * command does, driven from inside the app.
- *
- *   1. If the bridge already answers, done.
- *   2. Discover the phone's wireless-debugging connect service
- *      (_adb-tls-connect._tcp) via mDNS — Android requires wireless
- *      debugging to be ON, which only the user can toggle.
- *   3. Connect with Control's own ADB key (AdbClient) and run the
- *      exact starter line the computer command runs
- *      (ShellBridgeClient.shellStarterCommand).
- *   4. Poll the bridge for up to ~10 seconds until it answers.
- *
- * Discovery is FRESH on every attempt (v1.3, from the Android 16
- * field report): the connect service's port rotates whenever
- * wireless debugging restarts, so no discovery result is ever
- * reused — including the one a pairing just made — and a failed
- * connect earns one re-discovery + retry. The three stages
- * (discover / connect+starter / bridge answer) are logged
- * distinctly; {@link #diagnose} reads the bridge's own log over ADB
- * when stage 3 fails.
- *
- * Step 3 only succeeds if Control's key is authorized on the phone —
- * i.e. paired. Pairing itself is {@link #pair}: the full AOSP
- * handshake (TLS 1.3 via Bouncy Castle, SPAKE2 over the 6-digit code,
- * encrypted PeerInfo exchange) implemented in {@link AdbPairing}.
- * This flow honestly reports "not paired" when authorization fails
- * instead of pretending.
- *
- * Every start attempt and its outcome is written to the shared audit
- * log with origin UI, like the other bridge events.
- */
 public final class AdbStarter {
+    private static final String DIAGNOSE_COMMAND = "echo '=== Android version ==='; getprop ro.build.version.release; getprop ro.build.version.sdk; echo '=== bridge log: /data/local/tmp/control-bridge.log (last 60 lines) ==='; tail -n 60 /data/local/tmp/control-bridge.log 2>&1; echo '=== app_process / bridge processes (ps -A) ==='; ps -A 2>/dev/null | grep -i -e app_process -e shellbridge -e control; echo '=== pm path app.control.launcher (the starter classpath source) ==='; pm path app.control.launcher; echo '=== end of diagnostics ==='";
+    private static final String KILL_BRIDGE_COMMAND = "for p in $(pidof app_process 2>/dev/null); do if tr '\\0' ' ' </proc/$p/cmdline 2>/dev/null | grep -q ShellBridgeMain; then kill $p 2>/dev/null; fi; done; echo bridge-stop-sent";
+    private static final AtomicBoolean TCPIP_IN_FLIGHT = new AtomicBoolean(false);
+    static final int TCPIP_PORT = 5555;
+    private static volatile String lastDiscoverError;
+    private static volatile boolean tcpipDone;
 
     public interface Callback {
-        void onStatus(String line);
-        void onDone(boolean bridgeUp, String summary);
+        void onDone(boolean z, String str);
+
+        void onStatus(String str);
     }
 
     public interface DiagnoseCallback {
-        void onStatus(String line);
-        /** The verbatim report block for the on-screen readout. */
-        void onDone(String report);
+        void onDone(String str);
+
+        void onStatus(String str);
     }
 
-    /** Callback for one terminal command (v1.6). */
+    public interface SessionCallback {
+        void onFailed(String str);
+
+        void onReady(ShellSession shellSession);
+    }
+
     public interface ShellCallback {
-        void onStatus(String line);
-        /**
-         * @param ok      true when the shell service opened and the
-         *                command ran (output may legitimately be
-         *                empty — the ADB shell service reports no
-         *                exit status, so "ran" is all that is
-         *                claimed); false when nothing ran, with the
-         *                reason in {@code error}.
-         * @param output  verbatim shell output (stdout+stderr as the
-         *                channel delivered them), token-redacted.
-         * @param error   the failure reason, verbatim where it came
-         *                from AdbClient (pair-again wording included
-         *                when that is the reading).
-         */
-        void onDone(boolean ok, String output, String error);
+        void onDone(boolean z, String str, String str2);
+
+        void onStatus(String str);
     }
 
-    private AdbStarter() {}
+    private AdbStarter() {
+    }
 
-    /**
-     * Start the bridge from this phone. The three stages are reported
-     * (on-screen log + audit) distinctly, because the v1.2 field
-     * failure hid somewhere between them:
-     *   stage 1 — DISCOVER: a FRESH _adb-tls-connect discovery on
-     *             every attempt (ports rotate whenever wireless
-     *             debugging restarts; a remembered port is a bug, and
-     *             a post-pairing start never reuses a discovery made
-     *             before the pairing);
-     *   stage 2 — CONNECT + STARTER: one retry on a second fresh
-     *             discovery when the connect itself fails, then the
-     *             starter line;
-     *   stage 3 — BRIDGE ANSWER: poll for up to ~10 seconds (Android
-     *             16 spin-up can lag) before declaring failure.
-     *
-     * The already-running early return is deliberate: a restart
-     * must never kill a healthy bridge. But it means this method
-     * cannot fix a STALE bridge (one that answers PING while
-     * running old code — see BridgeGate): callers that know the
-     * bridge may be stale must use {@link #restartStaleBridge},
-     * which stops the old bridge first.
-     */
-    public static void restartBridge(final Context ctx, final Callback cb) {
-        final Context app = ctx.getApplicationContext();
-        new Thread(() -> {
-            String cmd = "BRIDGE START (ADB)";
-            ShellBridgeClient.Response ping = ShellBridgeClient.ping(app);
-            if (ping.ok) {
-                SmsControl.logDetailed(app, "UI", "", cmd, "Shell bridge", "",
-                        "Already running (UID " + ping.bridgeUid + ")");
-                // Deep view is on (v1.16): the bridge is up and
-                // the user asked for it — the watchdog may keep
-                // it up from here.
-                Prefs.get(app).edit().putBoolean(Prefs.KEY_DEEP_VIEW_ON, true).apply();
-                BridgeWatchdogService.kick(app);
-                cb.onDone(true, "Deep view is already on — the bridge is running.");
-                return;
+    public static void restartBridge(Context context, final Callback callback) {
+        final Context applicationContext = context.getApplicationContext();
+        new Thread(new Runnable() { // from class: app.control.launcher.AdbStarter$$ExternalSyntheticLambda6
+            @Override // java.lang.Runnable
+            public final void run() {
+                AdbStarter.lambda$restartBridge$0(applicationContext, callback);
             }
-            SmsControl.logDetailed(app, "UI", "", cmd, "Shell bridge", "",
-                    "Start requested from Deep view");
-            cb.onStatus("Stage 1/3 — looking for this phone's wireless-debugging "
-                    + "service (fresh discovery)…");
-            Found found = discover(app, AdbMdns.TYPE_CONNECT, 15000);
-            if (found.error != null) {
-                SmsControl.logDetailed(app, "UI", "", cmd, "Shell bridge", "",
-                        "FAILED at stage DISCOVER: " + found.error);
-                cb.onDone(false, "Stage 1 (discovery) failed: " + found.error);
-                return;
-            }
-            if (found.host == null) {
-                String msg = "No wireless-debugging service found. Android only "
-                        + "offers it while Wireless debugging is ON: Developer "
-                        + "options → Wireless debugging. Turn it on, then tap "
-                        + "Restart deep view again.";
-                SmsControl.logDetailed(app, "UI", "", cmd, "Shell bridge", "",
-                        "FAILED at stage DISCOVER: no connect service "
-                                + "(wireless debugging off?)");
-                cb.onDone(false, msg);
-                return;
-            }
-            cb.onStatus("Stage 1/3 ✓ Debugging service at "
-                    + found.host.getHostAddress() + ":" + found.port);
-            cb.onStatus("Stage 2/3 — connecting with Control's key and "
-                    + "sending the starter…");
-            AdbClient.Result r = runShellPreferLocalhost(app, found,
-                    ShellBridgeClient.shellStarterCommand(app), 25000, cb);
-            if (!r.connected && !r.authorized) {
-                // The connect itself failed — the port may have rotated
-                // between discovery and connect. One fresh-discovery retry.
-                cb.onStatus("Stage 2/3 — connect failed; re-discovering once "
-                        + "(ports rotate)…");
-                Found again = discover(app, AdbMdns.TYPE_CONNECT, 15000);
-                if (again.host != null) {
-                    found = again;
-                    cb.onStatus("Stage 2/3 — retrying against "
-                            + found.host.getHostAddress() + ":" + found.port + "…");
-                    r = runShellPreferLocalhost(app, found,
-                            ShellBridgeClient.shellStarterCommand(app), 25000, cb);
-                }
-            }
-            if (!r.authorized) {
-                SmsControl.logDetailed(app, "UI", "", cmd, "Shell bridge",
-                        found.host.getHostAddress() + ":" + found.port,
-                        "FAILED at stage CONNECT: " + r.error);
-                cb.onDone(false, "Stage 2 (connect) failed: " + r.error);
-                return;
-            }
-            Prefs.get(app).edit().putBoolean(Prefs.KEY_ADB_PAIRED, true).apply();
-            SmsControl.logDetailed(app, "UI", "", cmd, "Shell bridge",
-                    found.host.getHostAddress() + ":" + found.port,
-                    "Stages DISCOVER + CONNECT ok — starter delivered "
-                            + "over in-app ADB");
-            cb.onStatus("Stage 2/3 ✓ Connected to debugging service — starter sent");
-            cb.onStatus("Stage 3/3 — waiting for the bridge to answer "
-                    + "(up to ~10 seconds)…");
-            for (int i = 0; i < 10; i++) {
-                try { Thread.sleep(1000); } catch (Exception ignored) {}
-                ShellBridgeClient.Response p2 = ShellBridgeClient.ping(app);
-                if (p2.ok) {
-                    SmsControl.logDetailed(app, "UI", "", cmd, "Shell bridge", "",
-                            "Stage BRIDGE-ANSWER ok after ~" + (i + 1)
-                                    + "s (UID " + p2.bridgeUid + ")");
-                    cb.onStatus("Stage 3/3 ✓ Bridge answered — running as "
-                            + "shell UID " + p2.bridgeUid);
-                    // Deep view is on (v1.16): the start
-                    // succeeded — the watchdog may keep the
-                    // bridge up from here.
-                    Prefs.get(app).edit().putBoolean(Prefs.KEY_DEEP_VIEW_ON, true).apply();
-                    BridgeWatchdogService.kick(app);
-                    cb.onDone(true, "Deep view is on — bridge started from this "
-                            + "phone, no computer. (It still stops at reboot; "
-                            + "auto-restart brings it back by itself while "
-                            + "wireless debugging stays on.)");
-                    return;
-                }
-            }
-            SmsControl.logDetailed(app, "UI", "", cmd, "Shell bridge", "",
-                    "FAILED at stage BRIDGE-ANSWER: starter delivered but "
-                            + "the bridge did not answer within ~10s");
-            cb.onDone(false, "Stages 1–2 worked — Control connected and the "
-                    + "starter was sent — but the bridge did not answer within "
-                    + "~10 seconds. Tap Diagnose below: it reads the bridge's "
-                    + "own log over ADB and shows it here, verbatim.");
         }, "adb-starter").start();
     }
 
-    /**
-     * Restart a STALE bridge (v1.15.1). A stale bridge answers
-     * PING, so plain {@link #restartBridge} would early-return
-     * "already running" and the old code would keep running
-     * forever — and merely re-sending the starter cannot help
-     * either, because the new bridge process could not bind
-     * the socket the old one holds. So this stops the old
-     * bridge first (STOP_BRIDGE, the same audited op Settings'
-     * "Turn off deep control" uses), waits until the ping
-     * fails, then runs the normal starter flow. A current
-     * bridge is left alone (the "already running" early return
-     * stays for the genuinely-current case — a restart must
-     * never kill a healthy bridge), and a down bridge goes
-     * straight to the starter. The completion callback only
-     * reports success when a fresh ping shows version >=
-     * BridgeGate.HOLD_WATCH_VERSION.
-     */
-    public static void restartStaleBridge(final Context ctx, final Callback cb) {
-        final Context app = ctx.getApplicationContext();
-        new Thread(() -> {
-            ShellBridgeClient.Response ping = ShellBridgeClient.ping(app);
-            if (ping.ok && ping.bridgeVersion >= BridgeGate.HOLD_WATCH_VERSION) {
-                // Deep view is on (v1.16): the bridge is current
-                // and the user asked for it.
-                Prefs.get(app).edit().putBoolean(Prefs.KEY_DEEP_VIEW_ON, true).apply();
-                BridgeWatchdogService.kick(app);
-                cb.onDone(true, "Deep view is already on — the bridge is current ("
-                        + BridgeGate.versionName(ping.bridgeVersion) + ").");
+    static /* synthetic */ void lambda$restartBridge$0(Context context, Callback callback) {
+        AdbClient.Result result;
+        String strSubstring;
+        ShellBridgeClient.Response responseWaitForBridge;
+        ShellBridgeClient.Response responsePing = ShellBridgeClient.ping(context);
+        if (responsePing.ok) {
+            SmsControl.logDetailed(context, BridgeControl.ORIGIN_UI, "", "BRIDGE START (ADB)", "Shell bridge", "", "Already running (UID " + responsePing.bridgeUid + ")");
+            Prefs.get(context).edit().putBoolean(Prefs.KEY_DEEP_VIEW_ON, true).apply();
+            BridgeWatchdogService.kick(context);
+            callback.onDone(true, "Deep view is already on — the bridge is running.");
+            return;
+        }
+        SmsControl.logDetailed(context, BridgeControl.ORIGIN_UI, "", "BRIDGE START (ADB)", "Shell bridge", "", "Start requested from Deep view");
+        callback.onStatus("Stage 1/3 — preparing localhost:5555 (adb tcpip 5555, then adb connect localhost:5555)…");
+        List<Found> listPrepareLocalhost5555 = prepareLocalhost5555(context, callback);
+        if (listPrepareLocalhost5555 == null) {
+            listPrepareLocalhost5555 = connectCandidates(context);
+        }
+        String str = "";
+        if (listPrepareLocalhost5555.isEmpty()) {
+            String str2 = "No ADB endpoint found. Port 5555 is tried first; for first setup, turn on Developer options → Wireless debugging, then tap Restart deep view again." + (lastDiscoverError != null ? " Discovery said: " + lastDiscoverError : "");
+            SmsControl.logDetailed(context, BridgeControl.ORIGIN_UI, "", "BRIDGE START (ADB)", "Shell bridge", "", "FAILED at stage DISCOVER: no connect service (wireless debugging off?)");
+            callback.onDone(false, str2);
+            return;
+        }
+        Found[] foundArr = new Found[1];
+        callback.onStatus("Stage 1/3 ✓ ADB endpoint at " + listPrepareLocalhost5555.get(0).host.getHostAddress() + ":" + listPrepareLocalhost5555.get(0).port + (listPrepareLocalhost5555.size() > 1 ? " (+" + (listPrepareLocalhost5555.size() - 1) + " more)" : ""));
+        callback.onStatus("Stage 2/3 — connecting with Control's key and sending the starter…");
+        AdbClient.Result resultTryStarter = tryStarter(context, listPrepareLocalhost5555, foundArr, callback);
+        if (resultTryStarter != null && !resultTryStarter.connected && !resultTryStarter.authorized) {
+            callback.onStatus("Stage 2/3 — connect failed; re-discovering once (ports rotate)…");
+            List<Found> listPrepareLocalhost5556 = prepareLocalhost5555(context, callback);
+            if (listPrepareLocalhost5556 == null) {
+                listPrepareLocalhost5556 = connectCandidates(context);
+            }
+            if (!listPrepareLocalhost5556.isEmpty()) {
+                resultTryStarter = tryStarter(context, listPrepareLocalhost5556, foundArr, callback);
+            }
+        }
+        Found found = foundArr[0] != null ? foundArr[0] : listPrepareLocalhost5555.get(0);
+        if (resultTryStarter != null) {
+            result = resultTryStarter;
+        } else {
+            AdbClient.Result result2 = new AdbClient.Result();
+            result2.error = "No debugging service could be tried.";
+            result = result2;
+        }
+        if (!result.authorized) {
+            SmsControl.logDetailed(context, BridgeControl.ORIGIN_UI, "", "BRIDGE START (ADB)", "Shell bridge", found.host.getHostAddress() + ":" + found.port, "FAILED at stage CONNECT: " + result.error);
+            callback.onDone(false, "Stage 2 (connect) failed: " + result.error);
+            return;
+        }
+        Prefs.get(context).edit().putBoolean(Prefs.KEY_ADB_PAIRED, true).apply();
+        SmsControl.logDetailed(context, BridgeControl.ORIGIN_UI, "", "BRIDGE START (ADB)", "Shell bridge", found.host.getHostAddress() + ":" + found.port, "Stages DISCOVER + CONNECT ok — starter delivered over in-app ADB via " + AdbEndpoints.describe(result.usedHost));
+        callback.onStatus("Stage 2/3 ✓ Connected to debugging service via " + AdbEndpoints.describe(result.usedHost) + " — starter sent");
+        callback.onStatus("Stage 3/3 — waiting for the bridge to answer (up to ~10 seconds)…");
+        ShellBridgeClient.Response responseWaitForBridge2 = waitForBridge(context, 10);
+        if (responseWaitForBridge2 != null) {
+            finishBridgeStart(context, callback, "BRIDGE START (ADB)", result, responseWaitForBridge2);
+            return;
+        }
+        callback.onStatus("Stage 3/3 — no answer yet; reading the bridge log over ADB…");
+        AdbClient.Result resultTryShell = tryShell(context, listPrepareLocalhost5555, DIAGNOSE_COMMAND, 25000, foundArr, null);
+        if (resultTryShell != null && resultTryShell.authorized && resultTryShell.output != null) {
+            strSubstring = resultTryShell.output.trim();
+        } else {
+            strSubstring = "";
+        }
+        if (strSubstring.toLowerCase(Locale.US).contains("shellbridge") || strSubstring.contains("app_process")) {
+            callback.onStatus("Stage 3/3 — a bridge process is holding the socket without answering; stopping it and starting once more…");
+            tryShell(context, listPrepareLocalhost5555, KILL_BRIDGE_COMMAND, 15000, foundArr, null);
+            try {
+                Thread.sleep(1000L);
+            } catch (Exception e) {
+            }
+            AdbClient.Result resultTryStarter2 = tryStarter(context, listPrepareLocalhost5555, foundArr, callback);
+            if (resultTryStarter2 != null && resultTryStarter2.authorized && (responseWaitForBridge = waitForBridge(context, 10)) != null) {
+                finishBridgeStart(context, callback, "BRIDGE START (ADB)", resultTryStarter2, responseWaitForBridge);
                 return;
             }
-            if (ping.ok) {
-                cb.onStatus("The bridge is running old code ("
-                        + BridgeGate.versionName(ping.bridgeVersion)
-                        + ") — stopping it so the current code can start…");
-                BridgeControl.stopBridge(app, BridgeControl.ORIGIN_UI);
-                boolean down = false;
-                for (int i = 0; i < 16; i++) {
-                    try { Thread.sleep(250); } catch (Exception ignored) {}
-                    if (!ShellBridgeClient.ping(app).ok) {
-                        down = true;
-                        break;
-                    }
-                }
-                if (!down) {
-                    cb.onDone(false, "The old bridge did not stop. Turn it off "
-                            + "in Settings → Deep view → “Turn off deep "
-                            + "control”, then restart it from Deep view.");
-                    return;
-                }
+        }
+        SmsControl.logDetailed(context, BridgeControl.ORIGIN_UI, "", "BRIDGE START (ADB)", "Shell bridge", "", "FAILED at stage BRIDGE-ANSWER: starter delivered but the bridge did not answer within ~10s");
+        if (!strSubstring.isEmpty()) {
+            if (strSubstring.length() > 1800) {
+                strSubstring = strSubstring.substring(strSubstring.length() - 1800);
             }
-            restartBridge(app, new Callback() {
-                @Override public void onStatus(String line) {
-                    cb.onStatus(line);
-                }
+            str = "\n\nBridge log / diagnostics:\n" + strSubstring;
+        }
+        callback.onDone(false, "Stages 1–2 worked — Control connected and the starter was sent — but the bridge did not answer within ~10 seconds." + str);
+    }
 
-                @Override public void onDone(boolean up, String summary) {
-                    if (!up) {
-                        cb.onDone(false, summary);
-                        return;
-                    }
-                    // The starter only proves a bridge answers.
-                    // Prove it is the CURRENT code before
-                    // claiming success.
-                    ShellBridgeClient.Response p2 = ShellBridgeClient.ping(app);
-                    if (p2.ok && p2.bridgeVersion >= BridgeGate.HOLD_WATCH_VERSION) {
-                        cb.onDone(true, summary);
-                    } else if (p2.ok) {
-                        cb.onDone(false, "The bridge came back up but is still "
-                                + "running old code ("
-                                + BridgeGate.versionName(p2.bridgeVersion)
-                                + "). Stop it in Settings → Deep view, then "
-                                + "restart it from Deep view.");
-                    } else {
-                        cb.onDone(false, "The bridge answered during the "
-                                + "restart but is not answering now. Try "
-                                + "the restart again from Deep view.");
-                    }
-                }
-            });
+    private static ShellBridgeClient.Response waitForBridge(Context context, int i) {
+        for (int i2 = 0; i2 < i; i2++) {
+            try {
+                Thread.sleep(1000L);
+            } catch (Exception e) {
+            }
+            ShellBridgeClient.Response responsePing = ShellBridgeClient.ping(context);
+            if (responsePing.ok) {
+                return responsePing;
+            }
+        }
+        return null;
+    }
+
+    private static void finishBridgeStart(Context context, Callback callback, String str, AdbClient.Result result, ShellBridgeClient.Response response) {
+        BridgeTcpFallback.onWirelessConnected(context);
+        SmsControl.logDetailed(context, BridgeControl.ORIGIN_UI, "", str, "Shell bridge", "", "Stage BRIDGE-ANSWER ok (UID " + response.bridgeUid + ")");
+        callback.onStatus("Stage 3/3 ✓ Bridge answered — running as shell UID " + response.bridgeUid);
+        Prefs.get(context).edit().putBoolean(Prefs.KEY_DEEP_VIEW_ON, true).apply();
+        BridgeWatchdogService.kick(context);
+        callback.onDone(true, "Deep view is on — bridge started from this phone, no computer (ADB via " + AdbEndpoints.describe(result.usedHost) + "). (It still stops at reboot; auto-restart reconnects through localhost:5555.)");
+    }
+
+    public static void restartStaleBridge(Context context, final Callback callback) {
+        final Context applicationContext = context.getApplicationContext();
+        new Thread(new Runnable() { // from class: app.control.launcher.AdbStarter$$ExternalSyntheticLambda7
+            @Override // java.lang.Runnable
+            public final void run() {
+                AdbStarter.lambda$restartStaleBridge$1(applicationContext, callback);
+            }
         }, "adb-stale-restart").start();
     }
 
-    // ---- diagnose ----
+    static /* synthetic */ void lambda$restartStaleBridge$1(final Context context, final Callback callback) {
+        ShellBridgeClient.Response responsePing = ShellBridgeClient.ping(context);
+        boolean z = true;
+        if (responsePing.ok && responsePing.bridgeVersion >= 20) {
+            Prefs.get(context).edit().putBoolean(Prefs.KEY_DEEP_VIEW_ON, true).apply();
+            BridgeWatchdogService.kick(context);
+            callback.onDone(true, "Deep view is already on — the bridge is current (" + BridgeGate.versionName(responsePing.bridgeVersion) + ").");
+            return;
+        }
+        if (responsePing.ok) {
+            callback.onStatus("Checking the debugging connection before touching the running bridge…");
+            List<Found> listConnectCandidates = connectCandidates(context);
+            if (listConnectCandidates.isEmpty()) {
+                callback.onDone(false, "The bridge is running old code (" + BridgeGate.versionName(responsePing.bridgeVersion) + "), but no ADB endpoint answered, so it was left running. For first setup, turn on Developer options → Wireless debugging, then restart deep view.");
+                return;
+            }
+            if (!tryShell(context, listConnectCandidates, "echo control-ok", 15000, new Found[1], null).authorized) {
+                callback.onDone(false, "The bridge is running old code (" + BridgeGate.versionName(responsePing.bridgeVersion) + "), but the debugging connection was refused, so it was left running. Re-pair: Developer options → Wireless debugging → Pair device with pairing code, then enter the code in Deep view.");
+                return;
+            }
+            callback.onStatus("The bridge is running old code (" + BridgeGate.versionName(responsePing.bridgeVersion) + ") — stopping it so the current code can start…");
+            BridgeControl.stopBridge(context, BridgeControl.ORIGIN_UI);
+            int i = 0;
+            while (true) {
+                if (i >= 16) {
+                    z = false;
+                    break;
+                }
+                try {
+                    Thread.sleep(250L);
+                } catch (Exception e) {
+                }
+                if (!ShellBridgeClient.ping(context).ok) {
+                    break;
+                } else {
+                    i++;
+                }
+            }
+            if (!z) {
+                callback.onDone(false, "The old bridge did not stop. Turn it off in Settings → Deep view → “Turn off deep control”, then restart it from Deep view.");
+                return;
+            }
+        }
+        restartBridge(context, new Callback() { // from class: app.control.launcher.AdbStarter.1
+            @Override // app.control.launcher.AdbStarter.Callback
+            public void onStatus(String str) {
+                callback.onStatus(str);
+            }
 
-    /** Read-only diagnostics over the ADB shell channel (the bridge
-     *  itself is down — that's the point): the bridge log's tail,
-     *  whether an app_process for ShellBridgeMain is alive, and the
-     *  Android version. The output is shown verbatim on screen so it
-     *  can be read back or screenshotted. The run is audit-logged. */
-    private static final String DIAGNOSE_COMMAND =
-            "echo '=== Android version ==='; "
-            + "getprop ro.build.version.release; getprop ro.build.version.sdk; "
-            + "echo '=== bridge log: /data/local/tmp/control-bridge.log (last 60 lines) ==='; "
-            + "tail -n 60 /data/local/tmp/control-bridge.log 2>&1; "
-            + "echo '=== app_process / bridge processes (ps -A) ==='; "
-            + "ps -A 2>/dev/null | grep -i -e app_process -e shellbridge -e control; "
-            + "echo '=== pm path app.control.launcher (the starter classpath source) ==='; "
-            + "pm path app.control.launcher; "
-            + "echo '=== end of diagnostics ==='";
+            @Override // app.control.launcher.AdbStarter.Callback
+            public void onDone(boolean z2, String str) {
+                if (!z2) {
+                    callback.onDone(false, str);
+                    return;
+                }
+                ShellBridgeClient.Response responsePing2 = ShellBridgeClient.ping(context);
+                if (responsePing2.ok && responsePing2.bridgeVersion >= 20) {
+                    callback.onDone(true, str);
+                } else {
+                    if (!responsePing2.ok) {
+                        callback.onDone(false, "The bridge answered during the restart but is not answering now. Try the restart again from Deep view.");
+                        return;
+                    }
+                    callback.onDone(false, "The bridge came back up but is still running old code (" + BridgeGate.versionName(responsePing2.bridgeVersion) + "). Stop it in Settings → Deep view, then restart it from Deep view.");
+                }
+            }
+        });
+    }
 
-    public static void diagnose(final Context ctx, final DiagnoseCallback cb) {
-        final Context app = ctx.getApplicationContext();
-        new Thread(() -> {
-            String cmd = "BRIDGE DIAGNOSE (ADB)";
-            SmsControl.logDetailed(app, "UI", "", cmd, "Shell bridge", "",
-                    "Diagnose requested from Deep view");
-            ShellBridgeClient.Response ping = ShellBridgeClient.ping(app);
-            if (ping.ok) {
-                SmsControl.logDetailed(app, "UI", "", cmd, "Shell bridge", "",
-                        "Diagnose skipped: bridge is answering (UID "
-                                + ping.bridgeUid + ")");
-                cb.onDone("The bridge is answering (shell UID " + ping.bridgeUid
-                        + ", PID " + ping.bridgePid + ") — there is nothing "
-                        + "to diagnose. If a control misbehaves, its own "
-                        + "result line says what happened.");
-                return;
+    public static void diagnose(Context context, final DiagnoseCallback diagnoseCallback) {
+        final Context applicationContext = context.getApplicationContext();
+        new Thread(new Runnable() { // from class: app.control.launcher.AdbStarter$$ExternalSyntheticLambda8
+            @Override // java.lang.Runnable
+            public final void run() {
+                AdbStarter.lambda$diagnose$2(applicationContext, diagnoseCallback);
             }
-            cb.onStatus("Diagnose: fresh discovery of the debugging service…");
-            Found found = discover(app, AdbMdns.TYPE_CONNECT, 15000);
-            if (found.host == null) {
-                String why = found.error != null ? found.error
-                        : "no _adb-tls-connect service found — is Wireless "
-                                + "debugging ON?";
-                SmsControl.logDetailed(app, "UI", "", cmd, "Shell bridge", "",
-                        "Diagnose could not discover: " + why);
-                cb.onDone("Diagnose could not run: " + why);
-                return;
-            }
-            cb.onStatus("Diagnose: running read-only checks over ADB at "
-                    + found.host.getHostAddress() + ":" + found.port
-                    + " (preferring 127.0.0.1)…");
-            AdbClient.Result r = runShellPreferLocalhost(app, found,
-                    DIAGNOSE_COMMAND, 25000, null);
-            if (!r.authorized) {
-                SmsControl.logDetailed(app, "UI", "", cmd, "Shell bridge",
-                        found.host.getHostAddress() + ":" + found.port,
-                        "Diagnose blocked at ADB connect: " + r.error);
-                cb.onDone("Diagnose could not open the ADB shell channel: "
-                        + r.error);
-                return;
-            }
-            String out = r.output == null ? "" : r.output.trim();
-            SmsControl.logDetailed(app, "UI", "", cmd, "Shell bridge",
-                    found.host.getHostAddress() + ":" + found.port,
-                    "Diagnose ran read-only checks (" + out.length()
-                            + " chars of output shown on screen)");
-            cb.onDone(out.isEmpty()
-                    ? "Diagnose ran, but the shell returned no output at all."
-                    : out);
         }, "adb-diagnose").start();
     }
 
-    // ---- terminal: one typed command over the ADB shell channel ----
+    static /* synthetic */ void lambda$diagnose$2(Context context, DiagnoseCallback diagnoseCallback) {
+        SmsControl.logDetailed(context, BridgeControl.ORIGIN_UI, "", "BRIDGE DIAGNOSE (ADB)", "Shell bridge", "", "Diagnose requested from Deep view");
+        ShellBridgeClient.Response responsePing = ShellBridgeClient.ping(context);
+        if (responsePing.ok) {
+            SmsControl.logDetailed(context, BridgeControl.ORIGIN_UI, "", "BRIDGE DIAGNOSE (ADB)", "Shell bridge", "", "Diagnose skipped: bridge is answering (UID " + responsePing.bridgeUid + ")");
+            diagnoseCallback.onDone("The bridge is answering (shell UID " + responsePing.bridgeUid + ", PID " + responsePing.bridgePid + ") — there is nothing to diagnose. If a control misbehaves, its own result line says what happened.");
+            return;
+        }
+        diagnoseCallback.onStatus("Diagnose: looking for an ADB endpoint (port 5555 first)…");
+        List<Found> listConnectCandidates = connectCandidates(context);
+        if (listConnectCandidates.isEmpty()) {
+            String str = lastDiscoverError != null ? lastDiscoverError : "no ADB endpoint answered — port 5555 is tried first; for first setup, is Wireless debugging ON?";
+            SmsControl.logDetailed(context, BridgeControl.ORIGIN_UI, "", "BRIDGE DIAGNOSE (ADB)", "Shell bridge", "", "Diagnose could not discover: " + str);
+            diagnoseCallback.onDone("Diagnose could not run: " + str);
+            return;
+        }
+        Found[] foundArr = new Found[1];
+        diagnoseCallback.onStatus("Diagnose: running read-only checks over ADB at " + listConnectCandidates.get(0).host.getHostAddress() + ":" + listConnectCandidates.get(0).port + "…");
+        AdbClient.Result resultTryShell = tryShell(context, listConnectCandidates, DIAGNOSE_COMMAND, 25000, foundArr, null);
+        Found found = foundArr[0] != null ? foundArr[0] : listConnectCandidates.get(0);
+        if (resultTryShell == null) {
+            resultTryShell = new AdbClient.Result();
+            resultTryShell.error = "No debugging service could be tried.";
+        }
+        if (!resultTryShell.authorized) {
+            SmsControl.logDetailed(context, BridgeControl.ORIGIN_UI, "", "BRIDGE DIAGNOSE (ADB)", "Shell bridge", found.host.getHostAddress() + ":" + found.port, "Diagnose blocked at ADB connect: " + resultTryShell.error);
+            diagnoseCallback.onDone("Diagnose could not open the ADB shell channel: " + resultTryShell.error);
+            return;
+        }
+        String strTrim = resultTryShell.output == null ? "" : resultTryShell.output.trim();
+        SmsControl.logDetailed(context, BridgeControl.ORIGIN_UI, "", "BRIDGE DIAGNOSE (ADB)", "Shell bridge", found.host.getHostAddress() + ":" + found.port, "Diagnose ran read-only checks via " + AdbEndpoints.describe(resultTryShell.usedHost) + " (" + strTrim.length() + " chars of output shown on screen)");
+        if (strTrim.isEmpty()) {
+            strTrim = "Diagnose ran, but the shell returned no output at all.";
+        }
+        diagnoseCallback.onDone(strTrim);
+    }
 
-    /**
-     * Run ONE command over the ADB shell channel (v1.6, for
-     * TerminalActivity) — the same channel a computer's
-     * {@code adb shell} uses, so the command runs as the shell user.
-     * Each call is its own shell-service invocation over a fresh
-     * ADB connection: there is no persistent session, and nothing
-     * carries over between commands.
-     *
-     * The discovery + retry shape mirrors {@link #restartBridge}:
-     * fresh discovery on every call, one re-discovery + retry when
-     * the connect itself fails (ports rotate). The failure paths
-     * report honestly: no service → wireless-debugging guidance; a
-     * rejected key → AdbClient's pair-again wording, verbatim.
-     *
-     * Audit: every invocation is written to the shared audit log
-     * with origin UI under "TERMINAL (ADB)", with the command and
-     * the outcome token-redacted (see {@link AdbShell}).
-     */
-    public static void runShellCommand(final Context ctx, final String command,
-                                       final ShellCallback cb) {
-        final Context app = ctx.getApplicationContext();
-        final String token = ShellBridgeClient.token(app);
-        final String shown = AdbShell.redact(command, token);
-        new Thread(() -> {
-            String cmd = "TERMINAL (ADB)";
-            SmsControl.logDetailed(app, "UI", "", cmd, "Shell (ADB)",
-                    shown, "Terminal command requested");
-            cb.onStatus("Looking for this phone's wireless-debugging service…");
-            Found found = discover(app, AdbMdns.TYPE_CONNECT, 15000);
-            if (found.host == null) {
-                String why = found.error != null ? found.error
-                        : "No wireless-debugging service found. Android only "
-                                + "offers it while Wireless debugging is ON: "
-                                + "Developer options → Wireless debugging. "
-                                + "Turn it on, then run the command again.";
-                SmsControl.logDetailed(app, "UI", "", cmd, "Shell (ADB)",
-                        shown, "FAILED at discovery: " + why);
-                cb.onDone(false, "", why);
-                return;
+    public static void runShellCommand(Context context, final String str, final ShellCallback shellCallback) {
+        final Context applicationContext = context.getApplicationContext();
+        final String str2 = ShellBridgeClient.token(applicationContext);
+        final String strRedact = AdbShell.redact(str, str2);
+        new Thread(new Runnable() { // from class: app.control.launcher.AdbStarter$$ExternalSyntheticLambda5
+            @Override // java.lang.Runnable
+            public final void run() {
+                AdbStarter.lambda$runShellCommand$3(applicationContext, strRedact, shellCallback, str, str2);
             }
-            cb.onStatus("Connected to the debugging service at "
-                    + found.host.getHostAddress() + ":" + found.port + " — running…");
-            AdbClient.Result r = runShellPreferLocalhost(app, found, command, 25000,
-                    new Callback() {
-                        @Override public void onStatus(String line) {
-                            cb.onStatus(line);
-                        }
-                        @Override public void onDone(boolean up, String summary) {}
-                    });
-            if (!r.connected && !r.authorized) {
-                // The connect itself failed — the port may have
-                // rotated between discovery and connect. One fresh
-                // re-discovery + retry, as in restartBridge.
-                cb.onStatus("Connect failed; re-discovering once (ports rotate)…");
-                Found again = discover(app, AdbMdns.TYPE_CONNECT, 15000);
-                if (again.host != null) {
-                    found = again;
-                    cb.onStatus("Retrying against "
-                            + found.host.getHostAddress() + ":" + found.port + "…");
-                    r = runShellPreferLocalhost(app, found, command, 25000,
-                            new Callback() {
-                                @Override public void onStatus(String line) {
-                                    cb.onStatus(line);
-                                }
-                                @Override public void onDone(boolean up, String summary) {}
-                            });
-                }
-            }
-            if (!r.authorized) {
-                SmsControl.logDetailed(app, "UI", "", cmd, "Shell (ADB)",
-                        shown, "FAILED at ADB connect: "
-                                + AdbShell.redact(r.error, token));
-                cb.onDone(false, "", r.error);
-                return;
-            }
-            Prefs.get(app).edit().putBoolean(Prefs.KEY_ADB_PAIRED, true).apply();
-            String out = r.output == null ? "" : r.output;
-            SmsControl.logDetailed(app, "UI", "", cmd, "Shell (ADB)",
-                    shown, "Ran over in-app ADB (" + out.length()
-                            + " chars of output shown on screen)");
-            cb.onDone(true, AdbShell.redact(out, token), "");
         }, "adb-terminal").start();
     }
 
-    /**
-     * The pairing flow (v1.2 — real, not a stub). Discovers the
-     * pairing service, then runs the full AOSP handshake via
-     * {@link AdbPairing}: TLS 1.3 with Control's stored certificate,
-     * SPAKE2 keyed by the 6-digit code plus the TLS exporter secret,
-     * and the encrypted PeerInfo exchange that hands the phone
-     * Control's RSA public key. Stage outcomes stream to the callback
-     * as log lines (stage names + error classes only — the code and
-     * all key material never leave {@link AdbPairing}). On success
-     * the paired flag is persisted and the existing connect path
-     * ({@link #restartBridge}) takes over immediately: pair once →
-     * bridge starts, no computer. The code is used in memory only
-     * and never stored.
-     */
-    public static void pair(final Context ctx, final String code, final Callback cb) {
-        final Context app = ctx.getApplicationContext();
-        new Thread(() -> {
-            String cmd = "ADB PAIR";
-            SmsControl.logDetailed(app, "UI", "", cmd, "This phone", "",
-                    "Pairing requested from Deep view");
-            cb.onStatus("Looking for this phone's pairing service…");
-            Found found = discover(app, AdbMdns.TYPE_PAIRING, 15000);
-            if (found.error != null) {
-                SmsControl.logDetailed(app, "UI", "", cmd, "This phone", "",
-                        "Discovery failed: " + found.error);
-                cb.onDone(false, found.error);
-                return;
+    static /* synthetic */ void lambda$runShellCommand$3(Context context, String str, ShellCallback shellCallback, String str2, String str3) {
+        SmsControl.logDetailed(context, BridgeControl.ORIGIN_UI, "", "TERMINAL (ADB)", "Shell (ADB)", str, "Terminal command requested");
+        shellCallback.onStatus("Looking for an ADB endpoint (port 5555 first)…");
+        List<Found> listConnectCandidates = connectCandidates(context);
+        if (listConnectCandidates.isEmpty()) {
+            String str4 = lastDiscoverError != null ? lastDiscoverError : "No ADB endpoint found. Port 5555 is tried first; for first setup, turn on Developer options → Wireless debugging, then run the command again.";
+            SmsControl.logDetailed(context, BridgeControl.ORIGIN_UI, "", "TERMINAL (ADB)", "Shell (ADB)", str, "FAILED at discovery: " + str4);
+            shellCallback.onDone(false, "", str4);
+            return;
+        }
+        Found[] foundArr = new Found[1];
+        shellCallback.onStatus("Connected to the debugging service at " + listConnectCandidates.get(0).host.getHostAddress() + ":" + listConnectCandidates.get(0).port + " — running…");
+        AdbClient.Result resultTryShell = tryShell(context, listConnectCandidates, str2, 25000, foundArr, null);
+        if (resultTryShell != null && !resultTryShell.connected && !resultTryShell.authorized) {
+            shellCallback.onStatus("Connect failed; re-discovering once (ports rotate)…");
+            List<Found> listConnectCandidates2 = connectCandidates(context);
+            if (!listConnectCandidates2.isEmpty()) {
+                resultTryShell = tryShell(context, listConnectCandidates2, str2, 25000, foundArr, null);
             }
-            if (found.host == null) {
-                String msg = "No pairing service found. Open Developer options "
-                        + "→ Wireless debugging → “Pair device with pairing code” "
-                        + "and leave that dialog open while you try again — the "
-                        + "pairing service only exists while it is showing.";
-                SmsControl.logDetailed(app, "UI", "", cmd, "This phone", "",
-                        "No pairing service discovered (pairing dialog not open?)");
-                cb.onDone(false, msg);
-                return;
-            }
-            cb.onStatus("✓ Pairing service discovered — "
-                    + found.host.getHostAddress() + ":" + found.port);
-            AdbPairing.Result r = AdbPairing.pair(app, found.host, found.port, code,
-                    (stage, ok, detail) -> cb.onStatus(
-                            (ok ? "✓ " : "✗ ") + stage + " — " + detail));
-            if (!r.success) {
-                SmsControl.logDetailed(app, "UI", "", cmd, "This phone",
-                        found.host.getHostAddress() + ":" + found.port,
-                        "Pairing failed at stage '" + r.failedStage + "': " + r.error);
-                cb.onDone(false, "Pairing failed at: " + r.failedStage + ". "
-                        + r.error + " Nothing was paired; see the pairing log.");
-                return;
-            }
-            Prefs.get(app).edit().putBoolean(Prefs.KEY_ADB_PAIRED, true).apply();
-            SmsControl.logDetailed(app, "UI", "", cmd, "This phone",
-                    found.host.getHostAddress() + ":" + found.port,
-                    "Paired — phone accepted Control's key"
-                            + (r.deviceGuid.isEmpty() ? "" : " (device " + r.deviceGuid + ")"));
-            // Give adbd a moment to flush the newly authorized key
-            // before the connect-side TLS handshake (OEM field
-            // report: Identity accepted, then immediate connect
-            // handshake_failure when connect raced the store).
-            cb.onStatus("✓ Paired via " + found.host.getHostAddress()
-                    + ". Settling 1s so the phone can store the key…");
-            try { Thread.sleep(1000); } catch (Exception ignored) {}
-            cb.onStatus("✓ Starting the bridge — the connect "
-                    + "service is re-discovered fresh (ports rotate); "
-                    + "connect prefers 127.0.0.1…");
-            restartBridge(app, new Callback() {
-                @Override public void onStatus(String line) {
-                    cb.onStatus(line);
-                }
+        }
+        if (resultTryShell == null) {
+            resultTryShell = new AdbClient.Result();
+            resultTryShell.error = "No debugging service could be tried.";
+        }
+        if (resultTryShell.authorized) {
+            Prefs.get(context).edit().putBoolean(Prefs.KEY_ADB_PAIRED, true).apply();
+            String str5 = resultTryShell.output == null ? "" : resultTryShell.output;
+            SmsControl.logDetailed(context, BridgeControl.ORIGIN_UI, "", "TERMINAL (ADB)", "Shell (ADB)", str, "Ran over in-app ADB via " + AdbEndpoints.describe(resultTryShell.usedHost) + " (" + str5.length() + " chars of output shown on screen)");
+            shellCallback.onDone(true, AdbShell.redact(str5, str3), "");
+            return;
+        }
+        SmsControl.logDetailed(context, BridgeControl.ORIGIN_UI, "", "TERMINAL (ADB)", "Shell (ADB)", str, "FAILED at ADB connect: " + AdbShell.redact(resultTryShell.error, str3));
+        shellCallback.onDone(false, "", resultTryShell.error);
+    }
 
-                @Override public void onDone(boolean up, String summary) {
-                    if (up) {
-                        cb.onStatus("✓ First connection — Control's key authorized");
-                        cb.onStatus("✓ Bridge started");
-                        cb.onDone(true, summary);
-                    } else {
-                        cb.onDone(false, "Paired — Control's key is stored on "
-                                + "this phone, so this was the last code you'll "
-                                + "need. The bridge didn't start yet: " + summary);
+    public static final class ShellSession {
+
+        /* JADX INFO: renamed from: app, reason: collision with root package name */
+        private final Context f3app;
+        private volatile boolean closed;
+        private NativeAdb.Session nativeSession;
+
+        private ShellSession(Context context, NativeAdb.Session session) {
+            this.f3app = context;
+            this.nativeSession = session;
+        }
+
+        public void exec(final String str, final ShellCallback shellCallback) {
+            if (this.closed || this.nativeSession == null || !this.nativeSession.alive()) {
+                AdbStarter.runShellCommand(this.f3app, str, shellCallback);
+            } else {
+                new Thread(new Runnable() { // from class: app.control.launcher.AdbStarter$ShellSession$$ExternalSyntheticLambda0
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        ShellSession.this.lambda$exec$0(str, shellCallback);
                     }
+                }, "adb-session-exec").start();
+            }
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$exec$0(String str, ShellCallback shellCallback) {
+            String str2 = ShellBridgeClient.token(this.f3app);
+            String strExec = this.nativeSession.exec(str, 30000L);
+            if (strExec == null) {
+                this.nativeSession = null;
+                AdbStarter.runShellCommand(this.f3app, str, shellCallback);
+            } else {
+                Prefs.get(this.f3app).edit().putBoolean(Prefs.KEY_ADB_PAIRED, true).apply();
+                shellCallback.onDone(true, AdbShell.redact(strExec, str2), "");
+            }
+        }
+
+        public void close() {
+            this.closed = true;
+            if (this.nativeSession != null) {
+                this.nativeSession.close();
+            }
+        }
+    }
+
+    public static void openSession(Context context, final SessionCallback sessionCallback) {
+        final Context applicationContext = context.getApplicationContext();
+        new Thread(new Runnable() { // from class: app.control.launcher.AdbStarter$$ExternalSyntheticLambda0
+            @Override // java.lang.Runnable
+            public final void run() {
+                AdbStarter.lambda$openSession$4(applicationContext, sessionCallback);
+            }
+        }, "adb-session-open").start();
+    }
+
+    static /* synthetic */ void lambda$openSession$4(Context context, SessionCallback sessionCallback) {
+        String str;
+        List<Found> listConnectCandidates = connectCandidates(context);
+        for (Found found : listConnectCandidates) {
+            NativeAdb.Session sessionOpen = NativeAdb.Session.open(context, found.host, found.port);
+            if (sessionOpen != null) {
+                if (found.port == TCPIP_PORT) {
+                    storeTcpipHost(context, found.host);
                 }
-            });
+                sessionCallback.onReady(new ShellSession(context, sessionOpen));
+                return;
+            }
+        }
+        if (listConnectCandidates.isEmpty()) {
+            str = "No ADB endpoint found — port 5555 is tried first; for first setup, turn Wireless debugging on, then reopen the terminal.";
+        } else {
+            str = "Could not open a persistent shell — commands will connect one at a time.";
+        }
+        sessionCallback.onFailed(str);
+    }
+
+    public static void pair(Context context, final String str, final Callback callback) {
+        final Context applicationContext = context.getApplicationContext();
+        new Thread(new Runnable() { // from class: app.control.launcher.AdbStarter$$ExternalSyntheticLambda1
+            @Override // java.lang.Runnable
+            public final void run() {
+                AdbStarter.lambda$pair$6(applicationContext, callback, str);
+            }
         }, "adb-pairing").start();
     }
 
-    // ---- on-device connect host preference ----
-
-    /**
-     * Run a shell command against the discovered connect service,
-     * preferring {@code 127.0.0.1:<port>} over the mDNS-resolved
-     * address.
-     *
-     * Why: when Control talks to its own adbd, mDNS returns a LAN or
-     * VPN address (e.g. 192.168.x / 172.x). Hairpinning back to that
-     * address from the same phone causes TLS client-certificate
-     * rejection ({@code handshake_failure(40)}) on some OEMs even
-     * after a successful pair — pairing and connect both completed
-     * against real adbd in the field, but only the connect path
-     * through the advertised IP failed. The connect service listens
-     * on all interfaces, including loopback, so {@code 127.0.0.1}
-     * reaches the same adbd without leaving the device. Falls back
-     * to the discovered host if loopback fails.
-     */
-    private static AdbClient.Result runShellPreferLocalhost(
-            Context app, Found found, String command, int timeoutMs,
-            Callback statusCb) {
-        InetAddress loopback = null;
-        try {
-            loopback = InetAddress.getByName("127.0.0.1");
-        } catch (Exception ignored) {
+    static /* synthetic */ void lambda$pair$6(Context context, final Callback callback, String str) {
+        String str2;
+        SmsControl.logDetailed(context, BridgeControl.ORIGIN_UI, "", "ADB PAIR", "This phone", "", "Pairing requested from Deep view");
+        callback.onStatus("Looking for this phone's pairing service…");
+        Found foundDiscover = discover(context, AdbMdns.TYPE_PAIRING, 15000L);
+        if (foundDiscover.error != null) {
+            SmsControl.logDetailed(context, BridgeControl.ORIGIN_UI, "", "ADB PAIR", "This phone", "", "Discovery failed: " + foundDiscover.error);
+            callback.onDone(false, foundDiscover.error);
+            return;
         }
-        if (loopback != null
-                && (found.host == null
-                || !loopback.getHostAddress().equals(found.host.getHostAddress()))) {
-            if (statusCb != null) {
-                statusCb.onStatus("Stage 2/3 — trying 127.0.0.1:" + found.port
-                        + " (on-device loopback)…");
+        if (foundDiscover.host == null) {
+            SmsControl.logDetailed(context, BridgeControl.ORIGIN_UI, "", "ADB PAIR", "This phone", "", "No pairing service discovered (pairing dialog not open?)");
+            callback.onDone(false, "No pairing service found. Open Developer options → Wireless debugging → “Pair device with pairing code” and leave that dialog open while you try again — the pairing service only exists while it is showing.");
+            return;
+        }
+        callback.onStatus("✓ Pairing service discovered — " + foundDiscover.host.getHostAddress() + ":" + foundDiscover.port);
+        if (NativeAdb.available(context)) {
+            callback.onStatus("Pairing with the bundled native adb client…");
+            NativeAdb.Output outputPair = NativeAdb.pair(context, foundDiscover.host, foundDiscover.port, str);
+            if (NativeAdb.pairSucceeded(outputPair)) {
+                Prefs.get(context).edit().putBoolean(Prefs.KEY_ADB_PAIRED, true).apply();
+                SmsControl.logDetailed(context, BridgeControl.ORIGIN_UI, "", "ADB PAIR", "This phone", foundDiscover.host.getHostAddress() + ":" + foundDiscover.port, "Paired via native adb — phone accepted the native client's key");
+                callback.onStatus("✓ Paired via native adb. Starting the bridge — the connect service is re-discovered fresh (ports rotate)…");
+                restartBridge(context, new Callback() { // from class: app.control.launcher.AdbStarter.2
+                    @Override // app.control.launcher.AdbStarter.Callback
+                    public void onStatus(String str3) {
+                        callback.onStatus(str3);
+                    }
+
+                    @Override // app.control.launcher.AdbStarter.Callback
+                    public void onDone(boolean z, String str3) {
+                        if (z) {
+                            callback.onStatus("✓ Bridge started");
+                            callback.onDone(true, str3);
+                        } else {
+                            callback.onDone(false, "Paired — the native adb key is stored on this phone. The bridge didn't start yet: " + str3);
+                        }
+                    }
+                });
+                return;
             }
-            AdbClient.Result local = AdbClient.runShell(
-                    app, loopback, found.port, command, timeoutMs);
-            if (local.authorized) {
-                if (statusCb != null) {
-                    statusCb.onStatus("Stage 2/3 ✓ Connected via 127.0.0.1:"
-                            + found.port);
+            callback.onStatus("Native adb pairing failed (" + ((outputPair.text == null || outputPair.text.isEmpty()) ? outputPair.error : outputPair.text) + ") — trying Control's built-in pairing…");
+        }
+        AdbPairing.Result resultPair = AdbPairing.pair(context, foundDiscover.host, foundDiscover.port, str, new AdbPairing.Listener() { // from class: app.control.launcher.AdbStarter$$ExternalSyntheticLambda3
+            @Override // app.control.launcher.AdbPairing.Listener
+            public final void onStage(String str3, boolean z, String str4) {
+                callback.onStatus((z ? "✓ " : "✗ ") + str3 + " — " + str4);
+            }
+        });
+        if (!resultPair.success) {
+            SmsControl.logDetailed(context, BridgeControl.ORIGIN_UI, "", "ADB PAIR", "This phone", foundDiscover.host.getHostAddress() + ":" + foundDiscover.port, "Pairing failed at stage '" + resultPair.failedStage + "': " + resultPair.error);
+            callback.onDone(false, "Pairing failed at: " + resultPair.failedStage + ". " + resultPair.error + " Nothing was paired; see the pairing log.");
+            return;
+        }
+        Prefs.get(context).edit().putBoolean(Prefs.KEY_ADB_PAIRED, true).apply();
+        String str3 = foundDiscover.host.getHostAddress() + ":" + foundDiscover.port;
+        String strDescribe = AdbEndpoints.describe(resultPair.usedHost);
+        if (resultPair.deviceGuid.isEmpty()) {
+            str2 = "";
+        } else {
+            str2 = " (device " + resultPair.deviceGuid + ")";
+        }
+        SmsControl.logDetailed(context, BridgeControl.ORIGIN_UI, "", "ADB PAIR", "This phone", str3, "Paired via " + strDescribe + " — phone accepted Control's key" + str2);
+        callback.onStatus("✓ Paired via " + AdbEndpoints.describe(resultPair.usedHost) + ". Starting the bridge — the connect service is re-discovered fresh (ports rotate)…");
+        restartBridge(context, new Callback() { // from class: app.control.launcher.AdbStarter.3
+            @Override // app.control.launcher.AdbStarter.Callback
+            public void onStatus(String str4) {
+                callback.onStatus(str4);
+            }
+
+            @Override // app.control.launcher.AdbStarter.Callback
+            public void onDone(boolean z, String str4) {
+                if (z) {
+                    callback.onStatus("✓ First connection — Control's key authorized");
+                    callback.onStatus("✓ Bridge started");
+                    callback.onDone(true, str4);
+                    return;
                 }
-                return local;
+                callback.onDone(false, "Paired — Control's key is stored on this phone, so this was the last code you'll need. The bridge didn't start yet: " + str4);
             }
-            if (statusCb != null) {
-                statusCb.onStatus("Stage 2/3 — loopback connect failed ("
-                        + (local.error == null || local.error.isEmpty()
-                        ? "not authorized" : shortErr(local.error))
-                        + "); trying "
-                        + found.host.getHostAddress() + ":" + found.port
-                        + "…");
-            }
-        }
-        return AdbClient.runShell(app, found.host, found.port, command, timeoutMs);
+        });
     }
 
-    private static String shortErr(String error) {
-        if (error == null) return "";
-        int cut = error.indexOf(". The phone no longer");
-        if (cut > 0) return error.substring(0, cut);
-        if (error.length() > 120) return error.substring(0, 120) + "…";
-        return error;
-    }
-
-    // ---- discovery plumbing (blocking, latch-based) ----
-
-    private static final class Found {
+    /* JADX INFO: Access modifiers changed from: private */
+    static final class Found {
+        String error;
         InetAddress host;
         int port;
-        String error;
+
+        private Found() {
+        }
     }
 
-    private static Found discover(Context app, String type, long timeoutMs) {
-        final Found out = new Found();
-        final CountDownLatch latch = new CountDownLatch(1);
-        final AtomicReference<AdbMdns.Session> session = new AtomicReference<>();
-        // NsdManager listeners are happiest started from the main thread.
-        new Handler(Looper.getMainLooper()).post(() -> {
-            AdbMdns.Session s = AdbMdns.discover(app, type, new AdbMdns.Callback() {
-                @Override public void onFound(InetAddress host, int port, String name) {
-                    out.host = host;
-                    out.port = port;
-                    latch.countDown();
-                }
+    private static Found discover(Context context, String str, long j) {
+        List<Found> listDiscoverAll = discoverAll(context, str, j);
+        if (!listDiscoverAll.isEmpty()) {
+            return listDiscoverAll.get(0);
+        }
+        Found found = new Found();
+        found.error = lastDiscoverError;
+        return found;
+    }
 
-                @Override public void onError(String message) {
-                    out.error = message;
-                    latch.countDown();
+    private static List<Found> discoverAll(Context context, String str, long j) {
+        int i = AdbMdns.TYPE_CONNECT.equals(str) ? 3 : 1;
+        int i2 = 0;
+        while (i2 < i) {
+            List<Found> listDiscoverOnce = discoverOnce(context, str, i2 == 0 ? j : SoundExchange.ACK_WINDOW_MS);
+            if (!listDiscoverOnce.isEmpty()) {
+                if (AdbMdns.TYPE_CONNECT.equals(str)) {
+                    Found found = listDiscoverOnce.get(0);
+                    Prefs.get(context).edit().putString(Prefs.KEY_ADB_CONNECT_HOST, found.host == null ? "" : found.host.getHostAddress()).putInt(Prefs.KEY_ADB_CONNECT_PORT, found.port).apply();
                 }
-            });
-            session.set(s);
+                return listDiscoverOnce;
+            }
+            i2++;
+            if (i2 < i) {
+                try {
+                    Thread.sleep(CamProxy.ANNOUNCE_INTERVAL_MS);
+                } catch (InterruptedException e) {
+                }
+            }
+        }
+        return new ArrayList();
+    }
+
+    private static List<Found> connectCandidates(Context context) {
+        ArrayList arrayList = new ArrayList();
+        addCandidate(arrayList, localhost5555Host(), TCPIP_PORT);
+        Iterator<InetAddress> it = tcpipHosts(context).iterator();
+        while (it.hasNext()) {
+            addCandidate(arrayList, it.next(), TCPIP_PORT);
+        }
+        for (Found found : storedConnectCandidates(context)) {
+            if (found.port != TCPIP_PORT) {
+                addCandidate(arrayList, found.host, found.port);
+            }
+        }
+        for (Found found2 : discoverAll(context, AdbMdns.TYPE_CONNECT, 15000L)) {
+            addCandidate(arrayList, found2.host, found2.port);
+        }
+        return arrayList;
+    }
+
+    private static void addCandidate(List<Found> list, InetAddress inetAddress, int i) {
+        if (inetAddress == null || i <= 0) {
+            return;
+        }
+        for (Found found : list) {
+            if (found.port == i && found.host != null && found.host.equals(inetAddress)) {
+                return;
+            }
+        }
+        Found found2 = new Found();
+        found2.host = inetAddress;
+        found2.port = i;
+        list.add(found2);
+    }
+
+    private static InetAddress localhost5555Host() {
+        try {
+            return InetAddress.getByName("127.0.0.1");
+        } catch (Exception e) {
+            return InetAddress.getLoopbackAddress();
+        }
+    }
+
+    private static Found localhost5555Candidate() {
+        Found found = new Found();
+        found.host = localhost5555Host();
+        found.port = TCPIP_PORT;
+        return found;
+    }
+
+    private static List<Found> prepareLocalhost5555(Context context, Callback callback) {
+        if (!NativeAdb.available(context)) {
+            return null;
+        }
+        InetAddress inetAddressLocalhost5555Host = localhost5555Host();
+        AdbClient.Result resultShell = NativeAdb.shell(context, inetAddressLocalhost5555Host, TCPIP_PORT, "id", 15000);
+        if (resultShell != null && resultShell.authorized) {
+            storeTcpipHost(context, inetAddressLocalhost5555Host);
+            if (callback != null) {
+                callback.onStatus("Stage 1/3 — localhost:5555 already answers");
+            }
+            ArrayList arrayList = new ArrayList();
+            arrayList.add(localhost5555Candidate());
+            return arrayList;
+        }
+        if (resultShell != null && resultShell.connected) {
+            ArrayList arrayList2 = new ArrayList();
+            arrayList2.add(localhost5555Candidate());
+            return arrayList2;
+        }
+        ArrayList<Found> arrayList3 = new ArrayList();
+        for (Found found : storedConnectCandidates(context)) {
+            if (found.port != TCPIP_PORT) {
+                addCandidate(arrayList3, found.host, found.port);
+            }
+        }
+        for (Found found2 : discoverAll(context, AdbMdns.TYPE_CONNECT, 15000L)) {
+            if (found2.port != TCPIP_PORT) {
+                addCandidate(arrayList3, found2.host, found2.port);
+            }
+        }
+        for (Found found3 : arrayList3) {
+            if (callback != null) {
+                callback.onStatus("Stage 1/3 — running adb tcpip 5555 via " + found3.host.getHostAddress() + ":" + found3.port + ", then connecting to localhost:5555…");
+            }
+            NativeAdb.Output outputTcpip = NativeAdb.tcpip(context, found3.host, found3.port, TCPIP_PORT);
+            OwnLog.log(context, "Bridge watchdog", "adb tcpip 5555 via " + found3.host.getHostAddress() + ":" + found3.port + " -> " + ((outputTcpip == null || outputTcpip.text == null) ? "" : outputTcpip.text.trim()));
+            NativeAdb.disconnect(context, found3.host, found3.port);
+            try {
+                Thread.sleep(CamProxy.ANNOUNCE_INTERVAL_MS);
+            } catch (Exception e) {
+            }
+            AdbClient.Result resultShell2 = NativeAdb.shell(context, inetAddressLocalhost5555Host, TCPIP_PORT, "id", 20000);
+            if (resultShell2 != null && resultShell2.authorized) {
+                storeTcpipHost(context, inetAddressLocalhost5555Host);
+                OwnLog.log(context, "Bridge watchdog", "ADB connected on localhost:5555 after adb tcpip 5555");
+                ArrayList arrayList4 = new ArrayList();
+                arrayList4.add(localhost5555Candidate());
+                return arrayList4;
+            }
+            if (resultShell2 == null || !resultShell2.connected) {
+                AdbClient.Result resultShell3 = NativeAdb.shell(context, found3.host, TCPIP_PORT, "id", 20000);
+                if (resultShell3 != null && resultShell3.authorized) {
+                    storeTcpipHost(context, found3.host);
+                    ArrayList arrayList5 = new ArrayList();
+                    Found found4 = new Found();
+                    found4.host = found3.host;
+                    found4.port = TCPIP_PORT;
+                    arrayList5.add(found4);
+                    return arrayList5;
+                }
+            } else {
+                ArrayList arrayList6 = new ArrayList();
+                arrayList6.add(localhost5555Candidate());
+                return arrayList6;
+            }
+        }
+        return null;
+    }
+
+    private static List<Found> storedConnectCandidates(Context context) {
+        InetAddress loopbackAddress;
+        ArrayList arrayList = new ArrayList();
+        try {
+            String string = Prefs.get(context).getString(Prefs.KEY_ADB_TCPIP_HOST, "");
+            if (string == null || string.isEmpty()) {
+                string = Prefs.get(context).getString(Prefs.KEY_ADB_CONNECT_HOST, "");
+            }
+            if (string != null && !string.isEmpty()) {
+                Found found = new Found();
+                found.port = TCPIP_PORT;
+                found.host = InetAddress.getByName(string);
+                arrayList.add(found);
+            }
+            int i = Prefs.get(context).getInt(Prefs.KEY_ADB_CONNECT_PORT, 0);
+            if (i > 0 && i != TCPIP_PORT) {
+                String string2 = Prefs.get(context).getString(Prefs.KEY_ADB_CONNECT_HOST, "");
+                Found found2 = new Found();
+                found2.port = i;
+                if (string2 == null || string2.isEmpty()) {
+                    loopbackAddress = InetAddress.getLoopbackAddress();
+                } else {
+                    loopbackAddress = InetAddress.getByName(string2);
+                }
+                found2.host = loopbackAddress;
+                arrayList.add(found2);
+                return arrayList;
+            }
+            return arrayList;
+        } catch (Exception e) {
+            return arrayList; // M2: jadx dropped catch-road return
+        }
+    }
+
+    static void ensureTcpip5555(Context context) {
+        if (tcpipDone || !TCPIP_IN_FLIGHT.compareAndSet(false, true)) {
+            return;
+        }
+        final Context applicationContext = context.getApplicationContext();
+        new Thread(new Runnable() { // from class: app.control.launcher.AdbStarter$$ExternalSyntheticLambda4
+            @Override // java.lang.Runnable
+            public final void run() {
+                AdbStarter.lambda$ensureTcpip5555$7(applicationContext);
+            }
+        }, "adb-tcpip-5555").start();
+    }
+
+    static /* synthetic */ void lambda$ensureTcpip5555$7(Context context) {
+        try {
+            tcpipDone = doEnsureTcpip5555(context);
+        } catch (Exception e) {
+        } finally {
+            TCPIP_IN_FLIGHT.set(false);
+        }
+    }
+
+    private static boolean doEnsureTcpip5555(Context context) {
+        if (!NativeAdb.available(context)) {
+            return false;
+        }
+        for (InetAddress inetAddress : tcpipHosts(context)) {
+            AdbClient.Result resultShell = NativeAdb.shell(context, inetAddress, TCPIP_PORT, "id", 15000);
+            if (resultShell != null && resultShell.authorized) {
+                storeTcpipHost(context, inetAddress);
+                OwnLog.log(context, "Bridge watchdog", "ADB fixed port 5555 already answering at " + inetAddress.getHostAddress());
+                BridgeWatchdogService.kick(context);
+                return true;
+            }
+        }
+        ShellBridgeClient.Response responseTcpip5555 = ShellBridgeClient.tcpip5555(context);
+        if (responseTcpip5555 != null && responseTcpip5555.ok) {
+            OwnLog.log(context, "Bridge watchdog", "Bridge switched adbd to TCP 5555: " + responseTcpip5555.text);
+            try {
+                Thread.sleep(CamProxy.ANNOUNCE_INTERVAL_MS);
+            } catch (Exception e) {
+            }
+            for (InetAddress inetAddress2 : tcpipHosts(context)) {
+                AdbClient.Result resultShell2 = NativeAdb.shell(context, inetAddress2, TCPIP_PORT, "id", 20000);
+                if (resultShell2 != null && resultShell2.authorized) {
+                    storeTcpipHost(context, inetAddress2);
+                    OwnLog.log(context, "Bridge watchdog", "ADB reconnected on fixed port 5555 at " + inetAddress2.getHostAddress());
+                    BridgeWatchdogService.kick(context);
+                    return true;
+                }
+            }
+            OwnLog.log(context, "Bridge watchdog", "Bridge set TCP 5555 but the reconnect is not authorized yet — accept the debugging prompt on the phone if shown");
+            return false;
+        }
+        for (Found found : connectCandidates(context)) {
+            if (found.port != TCPIP_PORT) {
+                NativeAdb.Output outputTcpip = NativeAdb.tcpip(context, found.host, found.port, TCPIP_PORT);
+                OwnLog.log(context, "Bridge watchdog", "adb tcpip 5555 via " + found.host.getHostAddress() + ":" + found.port + " -> " + ((outputTcpip == null || outputTcpip.text == null) ? "" : outputTcpip.text.trim()));
+                NativeAdb.disconnect(context, found.host, found.port);
+                try {
+                    Thread.sleep(CamProxy.ANNOUNCE_INTERVAL_MS);
+                } catch (Exception e2) {
+                }
+                AdbClient.Result result = null;
+                for (InetAddress inetAddress3 : tcpipHosts(context)) {
+                    AdbClient.Result resultShell3 = NativeAdb.shell(context, inetAddress3, TCPIP_PORT, "id", 20000);
+                    if (resultShell3 != null && resultShell3.authorized) {
+                        storeTcpipHost(context, inetAddress3);
+                        OwnLog.log(context, "Bridge watchdog", "ADB reconnected on fixed port 5555 at " + inetAddress3.getHostAddress());
+                        BridgeWatchdogService.kick(context);
+                        return true;
+                    }
+                    if (resultShell3 != null && resultShell3.connected) {
+                        result = resultShell3;
+                        break;
+                    }
+                    result = resultShell3;
+                }
+                OwnLog.log(context, "Bridge watchdog", "ADB port 5555 not authorized yet: " + (result == null ? "no result" : result.error) + " — accept the debugging prompt on the phone if shown");
+                return false;
+            }
+        }
+        OwnLog.log(context, "Bridge watchdog", "adb tcpip 5555: no wireless-debugging connection to switch from");
+        return false;
+    }
+
+    private static List<InetAddress> tcpipHosts(Context context) {
+        ArrayList arrayList = new ArrayList();
+        arrayList.add(localhost5555Host());
+        for (Found found : storedConnectCandidates(context)) {
+            if (found.port == TCPIP_PORT && found.host != null && !arrayList.contains(found.host)) {
+                arrayList.add(found.host);
+            }
+        }
+        try {
+            Enumeration<NetworkInterface> networkInterfaces = NetworkInterface.getNetworkInterfaces();
+            while (networkInterfaces != null && networkInterfaces.hasMoreElements()) {
+                NetworkInterface networkInterfaceNextElement = networkInterfaces.nextElement();
+                if (networkInterfaceNextElement.isUp() && !networkInterfaceNextElement.isLoopback()) {
+                    Enumeration<InetAddress> inetAddresses = networkInterfaceNextElement.getInetAddresses();
+                    while (inetAddresses.hasMoreElements()) {
+                        InetAddress inetAddressNextElement = inetAddresses.nextElement();
+                        if ((inetAddressNextElement instanceof Inet4Address) && !inetAddressNextElement.isLoopbackAddress() && !arrayList.contains(inetAddressNextElement)) {
+                            arrayList.add(inetAddressNextElement);
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+        }
+        return arrayList;
+    }
+
+    private static void storeTcpipHost(Context context, InetAddress inetAddress) {
+        if (inetAddress == null) {
+            return;
+        }
+        Prefs.get(context).edit().putString(Prefs.KEY_ADB_TCPIP_HOST, inetAddress.getHostAddress()).apply();
+    }
+
+    private static List<Found> discoverOnce(final Context context, final String str, long j) {
+        final List<Found> listSynchronizedList = Collections.synchronizedList(new ArrayList<Found>());
+        final CountDownLatch countDownLatch = new CountDownLatch(1);
+        final AtomicReference atomicReference = new AtomicReference();
+        lastDiscoverError = null;
+        new Handler(Looper.getMainLooper()).post(new Runnable() { // from class: app.control.launcher.AdbStarter$$ExternalSyntheticLambda2
+            @Override // java.lang.Runnable
+            public final void run() {
+                atomicReference.set(AdbMdns.discover(context, str, new AdbMdns.Callback() { // from class: app.control.launcher.AdbStarter.4
+                    @Override // app.control.launcher.AdbMdns.Callback
+                    public void onFound(InetAddress inetAddress, int i, String str2) {
+                        synchronized (listSynchronizedList) {
+                            for (Found found : listSynchronizedList) {
+                                if (found.port == i && found.host != null && found.host.equals(inetAddress)) {
+                                    return;
+                                }
+                            }
+                            Found found2 = new Found();
+                            found2.host = inetAddress;
+                            found2.port = i;
+                            listSynchronizedList.add(found2);
+                            countDownLatch.countDown();
+                        }
+                    }
+
+                    @Override // app.control.launcher.AdbMdns.Callback
+                    public void onError(String str2) {
+                        AdbStarter.lastDiscoverError = str2;
+                        countDownLatch.countDown();
+                    }
+                }));
+            }
         });
         try {
-            latch.await(timeoutMs, TimeUnit.MILLISECONDS);
-        } catch (InterruptedException ignored) {
+            countDownLatch.await(j, TimeUnit.MILLISECONDS);
+            if (!listSynchronizedList.isEmpty()) {
+                Thread.sleep(1500L);
+            }
+        } catch (InterruptedException e) {
         }
-        AdbMdns.Session s = session.get();
-        if (s != null) s.stop();
-        return out;
+        AdbMdns.Session session = (AdbMdns.Session) atomicReference.get();
+        if (session != null) {
+            session.stop();
+        }
+        return new ArrayList(listSynchronizedList);
+    }
+
+    private static AdbClient.Result tryStarter(Context context, List<Found> list, Found[] foundArr, Callback callback) {
+        return tryShell(context, list, ShellBridgeClient.shellStarterCommand(context), 25000, foundArr, callback);
+    }
+
+    static List<String> forceStopViaAdb(Context context, List<String> list) {
+        ArrayList arrayList = new ArrayList();
+        Context applicationContext = context.getApplicationContext();
+        StringBuilder sb = new StringBuilder();
+        for (String str : list) {
+            if (str != null && !str.equals(applicationContext.getPackageName()) && !BridgeControl.REFUSE_ALL.contains(str) && !BridgeControl.REFUSE_DESTRUCTIVE.contains(str) && str.matches("[A-Za-z0-9._]+")) {
+                sb.append("am force-stop ").append(str).append("; ");
+                arrayList.add(str);
+            }
+        }
+        if (arrayList.isEmpty()) {
+            return arrayList;
+        }
+        List<Found> listConnectCandidates = connectCandidates(applicationContext);
+        if (listConnectCandidates.isEmpty()) {
+            return new ArrayList();
+        }
+        AdbClient.Result resultTryShell = tryShell(applicationContext, listConnectCandidates, sb.toString(), 25000, new Found[1], null);
+        boolean z = resultTryShell != null && resultTryShell.authorized;
+        SmsControl.logDetailed(applicationContext, BridgeControl.ORIGIN_UI, "", "CLOSE ALL (ADB)", "Shell bridge", String.join(",", arrayList), z ? "Force-stopped over in-app ADB via " + AdbEndpoints.describe(resultTryShell.usedHost) : "ADB force-stop failed: " + (resultTryShell == null ? "no result" : resultTryShell.error));
+        return z ? arrayList : new ArrayList();
+    }
+
+    private static AdbClient.Result tryShell(Context context, List<Found> list, String str, int i, Found[] foundArr, Callback callback) {
+        AdbClient.Result resultShell;
+        AdbClient.Result resultRunShell = null;
+        for (Found found : list) {
+            if (callback != null) {
+                callback.onStatus("Trying " + found.host.getHostAddress() + ":" + found.port + "…");
+            }
+            if (NativeAdb.available(context)) {
+                resultShell = NativeAdb.shell(context, found.host, found.port, str, i);
+                if (resultShell.authorized || resultShell.connected) {
+                    if (found.port == TCPIP_PORT && resultShell.authorized) {
+                        storeTcpipHost(context, found.host);
+                    }
+                    foundArr[0] = found;
+                    return resultShell;
+                }
+                if (callback != null) {
+                    String strSubstring = resultShell.error == null ? "" : resultShell.error;
+                    if (strSubstring.length() > 220) {
+                        strSubstring = strSubstring.substring(0, 220);
+                    }
+                    callback.onStatus("Native adb failed: " + strSubstring + " — trying Control's built-in client…");
+                }
+            } else {
+                resultShell = null;
+            }
+            if (found.port != TCPIP_PORT) {
+                resultRunShell = AdbClient.runShell(context, found.host, found.port, str, i);
+                foundArr[0] = found;
+                if (resultRunShell.authorized || resultRunShell.connected) {
+                    return resultRunShell;
+                }
+                if (callback != null) {
+                    String strSubstring2 = resultRunShell.error != null ? resultRunShell.error : "";
+                    if (strSubstring2.length() > 220) {
+                        strSubstring2 = strSubstring2.substring(0, 220);
+                    }
+                    callback.onStatus("Trying " + found.host.getHostAddress() + ":" + found.port + " failed: " + strSubstring2);
+                }
+            } else if (resultShell != null) {
+                foundArr[0] = found;
+                resultRunShell = resultShell;
+            }
+        }
+        return resultRunShell;
     }
 }

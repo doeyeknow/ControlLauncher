@@ -1,11 +1,23 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.security.KeyPair;
+import java.security.SecureRandom;
+import java.util.Hashtable;
+import java.util.Vector;
 import org.bouncycastle.crypto.params.AsymmetricKeyParameter;
 import org.bouncycastle.crypto.util.PrivateKeyFactory;
 import org.bouncycastle.tls.Certificate;
 import org.bouncycastle.tls.CertificateEntry;
 import org.bouncycastle.tls.CertificateRequest;
 import org.bouncycastle.tls.DefaultTlsClient;
+import org.bouncycastle.tls.ProtocolName;
 import org.bouncycastle.tls.ProtocolVersion;
 import org.bouncycastle.tls.SignatureAndHashAlgorithm;
 import org.bouncycastle.tls.TlsAuthentication;
@@ -19,192 +31,135 @@ import org.bouncycastle.tls.crypto.impl.bc.BcDefaultTlsCredentialedSigner;
 import org.bouncycastle.tls.crypto.impl.bc.BcTlsCertificate;
 import org.bouncycastle.tls.crypto.impl.bc.BcTlsCrypto;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.InetAddress;
-import java.net.InetSocketAddress;
-import java.net.Socket;
-import java.security.KeyPair;
-import java.security.SecureRandom;
-
-/**
- * The one Bouncy Castle TLS 1.3 client stack both ADB paths use
- * (v1.4). Pairing proved this stack against a real adbd in v1.2,
- * while the bridge-start connect path still used the framework
- * SSLContext (Conscrypt) — and on Adam's phone that second stack's
- * handshake died before the ADB CNXN exchange even though the same
- * certificate bytes, presented through this stack, paired fine.
- * One stack, one behavior: this class is the scaffolding, shared
- * verbatim by {@link AdbPairing} and {@link AdbClient}.
- *
- * The shape mirrors AOSP's tls_connection: TLS 1.3 only, mutual
- * certificates, the peer certificate accepted as-is (ADB security
- * is that the phone only authorizes paired keys, and only offers
- * these services while wireless debugging is on). Control presents
- * the stored {@link AdbKeyStore} identity — the exact {@code certDer}
- * bytes the caller passes in.
- */
 final class AdbTls {
+    private AdbTls() {
+    }
 
-    private AdbTls() {}
-
-    /** An established TLS session over a plain socket. */
     static final class Connection {
-        private final Socket socket;
-        private final TlsClientProtocol protocol;
         private final Client client;
+        private final TlsClientProtocol protocol;
+        private final Socket socket;
 
-        private Connection(Socket socket, TlsClientProtocol protocol, Client client) {
+        private Connection(Socket socket, TlsClientProtocol tlsClientProtocol, Client client) {
             this.socket = socket;
-            this.protocol = protocol;
+            this.protocol = tlsClientProtocol;
             this.client = client;
         }
 
         InputStream inputStream() {
-            return protocol.getInputStream();
+            return this.protocol.getInputStream();
         }
 
         OutputStream outputStream() {
-            return protocol.getOutputStream();
+            return this.protocol.getOutputStream();
         }
 
-        /** The 64-byte "adb-label" exporter secret, captured inside
-         *  notifyHandshakeComplete (BC nulls it after connect()
-         *  returns). Pairing keys its SPAKE2 password on this; the
-         *  connect path derives it too and simply doesn't use it. */
         byte[] exportedKeyMaterial() {
-            return client.exportedKeyMaterial();
+            return this.client.exportedKeyMaterial();
         }
 
         void close() {
             try {
-                protocol.close();
-            } catch (Exception ignored) {
+                this.protocol.close();
+            } catch (Exception e) {
             }
             try {
-                socket.close();
-            } catch (Exception ignored) {
+                this.socket.close();
+            } catch (Exception e2) {
             }
         }
     }
 
-    /**
-     * Connect and complete the TLS 1.3 handshake. Any failure —
-     * refused, timeout, a fatal alert from the phone — propagates
-     * as the original exception, so callers can report its class
-     * and message verbatim.
-     */
-    static Connection connect(KeyPair keyPair, byte[] certDer, InetAddress host,
-                              int port, int connectTimeoutMs, int soTimeoutMs)
-            throws IOException {
+    static Connection connect(KeyPair keyPair, byte[] bArr, InetAddress inetAddress, int i, int i2, int i3) throws IOException {
+        return connect(keyPair, bArr, inetAddress, i, i2, i3, null);
+    }
+
+    static Connection connect(KeyPair keyPair, byte[] bArr, InetAddress inetAddress, int i, int i2, int i3, String str) throws IOException {
         Socket socket = new Socket();
-        boolean ok = false;
+        boolean z = false;
         try {
-            socket.connect(new InetSocketAddress(host, port), connectTimeoutMs);
-            socket.setSoTimeout(soTimeoutMs);
-            BcTlsCrypto crypto = new BcTlsCrypto(new SecureRandom());
-            Client client = new Client(crypto, keyPair, certDer);
-            TlsClientProtocol protocol = new TlsClientProtocol(
-                    socket.getInputStream(), socket.getOutputStream());
-            protocol.connect(client);
-            ok = true;
-            return new Connection(socket, protocol, client);
-        } finally {
-            if (!ok) {
+            socket.connect(new InetSocketAddress(inetAddress, i), i2);
+            socket.setSoTimeout(i3);
+            Client client = new Client(new BcTlsCrypto(new SecureRandom()), keyPair, bArr, str);
+            TlsClientProtocol tlsClientProtocol = new TlsClientProtocol(socket.getInputStream(), socket.getOutputStream());
+            tlsClientProtocol.connect(client);
+            z = true;
+            return new Connection(socket, tlsClientProtocol, client);
+        } catch (Throwable th) {
+            if (!z) {
                 try {
                     socket.close();
-                } catch (Exception ignored) {
+                } catch (Exception e) {
                 }
             }
+            throw th;
         }
     }
 
-    /** The TLS client itself: TLS 1.3 only, accept-any peer cert,
-     *  Control's stored identity as the client credential. This is
-     *  byte-for-byte the client pairing shipped in v1.2 (it lived
-     *  inside AdbPairing until v1.4 factored it out). */
     static final class Client extends DefaultTlsClient {
-        private final KeyPair keyPair;
+        private final String alpn;
         private final byte[] certDer;
         private volatile TlsClientContext context;
         private volatile byte[] exportedKeyMaterial;
+        private final KeyPair keyPair;
 
-        Client(BcTlsCrypto crypto, KeyPair keyPair, byte[] certDer) {
-            super(crypto);
+        Client(BcTlsCrypto bcTlsCrypto, KeyPair keyPair, byte[] bArr, String str) {
+            super(bcTlsCrypto);
             this.keyPair = keyPair;
-            this.certDer = certDer;
+            this.certDer = bArr;
+            this.alpn = str;
         }
 
-        @Override
-        public void init(TlsClientContext context) {
-            super.init(context);
-            this.context = context;
+        protected Vector getProtocolNames() {
+            if (this.alpn == null) {
+                return super.getProtocolNames();
+            }
+            Vector vector = new Vector();
+            vector.add(ProtocolName.asUtf8Encoding(this.alpn));
+            return vector;
+        }
+
+        public void init(TlsClientContext tlsClientContext) {
+            super.init(tlsClientContext);
+            this.context = tlsClientContext;
         }
 
         byte[] exportedKeyMaterial() {
-            return exportedKeyMaterial;
+            return this.exportedKeyMaterial;
         }
 
-        /** The one moment BC hands out the exporter secret. */
-        @Override
         public void notifyHandshakeComplete() throws IOException {
             super.notifyHandshakeComplete();
-            exportedKeyMaterial = context.exportKeyingMaterial(
-                    "adb-label\0", null, 64);
+            this.exportedKeyMaterial = this.context.exportKeyingMaterial("adb-label\u0000", (byte[]) null, 64);
         }
 
-        /** TLS 1.3 only, like AOSP's tls_connection. */
-        @Override
         protected ProtocolVersion[] getSupportedVersions() {
             return new ProtocolVersion[]{ProtocolVersion.TLSv13};
         }
 
-        @Override
         public TlsAuthentication getAuthentication() {
-            return new TlsAuthentication() {
-                /** AOSP accepts any peer certificate here (pairing
-                 *  installs a verify callback returning 1; the
-                 *  connect service likewise authenticates by the
-                 *  client key it has authorized, not by chains). */
-                @Override
-                public void notifyServerCertificate(TlsServerCertificate serverCertificate) {
-                    try {
-                        if (serverCertificate != null
-                                && serverCertificate.getCertificate() != null) {
-                            TlsCertificate[] chain = serverCertificate
-                                    .getCertificate().getCertificateList();
-                            if (chain != null && chain.length > 0) {
-                                AdbKeyStore.lastPeerFingerprint =
-                                        AdbKeyStore.fingerprint(chain[0].getEncoded());
+            return new TlsAuthentication() { // from class: app.control.launcher.AdbTls.Client.1
+                public void notifyServerCertificate(TlsServerCertificate tlsServerCertificate) {
+                    TlsCertificate[] certificateList;
+                    if (tlsServerCertificate != null) {
+                        try {
+                            if (tlsServerCertificate.getCertificate() != null && (certificateList = tlsServerCertificate.getCertificate().getCertificateList()) != null && certificateList.length > 0) {
+                                AdbKeyStore.lastPeerFingerprint = AdbKeyStore.fingerprint(certificateList[0].getEncoded());
                             }
+                        } catch (Exception e) {
                         }
-                    } catch (Exception ignored) {
                     }
                 }
 
-                @Override
-                public TlsCredentials getClientCredentials(CertificateRequest request)
-                        throws IOException {
-                    BcTlsCrypto bc = (BcTlsCrypto) getCrypto();
-                    AsymmetricKeyParameter priv = PrivateKeyFactory.createKey(
-                            keyPair.getPrivate().getEncoded());
-                    TlsCertificate cert = new BcTlsCertificate(bc, certDer);
-                    // TLS 1.3 Certificate shape: BC refuses to encode
-                    // the legacy Certificate(TlsCertificate[]) under
-                    // TLS 1.3 (its encode requires a non-null request
-                    // context). Echo the context from the phone's
-                    // CertificateRequest (empty in these handshakes),
-                    // per RFC 8446.
-                    byte[] reqCtx = request == null
-                            ? null : request.getCertificateRequestContext();
-                    Certificate certMsg = new Certificate(
-                            reqCtx == null ? new byte[0] : reqCtx,
-                            new CertificateEntry[]{new CertificateEntry(cert, null)});
-                    return new BcDefaultTlsCredentialedSigner(
-                            new TlsCryptoParameters(context), bc, priv,
-                            certMsg,
-                            SignatureAndHashAlgorithm.rsa_pss_rsae_sha256);
+                public TlsCredentials getClientCredentials(CertificateRequest certificateRequest) throws IOException {
+                    BcTlsCrypto crypto = (BcTlsCrypto) Client.this.getCrypto();
+                    AsymmetricKeyParameter asymmetricKeyParameterCreateKey = PrivateKeyFactory.createKey(Client.this.keyPair.getPrivate().getEncoded());
+                    BcTlsCertificate bcTlsCertificate = new BcTlsCertificate(crypto, Client.this.certDer);
+                    byte[] certificateRequestContext = certificateRequest == null ? null : certificateRequest.getCertificateRequestContext();
+                    if (certificateRequestContext == null) {
+                        certificateRequestContext = new byte[0];
+                    }
+                    return new BcDefaultTlsCredentialedSigner(new TlsCryptoParameters(Client.this.context), crypto, asymmetricKeyParameterCreateKey, new Certificate(certificateRequestContext, new CertificateEntry[]{new CertificateEntry(bcTlsCertificate, (Hashtable) null)}), SignatureAndHashAlgorithm.rsa_pss_rsae_sha256);
                 }
             };
         }

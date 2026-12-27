@@ -1,138 +1,174 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Iterator;
 import java.util.List;
 
-/**
- * The shaping rules for the app-activities screen (v1.22): turning
- * one app's declared activities into the sorted, labeled rows the
- * screen shows. Pure Java — no Android imports — so the harness
- * proves the exact code the activity runs.
- *
- * One declared activity becomes one row. The row's label is the
- * activity's OWN label when it declares one; otherwise the short
- * class name (the part after the last dot), because the platform
- * label lookup falls back to the application's label, which would
- * print the app's name on every row of an app whose activities
- * declare no labels of their own. An activity-alias is a row too:
- * it launches by its own (alias) component name, and the row names
- * the activity it points at. Rows sort by label, case-insensitively,
- * with the full class name breaking ties, so an app with many
- * activities reads alphabetically instead of in manifest order.
- */
 public final class ActivityList {
 
-    /** One declared activity, as the Android query hands it over:
-     *  the full component name, the activity's own label (null when
-     *  it declares none), whether the manifest exports it, and —
-     *  for an activity-alias — the target activity's class name. */
     public static final class Raw {
+        public final boolean componentEnabled;
+        public final boolean debuggable;
+        public final boolean exported;
+        public final boolean hasShortcut;
         public final String name;
         public final String ownLabel;
-        public final boolean exported;
+        public final boolean packageSuspended;
+        public final String permission;
+        public final boolean permissionGrantable;
+        public final boolean permissionHeld;
         public final String targetActivity;
 
-        public Raw(String name, String ownLabel, boolean exported,
-                   String targetActivity) {
-            this.name = name;
-            this.ownLabel = ownLabel;
-            this.exported = exported;
-            this.targetActivity = targetActivity;
+        public Raw(String str, String str2, boolean z, String str3) {
+            this(str, str2, z, str3, null, false, false, true, false, false, false);
+        }
+
+        public Raw(String str, String str2, boolean z, String str3, String str4, boolean z2, boolean z3, boolean z4, boolean z5, boolean z6, boolean z7) {
+            this.name = str;
+            this.ownLabel = str2;
+            this.exported = z;
+            this.targetActivity = str3;
+            this.permission = str4;
+            this.permissionHeld = z2;
+            this.permissionGrantable = z3;
+            this.componentEnabled = z4;
+            this.packageSuspended = z5;
+            this.debuggable = z6;
+            this.hasShortcut = z7;
         }
     }
 
-    /** One screen row: the full component name (what a launch
-     *  targets), the display label, the exported flag, and — for
-     *  aliases — the target's short name ("" otherwise). */
     public static final class Row {
-        public final String className;
-        public final String label;
-        public final boolean exported;
         public final boolean alias;
+        public final String className;
+        public final boolean directlyOpenable;
+        public final boolean exported;
+        public final String label;
+        public final String prediction;
         public final String targetShortName;
 
-        Row(String className, String label, boolean exported,
-            boolean alias, String targetShortName) {
-            this.className = className;
-            this.label = label;
-            this.exported = exported;
-            this.alias = alias;
-            this.targetShortName = targetShortName;
+        Row(String str, String str2, boolean z, boolean z2, String str3, String str4, boolean z3) {
+            this.className = str;
+            this.label = str2;
+            this.exported = z;
+            this.alias = z2;
+            this.targetShortName = str3;
+            this.prediction = str4;
+            this.directlyOpenable = z3;
         }
     }
 
-    private ActivityList() {}
-
-    /** The class name's last segment: "com.foo.Bar" -> "Bar".
-     *  Inner classes keep their "$" part ("Outer$Inner"). A name
-     *  with no dot, or a null/empty name, comes back as-is ("" for
-     *  null), never throwing. */
-    public static String shortName(String className) {
-        if (className == null) return "";
-        int dot = className.lastIndexOf('.');
-        if (dot < 0 || dot == className.length() - 1) return className;
-        return className.substring(dot + 1);
+    private ActivityList() {
     }
 
-    /** The row label: the activity's own label when it has a
-     *  non-blank one, else the short class name. */
-    public static String displayLabel(String ownLabel, String className) {
-        if (ownLabel != null && ownLabel.trim().length() > 0) return ownLabel;
-        return shortName(className);
-    }
-
-    /** Shape + sort one app's declared activities into rows. A null
-     *  input or a null/empty component name yields no row for that
-     *  entry — the screen never shows a row it cannot launch by
-     *  name. The input list is never modified. */
-    public static List<Row> build(List<Raw> raw) {
-        List<Row> rows = new ArrayList<>();
-        if (raw == null) return rows;
-        for (Raw r : raw) {
-            if (r == null || r.name == null || r.name.isEmpty()) continue;
-            boolean alias = r.targetActivity != null && !r.targetActivity.isEmpty();
-            rows.add(new Row(r.name, displayLabel(r.ownLabel, r.name),
-                    r.exported, alias,
-                    alias ? shortName(r.targetActivity) : ""));
+    public static String shortName(String str) {
+        if (str == null) {
+            return "";
         }
-        Collections.sort(rows, new Comparator<Row>() {
-            @Override public int compare(Row a, Row b) {
-                int byLabel = String.CASE_INSENSITIVE_ORDER.compare(a.label, b.label);
-                if (byLabel != 0) return byLabel;
-                return a.className.compareTo(b.className);
+        int iLastIndexOf = str.lastIndexOf(46);
+        if (iLastIndexOf < 0 || iLastIndexOf == str.length() - 1) {
+            return str;
+        }
+        return str.substring(iLastIndexOf + 1);
+    }
+
+    public static String displayLabel(String str, String str2) {
+        return (str == null || str.trim().length() <= 0) ? shortName(str2) : str;
+    }
+
+    public static List<Row> build(List<Raw> list) {
+        ArrayList arrayList = new ArrayList();
+        if (list == null) {
+            return arrayList;
+        }
+        for (Raw raw : list) {
+            if (raw != null && raw.name != null && !raw.name.isEmpty()) {
+                boolean z = (raw.targetActivity == null || raw.targetActivity.isEmpty()) ? false : true;
+                arrayList.add(new Row(raw.name, displayLabel(raw.ownLabel, raw.name), raw.exported, z, z ? shortName(raw.targetActivity) : "", prediction(raw), directlyOpenable(raw)));
+            }
+        }
+        Collections.sort(arrayList, new Comparator<Row>() { // from class: app.control.launcher.ActivityList.1
+            @Override // java.util.Comparator
+            public int compare(Row row, Row row2) {
+                int iCompare = String.CASE_INSENSITIVE_ORDER.compare(row.label, row2.label);
+                return iCompare != 0 ? iCompare : row.className.compareTo(row2.className);
             }
         });
-        return rows;
+        return arrayList;
     }
 
-    /** The count line under the header: "3 activities · 2 openable".
-     *  Singular when the count is one; an empty list reports itself
-     *  as no activities, which the screen shows as its empty state
-     *  instead of this line. */
-    public static String summary(List<Row> rows) {
-        int total = rows == null ? 0 : rows.size();
-        int openable = 0;
-        if (rows != null) {
-            for (Row r : rows) if (r.exported) openable++;
+    public static boolean directlyOpenable(Raw raw) {
+        return raw != null && raw.exported && raw.componentEnabled && !raw.packageSuspended && (raw.permission == null || raw.permission.isEmpty() || raw.permissionHeld);
+    }
+
+    public static String prediction(Raw raw) {
+        if (raw == null) {
+            return "";
         }
-        return total + (total == 1 ? " activity · " : " activities · ")
-                + openable + " openable";
+        if (raw.packageSuspended) {
+            return "App suspended — tap: unsuspend (device owner) then launch roads";
+        }
+        if (!raw.componentEnabled) {
+            return "Component disabled — tap: enable via helper, then launch roads";
+        }
+        if (raw.exported) {
+            if (raw.permission == null || raw.permission.isEmpty()) {
+                return "Exported — tap to open";
+            }
+            if (raw.permissionHeld) {
+                return "Exported, guard permission held — tap to open";
+            }
+            if (raw.permissionGrantable) {
+                return "Exported, guarded by " + raw.permission + " — tap: grant it to Control, then open";
+            }
+            return "Exported, guarded by " + raw.permission + " (not grantable — signature-level); tap tries helper/shortcut/task roads";
+        }
+        if (raw.hasShortcut) {
+            return "Not exported, but a launcher shortcut targets it — tap tries shortcut road";
+        }
+        if (raw.debuggable) {
+            return "Not exported, app debuggable — tap tries run-as (app's own identity) road";
+        }
+        return "Not exported — shell lacks START_ANY_ACTIVITY; tap tries helper/bridge/shortcut/task roads, likely refused";
     }
 
-    /** The bridge-launch refusal dialog body (v1.38): the full
-     *  component name first, then the bridge's complete error
-     *  words, untruncated — the old result toast cut long
-     *  reasons off mid-sentence and disappeared, so the actual
-     *  refusal was unreadable. A null or blank error says
-     *  plainly that no reason was given, never a blank body. */
-    public static String refusalDialogBody(String pkg, String className,
-                                           String error) {
-        String component = (pkg == null ? "" : pkg) + "/"
-                + (className == null ? "" : className);
-        String reason = error == null ? "" : error.trim();
-        if (reason.isEmpty()) reason = "No reason was given.";
-        return component + "\n\n" + reason;
+    public static String summary(List<Row> list) {
+        int i = 0;
+        int size = list == null ? 0 : list.size();
+        if (list != null) {
+            Iterator<Row> it = list.iterator();
+            while (it.hasNext()) {
+                if (it.next().exported) {
+                    i++;
+                }
+            }
+        }
+        return size + (size == 1 ? " activity · " : " activities · ") + i + " openable";
+    }
+
+    public static String refusalDialogBody(String str, String str2, String str3) {
+        if (str == null) {
+            str = "";
+        }
+        if (str2 == null) {
+            str2 = "";
+        }
+        String str4 = str + SharePayload.PAGE_PATH + str2;
+        String strTrim = str3 != null ? str3.trim() : "";
+        if (strTrim.isEmpty()) {
+            strTrim = "No reason was given.";
+        }
+        return str4 + "\n\n" + ceilingNote(strTrim) + strTrim;
+    }
+
+    static String ceilingNote(String str) {
+        String lowerCase = str == null ? "" : str.toLowerCase();
+        if (lowerCase.contains("not exported") || lowerCase.contains("start_not_exported") || lowerCase.contains("not exported from uid")) {
+            return "This screen refuses even shell. It is non-exported, and shell (the identity Control's helper, Shizuku, and the bridge all run as) does not hold the START_ANY_ACTIVITY permission — so direct helper starts and bridge `am start` hit the same wall. Non-exported activities can only be started by the owning app, the system, or root. This is a hard Android ceiling, not a Control bug.\n\nExact words from each road tried:\n\n";
+        }
+        return "This refusal is not the non-exported ceiling — it may be fixable (helper or bridge down, a missing class, or a permission-guarded screen). Exact refusal words:\n\n";
     }
 }

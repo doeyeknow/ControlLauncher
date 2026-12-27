@@ -1,3 +1,4 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import android.app.Activity;
@@ -5,114 +6,133 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.CheckBox;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ListAdapter;
 import android.widget.ListView;
-import android.widget.TextView;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-/**
- * Generic multi-select app list. Extras: "pref_key" (which Prefs set to
- * edit) and "title". Changes save immediately.
- */
 public class AppPickerActivity extends ThemedActivity {
-
     public static final String EXTRA_KEY = "pref_key";
     public static final String EXTRA_TITLE = "title";
-
+    private PickerAdapter adapter;
+    private final List<InstalledApps.Entry> apps = new ArrayList();
     private String prefKey;
     private Set<String> selected;
-    private PickerAdapter adapter;
-    private final List<InstalledApps.Entry> apps = new ArrayList<>();
 
     void notifyChanged() {
-        if (adapter != null) adapter.notifyDataSetChanged();
+        if (this.adapter != null) {
+            this.adapter.notifyDataSetChanged();
+        }
     }
 
-    public static Intent intent(Activity from, String prefKey, String title) {
-        Intent i = new Intent(from, AppPickerActivity.class);
-        i.putExtra(EXTRA_KEY, prefKey);
-        i.putExtra(EXTRA_TITLE, title);
-        return i;
+    public static Intent intent(Activity activity, String str, String str2) {
+        Intent intent = new Intent(activity, (Class<?>) AppPickerActivity.class);
+        intent.putExtra(EXTRA_KEY, str);
+        intent.putExtra("title", str2);
+        return intent;
     }
 
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        prefKey = getIntent().getStringExtra(EXTRA_KEY);
-        LinearLayout root = Ui.column(this);
-        int pad = Ui.dp(this, 16);
-        root.setPadding(pad, Ui.dp(this, 16), pad, 0);
-        setContentView(root);
-
-        root.addView(Ui.screenTitle(this, getIntent().getStringExtra(EXTRA_TITLE)));
-        root.addView(Ui.body(this, "Changes save as you tap."));
-
-        selected = Prefs.getSet(this, prefKey);
-        apps.addAll(InstalledApps.all(this));
-
-        ListView list = new ListView(this);
-        list.setDivider(null);
-        adapter = new PickerAdapter();
-        list.setAdapter(adapter);
-        list.setOnItemClickListener((parent, view, pos, id) -> {
-            String pkg = apps.get(pos).pkg;
-            if (!selected.remove(pkg)) selected.add(pkg);
-            Prefs.putSet(this, prefKey, selected);
-            adapter.notifyDataSetChanged();
+    @Override // app.control.launcher.ThemedActivity, android.app.Activity
+    protected void onCreate(Bundle bundle) {
+        super.onCreate(bundle);
+        this.prefKey = getIntent().getStringExtra(EXTRA_KEY);
+        LinearLayout linearLayoutColumn = Ui.column(this);
+        int iDp = Ui.dp(this, 16.0f);
+        linearLayoutColumn.setPadding(iDp, Ui.dp(this, 16.0f), iDp, 0);
+        setContentView(linearLayoutColumn);
+        linearLayoutColumn.addView(Ui.settingsBackButton(this), Ui.wrap(0, 0, 0, 12, this));
+        linearLayoutColumn.addView(Ui.screenTitle(this, getIntent().getStringExtra("title")));
+        linearLayoutColumn.addView(Ui.body(this, "Changes save as you tap."));
+        this.selected = Prefs.getSet(this, this.prefKey);
+        List<InstalledApps.Entry> list = this.apps;
+        list.addAll(InstalledApps.all(this));
+        Surfaces289.prependChooserItems(this, list, this.prefKey);
+        ListView listView = new ListView(this);
+        listView.setDivider(null);
+        this.adapter = new PickerAdapter();
+        listView.setAdapter((ListAdapter) this.adapter);
+        listView.setOnItemClickListener(new AdapterView.OnItemClickListener() { // from class: app.control.launcher.AppPickerActivity$$ExternalSyntheticLambda0
+            @Override // android.widget.AdapterView.OnItemClickListener
+            public final void onItemClick(AdapterView adapterView, View view, int i, long j) {
+                AppPickerActivity.this.lambda$onCreate$0(adapterView, view, i, j);
+            }
         });
-        root.addView(list, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        linearLayoutColumn.addView(listView, new LinearLayout.LayoutParams(-1, 0, 1.0f));
     }
 
-    private class PickerAdapter extends BaseAdapter {
-        @Override public int getCount() { return apps.size(); }
-        @Override public Object getItem(int pos) { return apps.get(pos); }
-        @Override public long getItemId(int pos) { return pos; }
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$0(AdapterView adapterView, View view, int i, long j) {
+        String str = this.apps.get(i).pkg;
+        if (!this.selected.remove(str)) {
+            this.selected.add(str);
+        }
+        Prefs.putSet(this, this.prefKey, this.selected);
+        this.adapter.notifyDataSetChanged();
+    }
 
-        @Override
-        public View getView(int pos, View convert, ViewGroup parent) {
-            InstalledApps.Entry e = apps.get(pos);
-            LinearLayout row = new LinearLayout(AppPickerActivity.this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            row.setPadding(0, Ui.dp(AppPickerActivity.this, 8), 0, Ui.dp(AppPickerActivity.this, 8));
+    /* JADX INFO: Access modifiers changed from: private */
+    class PickerAdapter extends BaseAdapter {
+        private PickerAdapter() {
+        }
 
-            CheckBox cb = new CheckBox(AppPickerActivity.this);
-            cb.setChecked(selected.contains(e.pkg));
-            cb.setClickable(false);
-            // ROOT CAUSE of the v1 "can't select anything in the app
-            // lists" bug: this CheckBox was clickable=false but still
-            // FOCUSABLE (the default), and a focusable descendant inside
-            // an AbsListView row suppresses the list's item clicks —
-            // taps never reached the toggle code. Both flags must go.
-            cb.setFocusable(false);
-            cb.setFocusableInTouchMode(false);
-            row.addView(cb);
+        @Override // android.widget.Adapter
+        public int getCount() {
+            return AppPickerActivity.this.apps.size();
+        }
 
-            ImageView iv = new ImageView(AppPickerActivity.this);
-            iv.setImageDrawable(InstalledApps.iconFor(AppPickerActivity.this, e.pkg));
-            int sz = Ui.dp(AppPickerActivity.this, 36);
-            LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(sz, sz);
-            ip.setMargins(Ui.dp(AppPickerActivity.this, 8), 0, Ui.dp(AppPickerActivity.this, 12), 0);
-            row.addView(iv, ip);
+        @Override // android.widget.Adapter
+        public Object getItem(int i) {
+            return AppPickerActivity.this.apps.get(i);
+        }
 
-            TextView label = Ui.text(AppPickerActivity.this, e.label, 16, Ui.TEXT);
-            row.addView(label);
-            // Belt and suspenders: the row itself also handles the tap,
-            // so selection never depends on AbsListView click routing.
-            row.setOnClickListener(v -> {
-                String pkg = e.pkg;
-                if (!selected.remove(pkg)) selected.add(pkg);
-                Prefs.putSet(AppPickerActivity.this, prefKey, selected);
-                notifyChanged();
+        @Override // android.widget.Adapter
+        public long getItemId(int i) {
+            return i;
+        }
+
+        @Override // android.widget.Adapter
+        public View getView(int i, View view, ViewGroup viewGroup) {
+            final InstalledApps.Entry entry = (InstalledApps.Entry) AppPickerActivity.this.apps.get(i);
+            LinearLayout linearLayout = new LinearLayout(AppPickerActivity.this);
+            linearLayout.setOrientation(0);
+            linearLayout.setGravity(16);
+            linearLayout.setPadding(0, Ui.dp(AppPickerActivity.this, 8.0f), 0, Ui.dp(AppPickerActivity.this, 8.0f));
+            CheckBox checkBox = new CheckBox(AppPickerActivity.this);
+            checkBox.setChecked(AppPickerActivity.this.selected.contains(entry.pkg));
+            checkBox.setClickable(false);
+            checkBox.setFocusable(false);
+            checkBox.setFocusableInTouchMode(false);
+            linearLayout.addView(checkBox);
+            ImageView imageView = new ImageView(AppPickerActivity.this);
+            imageView.setImageDrawable(InstalledApps.iconFor(AppPickerActivity.this, entry.pkg));
+            int iDp = Ui.dp(AppPickerActivity.this, 36.0f);
+            LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(iDp, iDp);
+            layoutParams.setMargins(Ui.dp(AppPickerActivity.this, 8.0f), 0, Ui.dp(AppPickerActivity.this, 12.0f), 0);
+            linearLayout.addView(imageView, layoutParams);
+            linearLayout.addView(Ui.text(AppPickerActivity.this, entry.label, 16.0f, Ui.TEXT));
+            linearLayout.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.AppPickerActivity$PickerAdapter$$ExternalSyntheticLambda0
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view2) {
+                    PickerAdapter.this.lambda$getView$0(entry, view2);
+                }
             });
-            return row;
+            return linearLayout;
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$getView$0(InstalledApps.Entry entry, View view) {
+            String str = entry.pkg;
+            if (!AppPickerActivity.this.selected.remove(str)) {
+                AppPickerActivity.this.selected.add(str);
+            }
+            Prefs.putSet(AppPickerActivity.this, AppPickerActivity.this.prefKey, AppPickerActivity.this.selected);
+            AppPickerActivity.this.notifyChanged();
         }
     }
 }

@@ -1,583 +1,1372 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Iterator;
 import java.util.List;
+import java.util.zip.CRC32;
 
-/**
- * Acoustic modem (v1.8): keys travel by sound instead of QR codes.
- * Pure Java, no native code, no libraries — the manual build has no
- * NDK/Gradle, and the same code runs on the JVM harness.
- *
- * Modulation: dual-tone 16-ary FSK. Each symbol is one tone from a
- * low group and one from a high group, so one symbol carries one
- * nibble (4 bits). v1.26 moved the tones up to the high band, close
- * to ultrasonic (Adam: "audible and reliable but close to
- * ultrasonic"): 500 Hz apart on a 48 kHz sample rate, with no tone
- * a harmonic of another in the set:
- *
- *   low  = 14000, 14500, 15000, 15500 Hz  (nibble bits 3..2)
- *   high = 16000, 16500, 17000, 17500 Hz  (nibble bits 1..0)
- *
- * The wide spacing plus the Hann-weighted Goertzel window is what
- * buys clock-offset tolerance up here: absolute frequency error
- * scales with tone frequency, so the 200 Hz spacing of the voice
- * band would collapse under a 1% clock offset at 17 kHz (a 170 Hz
- * shift). The 500 Hz grid puts neighbors near the Hann window's
- * first null while a shifted tone stays inside the wide main
- * lobe; the harness proves the full impairment gate set at this
- * band (noise to 0 dB, echo, +/-1% clock, 0.05x amplitude), and
- * BUILD_NOTES records the band choice and the reasoning. Margin
- * beyond the gates: noise holds to -5 dB, amplitude to 0.02x;
- * clock offset fails past +/-1% (real phone crystals are
- * ~0.01%, so the gate keeps 100x margin).
- * Frames on this band are NOT decodable by v1.25 and older (which
- * listened at 1.25-2.75 kHz), and vice versa.
- *
- * Symbols are 32 ms (1536 samples at 48 kHz) with 4 ms
- * raised-cosine edge ramps, so a symbol survives a real room: the
- * direct path dominates at the close range the UI asks for, and
- * the ramps keep spectral splatter down. Robustness was chosen
- * over speed — a contact card takes about six seconds to play.
- *
- * Frame on the air (v1.26):
- *   [100 ms silence][8 preamble symbols: 0x0,0xF alternating]
- *   [sync 0x6, 0x9][type:1][length:1][payload][CRC-16/CCITT:2]
- *   [50 ms silence]
- * The TYPE byte is the packet type, announced in tones before the
- * payload (Adam's design): the listener knows what is arriving
- * before the payload finishes, and routes it to the right import
- * path. It always equals payload[0] — the AudioKeyPayload kind —
- * and the decoder refuses a frame whose type tones disagree with
- * the CRC-protected payload kind, so a flipped type tone can
- * never misroute a key. The length byte caps the payload at 200
- * bytes; key payloads are far smaller (see AudioKeyPayload).
- *
- * Decoding never assumes the sender's and receiver's sample clocks
- * agree: the decoder classifies the stream on a fine 64-sample grid
- * with Goertzel magnitudes (phase-insensitive, so a 1% clock offset
- * only shifts tones ~1% — far inside the 200 Hz spacing), then
- * segments the fine nibble stream into symbols by run length, which
- * follows the actual symbol boundaries instead of a predicted grid.
- * A CRC failure is reported, never a wrong payload — the sender
- * replays, the receiver keeps listening.
- */
 public final class AudioModem {
-
-    public static final int SAMPLE_RATE = 48000;
-    /** Samples per symbol: 32 ms at 48 kHz. */
-    public static final int SYMBOL_SAMPLES = 1536;
-    /** Fine-classification hop: 4 ms. */
+    private static final double AMP = 0.5d;
+    private static final double CHIME_AMP = 0.13d;
+    private static final int CHIME_ATTACK = 144;
+    public static final int CHIME_FUNDAMENTAL = 196;
+    private static final double CHIME_HARMONIC = 0.08d;
+    private static final int CHIME_RELEASE = 192;
+    public static final int CHIME_SYMBOL_SAMPLES = 720;
+    public static final int CHIME_WINDOW_SAMPLES = 720;
+    private static final double DOMINANCE = 1.4d;
+    private static final double ENERGY_FLOOR = 250.0d;
+    private static final double FAST_AMP = 0.22d;
+    private static final int FAST_BAND_CHIME = 2;
+    private static final int FAST_BAND_HIGH = 1;
+    private static final int FAST_BAND_HIGH92 = 4;
+    private static final int FAST_BAND_K12 = 6;
+    private static final int FAST_BAND_LOW = 0;
+    private static final int FAST_BAND_MID93 = 5;
+    private static final int FAST_BAND_NEAR = 3;
+    private static final double FAST_DOMINANCE = 1.08d;
+    public static final int FAST_LEAD_SILENCE = 1152;
+    private static final int FAST_RAMP = 48;
+    public static final int FAST_SYMBOL_SAMPLES = 576;
+    private static final int FAST_SYNC = 165;
+    public static final int FAST_TAIL_SILENCE = 960;
+    private static final int FAST_WINDOW_SAMPLES = 480;
+    private static final int FILE_BLOCK_SYNC = 165;
+    private static final int FILE_SYNC = 90;
+    private static final int FILE_SYNC_EVERY = 64;
     public static final int FINE_STEP = 192;
-    /** Goertzel window for one fine classification: 8 ms,
-     *  Hann-weighted (see goertzel). Short on purpose — at
-     *  14-17.5 kHz a long rectangular window's narrow main lobe
-     *  would lose a clock-shifted tone. */
+    private static final double HIGH92_AMP = 0.23d;
+    private static final int HIGH92_RAMP = 96;
+    public static final int HIGH92_SYMBOL_SAMPLES = 480;
+    public static final int HIGH92_WINDOW_SAMPLES = 480;
+    private static final double K12_AMP = 0.23d;
+    private static final int K12_RAMP = 48;
+    public static final int K12_SYMBOL_SAMPLES = 240;
+    public static final int K12_WINDOW_SAMPLES = 240;
+    public static final int LEAD_SILENCE = 4800;
+    public static final int MAX_FILE_BYTES = 8192;
+    public static final int MAX_PAYLOAD = 200;
+    private static final double MID93_AMP = 0.23d;
+    private static final int MID93_RAMP = 96;
+    public static final int MID93_SYMBOL_SAMPLES = 480;
+    public static final int MID93_WINDOW_SAMPLES = 480;
+    private static final double NEAR_AMP = 0.23d;
+    private static final int NEAR_RAMP = 96;
+    public static final int NEAR_SYMBOL_SAMPLES = 480;
+    public static final int NEAR_WINDOW_SAMPLES = 480;
+    private static final int RAMP = 192;
+    public static final int SAMPLE_RATE = 48000;
+    public static final int SYMBOL_SAMPLES = 1536;
+    private static final int SYNC_A = 6;
+    private static final int SYNC_B = 9;
+    public static final int TAIL_SILENCE = 2400;
     public static final int WINDOW_SAMPLES = 384;
     public static final int[] LOW_TONES = {14000, 14500, 15000, 15500};
-    public static final int[] HIGH_TONES = {16000, 16500, 17000, 17500};
-    public static final int LEAD_SILENCE = 4800; // 100 ms
-    public static final int TAIL_SILENCE = 2400; // 50 ms
-    public static final int MAX_PAYLOAD = 200;
+    public static final int[] HIGH_TONES = {VoicePlayer.SAMPLE_RATE, 16500, 17000, 17500};
+    public static final int[][] FAST_TONES = {new int[]{2000, 2250, 2500, 2750}, new int[]{AdbEndpoints.LOCALHOST_CONNECT_TIMEOUT_MS, 3250, 3500, 3750}, new int[]{LiveRelay.CHUNK_SAMPLES, 4250, 4500, 4750}, new int[]{5000, 5250, 5500, 5750}};
+    public static final int[][] FAST_TONES_HIGH = {new int[]{14000, 14250, 14500, 14750}, new int[]{15000, 15250, 15500, 15750}, new int[]{VoicePlayer.SAMPLE_RATE, 16250, 16500, 16750}, new int[]{17000, 17250, 17500, 17750}};
+    public static final int[][] NEAR_TONES = {new int[]{18000, 18125, 18250, 18375}, new int[]{18500, 18625, 18750, 18875}, new int[]{19000, 19125, 19250, 19375}, new int[]{19500, 19625, 19750, 19875}};
+    public static final int[][] HIGH92_TONES = {new int[]{12000, 12250, 12500, 12750}, new int[]{13000, 13250, 13500, 13750}, new int[]{14000, 14250, 14500, 14750}, new int[]{15000, 15250, 15500, 15750}};
+    public static final int[][] MID93_TONES = {new int[]{8000, 8250, 8500, 8750}, new int[]{9000, 9250, 9500, 9750}, new int[]{10000, 10250, 10500, 10750}, new int[]{11000, 11250, 11500, 11750}};
+    public static final int[][] K12_TONES = {new int[]{10125, 10375, 10625, 10875}, new int[]{11125, 11375, 11625, 11875}, new int[]{12125, 12375, 12625, 12875}, new int[]{13125, 13375, 13625, 13875}};
+    private static final int[] FILE_PREAMBLE = {255, 0, 255, 0};
+    private static final int FILE_HEADER_SYMBOLS = (((FILE_PREAMBLE.length + 1) + 1) + 2) + 4;
+    public static final int[][] CHIME_TONES = {new int[]{1568, 1764, 1960, 2156}, new int[]{2352, 2548, 2744, 2940}, new int[]{3136, 3332, 3528, 3724}, new int[]{3920, 4116, 4312, 4508}};
+    private static final int[] FAST_PREAMBLE = {0, 255, 0, 255};
+    private static final double[] FAST_HANN = buildFastHann(480);
+    private static final double[] CHIME_HANN = buildFastHann(720);
+    private static final double[] NEAR_HANN = buildFastHann(480);
+    private static final double[] HIGH92_HANN = buildFastHann(480);
+    private static final double[] MID93_HANN = buildFastHann(480);
+    private static final double[] K12_HANN = buildFastHann(240);
+    private static final double[] FAST_COEFF = buildFastCoeff(FAST_TONES);
+    private static final double[] FAST_COEFF_HIGH = buildFastCoeff(FAST_TONES_HIGH);
+    private static final double[] CHIME_COEFF = buildFastCoeff(CHIME_TONES);
+    private static final double[] NEAR_COEFF = buildFastCoeff(NEAR_TONES);
+    private static final double[] HIGH92_COEFF = buildFastCoeff(HIGH92_TONES);
+    private static final double[] MID93_COEFF = buildFastCoeff(MID93_TONES);
+    private static final double[] K12_COEFF = buildFastCoeff(K12_TONES);
+    private static final int[] PREAMBLE = {0, 15, 0, 15, 0, 15, 0, 15};
 
-    private static final int[] PREAMBLE = {0x0, 0xF, 0x0, 0xF, 0x0, 0xF, 0x0, 0xF};
-    private static final int SYNC_A = 0x6;
-    private static final int SYNC_B = 0x9;
-    private static final int RAMP = 192; // 4 ms raised-cosine edges
-    private static final double AMP = 0.5; // per tone; two tones sum to <= 1.0
-    /** Minimum window RMS (of 32768) for a window to count as signal. */
-    private static final double ENERGY_FLOOR = 250.0;
-    /** Winner must beat the runner-up in its group by this factor. */
-    private static final double DOMINANCE = 1.4;
-
-    private AudioModem() {}
-
-    // ---- CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF) ----
-
-    public static int crc16(byte[] data, int off, int len) {
-        int crc = 0xFFFF;
-        for (int i = 0; i < len; i++) {
-            crc ^= (data[off + i] & 0xFF) << 8;
-            for (int b = 0; b < 8; b++) {
-                crc = (crc & 0x8000) != 0 ? ((crc << 1) ^ 0x1021) : (crc << 1);
-                crc &= 0xFFFF;
-            }
+    private static double[] buildFastHann(int i) {
+        double[] dArr = new double[i];
+        for (int i2 = 0; i2 < i; i2++) {
+            dArr[i2] = (1.0d - Math.cos((((double) i2) * 6.283185307179586d) / ((double) (i - 1)))) * AMP;
         }
-        return crc;
+        return dArr;
     }
 
-    // ---- encode ----
+    /* JADX INFO: Access modifiers changed from: private */
+    public static int fastSymbolSamples(int i) {
+        if (i == 6) {
+            return 240;
+        }
+        if (i == 5 || i == 4 || i == 3) {
+            return 480;
+        }
+        if (i == 2) {
+            return 720;
+        }
+        return FAST_SYMBOL_SAMPLES;
+    }
 
-    /** Renders one symbol's tones into pcm at offset. Phase restarts
-     *  per symbol; the edge ramps hide the joins. */
-    private static void renderSymbol(short[] pcm, int off, int nibble) {
-        int fl = LOW_TONES[(nibble >> 2) & 3];
-        int fh = HIGH_TONES[nibble & 3];
-        double wl = 2.0 * Math.PI * fl / SAMPLE_RATE;
-        double wh = 2.0 * Math.PI * fh / SAMPLE_RATE;
-        for (int i = 0; i < SYMBOL_SAMPLES; i++) {
-            double env = 1.0;
-            if (i < RAMP) env = 0.5 * (1.0 - Math.cos(Math.PI * i / RAMP));
-            else if (i >= SYMBOL_SAMPLES - RAMP) {
-                env = 0.5 * (1.0 - Math.cos(Math.PI
-                        * (SYMBOL_SAMPLES - 1 - i) / RAMP));
+    private static int fastWindowSamples(int i) {
+        if (i == 6) {
+            return 240;
+        }
+        return (i == 5 || i == 4 || i == 3 || i != 2) ? 480 : 720;
+    }
+
+    private static double[] fastHann(int i) {
+        if (i == 6) {
+            return K12_HANN;
+        }
+        if (i == 5) {
+            return MID93_HANN;
+        }
+        if (i == 4) {
+            return HIGH92_HANN;
+        }
+        if (i == 3) {
+            return NEAR_HANN;
+        }
+        return i == 2 ? CHIME_HANN : FAST_HANN;
+    }
+
+    private static double[] fastCoeffs(int i) {
+        if (i == 6) {
+            return K12_COEFF;
+        }
+        if (i == 5) {
+            return MID93_COEFF;
+        }
+        if (i == 4) {
+            return HIGH92_COEFF;
+        }
+        if (i == 3) {
+            return NEAR_COEFF;
+        }
+        if (i == 2) {
+            return CHIME_COEFF;
+        }
+        return i == 1 ? FAST_COEFF_HIGH : FAST_COEFF;
+    }
+
+    private static double[] buildFastCoeff(int[][] iArr) {
+        double[] dArr = new double[16];
+        for (int i = 0; i < 4; i++) {
+            for (int i2 = 0; i2 < 4; i2++) {
+                dArr[(i * 4) + i2] = Math.cos((((double) iArr[i][i2]) * 6.283185307179586d) / 48000.0d) * 2.0d;
             }
-            double v = AMP * (Math.sin(wl * i) + Math.sin(wh * i)) * env;
-            pcm[off + i] = (short) Math.round(v * 32767.0);
+        }
+        return dArr;
+    }
+
+    private AudioModem() {
+    }
+
+    public static int crc16(byte[] bArr, int i, int i2) {
+        int i3 = 65535;
+        for (int i4 = 0; i4 < i2; i4++) {
+            i3 ^= (bArr[i + i4] & 255) << 8;
+            for (int i5 = 0; i5 < 8; i5++) {
+                int i6 = 32768 & i3;
+                int i7 = i3 << 1;
+                if (i6 != 0) {
+                    i7 ^= 4129;
+                }
+                i3 = i7 & 65535;
+            }
+        }
+        return i3;
+    }
+
+    private static void renderSymbol(short[] sArr, int i, int i2) {
+        double d = (((double) LOW_TONES[(i2 >> 2) & 3]) * 6.283185307179586d) / 48000.0d;
+        double d2 = (((double) HIGH_TONES[i2 & 3]) * 6.283185307179586d) / 48000.0d;
+        for (int i3 = 0; i3 < 1536; i3++) {
+            double dCos = 1.0d;
+            if (i3 < 192) {
+                dCos = (1.0d - Math.cos((((double) i3) * 3.141592653589793d) / 192.0d)) * AMP;
+            } else if (i3 >= 1344) {
+                dCos = (1.0d - Math.cos((((double) (1535 - i3)) * 3.141592653589793d) / 192.0d)) * AMP;
+            }
+            double d3 = i3;
+            sArr[i + i3] = (short) Math.round((Math.sin(d * d3) + Math.sin(d3 * d2)) * AMP * dCos * 32767.0d);
         }
     }
 
-    /** Encodes a payload to PCM, or null when the payload is empty
-     *  or over MAX_PAYLOAD. The type tones carry payload[0] — the
-     *  AudioKeyPayload kind — so the type is announced before the
-     *  payload and cross-checked against it on decode. */
-    public static short[] encode(byte[] payload) {
-        if (payload == null || payload.length == 0 || payload.length > MAX_PAYLOAD) {
+    public static short[] encode(byte[] bArr) {
+        if (bArr == null || bArr.length == 0 || bArr.length > 200) {
             return null;
         }
-        int frameLen = 1 + payload.length + 2;
-        byte[] frame = new byte[frameLen];
-        frame[0] = (byte) payload.length;
-        System.arraycopy(payload, 0, frame, 1, payload.length);
-        int crc = crc16(frame, 0, 1 + payload.length);
-        frame[frameLen - 2] = (byte) (crc >> 8);
-        frame[frameLen - 1] = (byte) crc;
-
-        int type = payload[0] & 0xFF;
-        int symbols = PREAMBLE.length + 2 + 2 + frameLen * 2;
-        short[] pcm = new short[LEAD_SILENCE + symbols * SYMBOL_SAMPLES + TAIL_SILENCE];
-        int pos = LEAD_SILENCE;
-        for (int n : PREAMBLE) {
-            renderSymbol(pcm, pos, n);
-            pos += SYMBOL_SAMPLES;
+        int length = bArr.length + 1 + 2;
+        byte[] bArr2 = new byte[length];
+        bArr2[0] = (byte) bArr.length;
+        System.arraycopy(bArr, 0, bArr2, 1, bArr.length);
+        int iCrc16 = crc16(bArr2, 0, bArr.length + 1);
+        bArr2[length - 2] = (byte) (iCrc16 >> 8);
+        bArr2[length - 1] = (byte) iCrc16;
+        int i = bArr[0] & 255;
+        int length2 = (PREAMBLE.length + 2 + 2 + (length * 2)) * SYMBOL_SAMPLES;
+        int i2 = LEAD_SILENCE;
+        short[] sArr = new short[length2 + LEAD_SILENCE + TAIL_SILENCE];
+        for (int i3 : PREAMBLE) {
+            renderSymbol(sArr, i2, i3);
+            i2 += SYMBOL_SAMPLES;
         }
-        renderSymbol(pcm, pos, SYNC_A);
-        pos += SYMBOL_SAMPLES;
-        renderSymbol(pcm, pos, SYNC_B);
-        pos += SYMBOL_SAMPLES;
-        renderSymbol(pcm, pos, (type >> 4) & 0xF);
-        pos += SYMBOL_SAMPLES;
-        renderSymbol(pcm, pos, type & 0xF);
-        pos += SYMBOL_SAMPLES;
-        for (int i = 0; i < frameLen; i++) {
-            renderSymbol(pcm, pos, (frame[i] >> 4) & 0xF);
-            pos += SYMBOL_SAMPLES;
-            renderSymbol(pcm, pos, frame[i] & 0xF);
-            pos += SYMBOL_SAMPLES;
+        renderSymbol(sArr, i2, 6);
+        int i4 = i2 + SYMBOL_SAMPLES;
+        renderSymbol(sArr, i4, 9);
+        int i5 = i4 + SYMBOL_SAMPLES;
+        renderSymbol(sArr, i5, (i >> 4) & 15);
+        int i6 = i5 + SYMBOL_SAMPLES;
+        renderSymbol(sArr, i6, i & 15);
+        int i7 = i6 + SYMBOL_SAMPLES;
+        for (int i8 = 0; i8 < length; i8++) {
+            renderSymbol(sArr, i7, (bArr2[i8] >> 4) & 15);
+            int i9 = i7 + SYMBOL_SAMPLES;
+            renderSymbol(sArr, i9, bArr2[i8] & 15);
+            i7 = i9 + SYMBOL_SAMPLES;
         }
-        return pcm;
+        return sArr;
     }
 
-    /** Air time of an encoded payload, in milliseconds. */
-    public static int airTimeMs(byte[] payload) {
-        if (payload == null) return 0;
-        int frameLen = 1 + payload.length + 2;
-        int symbols = PREAMBLE.length + 2 + 2 + frameLen * 2;
-        int samples = LEAD_SILENCE + symbols * SYMBOL_SAMPLES + TAIL_SILENCE;
-        return (int) Math.round(samples * 1000.0 / SAMPLE_RATE);
-    }
-
-    // ---- Goertzel ----
-
-    /** Magnitude of one tone over pcm[off, off+len), Hann-weighted.
-     *  The Hann window's wide main lobe (null-to-null 4/T) is what
-     *  keeps a clock-shifted high-band tone readable, while the
-     *  500 Hz tone grid puts neighbors near the first null. */
-    static double goertzel(short[] pcm, int off, int len, int freq) {
-        double w = 2.0 * Math.PI * freq / SAMPLE_RATE;
-        double coeff = 2.0 * Math.cos(w);
-        double s1 = 0, s2 = 0;
-        for (int i = 0; i < len; i++) {
-            double hann = 0.5 * (1.0 - Math.cos(2.0 * Math.PI * i / (len - 1)));
-            double s0 = pcm[off + i] * hann + coeff * s1 - s2;
-            s2 = s1;
-            s1 = s0;
+    public static int airTimeMs(byte[] bArr) {
+        if (bArr == null) {
+            return 0;
         }
-        double mag2 = s1 * s1 + s2 * s2 - coeff * s1 * s2;
-        return Math.sqrt(Math.max(0.0, mag2));
+        return (int) Math.round((((double) ((((((PREAMBLE.length + 2) + 2) + (((bArr.length + 1) + 2) * 2)) * SYMBOL_SAMPLES) + LEAD_SILENCE) + TAIL_SILENCE)) * 1000.0d) / 48000.0d);
     }
 
-    /** Classifies one fine window starting at off: the nibble, or -1
-     *  when the window is too quiet or no tone pair dominates. */
-    static int classify(short[] pcm, int off) {
-        double energy = 0;
-        for (int i = 0; i < WINDOW_SAMPLES; i++) {
-            double v = pcm[off + i];
-            energy += v * v;
+    private static void renderFastSymbol(short[] sArr, int i, int i2, int[][] iArr) {
+        renderFastSymbol(sArr, i, i2, iArr, FAST_SYMBOL_SAMPLES, 48, FAST_AMP);
+    }
+
+    private static void renderFastSymbol(short[] sArr, int i, int i2, int[][] iArr, int i3, int i4, double d) {
+        int[] iArr2 = new int[4];
+        for (int i5 = 0; i5 < 4; i5++) {
+            iArr2[i5] = iArr[i5][(i2 >> (6 - (i5 * 2))) & 3];
         }
-        double rms = Math.sqrt(energy / WINDOW_SAMPLES);
-        if (rms < ENERGY_FLOOR) return -1;
-        double[] low = new double[4];
-        double[] high = new double[4];
-        for (int i = 0; i < 4; i++) low[i] = goertzel(pcm, off, WINDOW_SAMPLES, LOW_TONES[i]);
-        for (int i = 0; i < 4; i++) high[i] = goertzel(pcm, off, WINDOW_SAMPLES, HIGH_TONES[i]);
-        int li = argmax(low);
-        int hi = argmax(high);
-        if (!dominant(low, li) || !dominant(high, hi)) return -1;
-        return (li << 2) | hi;
-    }
-
-    private static int argmax(double[] a) {
-        int best = 0;
-        for (int i = 1; i < a.length; i++) if (a[i] > a[best]) best = i;
-        return best;
-    }
-
-    private static boolean dominant(double[] a, int winner) {
-        double second = 0;
-        for (int i = 0; i < a.length; i++) {
-            if (i != winner && a[i] > second) second = a[i];
+        for (int i6 = 0; i6 < i3; i6++) {
+            double dCos = 1.0d;
+            if (i6 < i4) {
+                dCos = (1.0d - Math.cos((((double) i6) * 3.141592653589793d) / ((double) i4))) * AMP;
+            } else if (i6 >= i3 - i4) {
+                dCos = (1.0d - Math.cos((((double) ((i3 - 1) - i6)) * 3.141592653589793d) / ((double) i4))) * AMP;
+            }
+            double dSin = 0.0d;
+            for (int i7 = 0; i7 < 4; i7++) {
+                dSin += Math.sin(((((double) iArr2[i7]) * 6.283185307179586d) * ((double) i6)) / 48000.0d);
+            }
+            sArr[i + i6] = (short) Math.round(dSin * d * dCos * 32767.0d);
         }
-        return a[winner] > DOMINANCE * second;
     }
 
-    // ---- streaming decoder ----
+    private static void renderChimeSymbol(short[] sArr, int i, int i2) {
+        double dCos;
+        int[] iArr = new int[4];
+        for (int i3 = 0; i3 < 4; i3++) {
+            iArr[i3] = CHIME_TONES[i3][(i2 >> (6 - (i3 * 2))) & 3];
+        }
+        int i4 = 0;
+        while (i4 < 720) {
+            double dCos2 = 1.0d;
+            if (i4 < CHIME_ATTACK) {
+                dCos = (1.0d - Math.cos((((double) i4) * 3.141592653589793d) / 144.0d)) * AMP;
+            } else {
+                dCos = 1.0d;
+            }
+            double dExp = (Math.exp(((double) (-Math.max(0, i4 - 144))) / 360.0d) * 0.28d) + 0.72d;
+            if (i4 >= 528) {
+                dCos2 = (1.0d - Math.cos((((double) (719 - i4)) * 3.141592653589793d) / 192.0d)) * AMP;
+            }
+            double d = dCos * dExp * dCos2;
+            int i5 = i + i4;
+            double dSin = 0.0d;
+            for (int i6 = 0; i6 < 4; i6++) {
+                double d2 = ((((double) iArr[i6]) * 6.283185307179586d) * ((double) i5)) / 48000.0d;
+                dSin += Math.sin(d2) + (Math.sin(d2 * 2.0d) * CHIME_HARMONIC);
+            }
+            sArr[i5] = (short) Math.round(dSin * CHIME_AMP * d * 32767.0d);
+            i4++;
+            iArr = iArr;
+        }
+    }
+
+    public static short[] encodeFast(byte[] bArr) {
+        return encodeFastBand(bArr, 6);
+    }
+
+    public static short[] encodeFastLegacyMid93(byte[] bArr) {
+        return encodeFastBand(bArr, 5);
+    }
+
+    public static short[] encodeFastLegacyHigh92(byte[] bArr) {
+        return encodeFastBand(bArr, 4);
+    }
+
+    public static short[] encodeFastLegacyNear(byte[] bArr) {
+        return encodeFastBand(bArr, 3);
+    }
+
+    public static short[] encodeFastLegacyChime(byte[] bArr) {
+        return encodeFastBand(bArr, 2);
+    }
+
+    public static short[] encodeFastLegacyLow(byte[] bArr) {
+        return encodeFastBand(bArr, 0);
+    }
+
+    public static short[] encodeFastHigh(byte[] bArr) {
+        return encodeFastBand(bArr, 1);
+    }
+
+    private static void renderBandSymbol(short[] sArr, int i, int i2, int i3, int[][] iArr) {
+        if (i3 != 2) {
+            if (i3 == 6) {
+                renderFastSymbol(sArr, i, i2, iArr, 240, 48, 0.23d);
+                return;
+            }
+            if (i3 == 5) {
+                renderFastSymbol(sArr, i, i2, iArr, 480, 96, 0.23d);
+                return;
+            }
+            if (i3 == 4) {
+                renderFastSymbol(sArr, i, i2, iArr, 480, 96, 0.23d);
+                return;
+            } else if (i3 == 3) {
+                renderFastSymbol(sArr, i, i2, iArr, 480, 96, 0.23d);
+                return;
+            } else {
+                renderFastSymbol(sArr, i, i2, iArr);
+                return;
+            }
+        }
+        renderChimeSymbol(sArr, i, i2);
+    }
+
+    private static short[] encodeFastBand(byte[] bArr, int i) {
+        int[][] iArr;
+        if (bArr == null || bArr.length == 0 || bArr.length > 200) {
+            return null;
+        }
+        int length = bArr.length + 1 + 2;
+        byte[] bArr2 = new byte[length];
+        bArr2[0] = (byte) bArr.length;
+        System.arraycopy(bArr, 0, bArr2, 1, bArr.length);
+        int iCrc16 = crc16(bArr2, 0, bArr.length + 1);
+        bArr2[length - 2] = (byte) (iCrc16 >> 8);
+        bArr2[length - 1] = (byte) iCrc16;
+        int iFastSymbolSamples = fastSymbolSamples(i);
+        if (i == 6) {
+            iArr = K12_TONES;
+        } else if (i == 5) {
+            iArr = MID93_TONES;
+        } else if (i == 4) {
+            iArr = HIGH92_TONES;
+        } else if (i == 3) {
+            iArr = NEAR_TONES;
+        } else {
+            iArr = i == 1 ? FAST_TONES_HIGH : FAST_TONES;
+        }
+        int length2 = (FAST_PREAMBLE.length + 1 + 1 + length) * iFastSymbolSamples;
+        int i2 = FAST_LEAD_SILENCE;
+        short[] sArr = new short[length2 + FAST_LEAD_SILENCE + FAST_TAIL_SILENCE];
+        for (int i3 : FAST_PREAMBLE) {
+            renderBandSymbol(sArr, i2, i3, i, iArr);
+            i2 += iFastSymbolSamples;
+        }
+        renderBandSymbol(sArr, i2, 165, i, iArr);
+        int i4 = i2 + iFastSymbolSamples;
+        renderBandSymbol(sArr, i4, bArr[0] & 255, i, iArr);
+        int i5 = i4 + iFastSymbolSamples;
+        for (int i6 = 0; i6 < length; i6++) {
+            renderBandSymbol(sArr, i5, bArr2[i6] & 255, i, iArr);
+            i5 += iFastSymbolSamples;
+        }
+        return sArr;
+    }
+
+    public static int airTimeFastMs(byte[] bArr) {
+        if (bArr == null) {
+            return 0;
+        }
+        return (int) Math.round((((double) ((((((FAST_PREAMBLE.length + 1) + 1) + ((bArr.length + 1) + 2)) * 240) + FAST_LEAD_SILENCE) + FAST_TAIL_SILENCE)) * 1000.0d) / 48000.0d);
+    }
+
+    public static short[] encodeCardFile(byte[] bArr) {
+        if (bArr == null || bArr.length == 0 || bArr.length > 8192) {
+            return null;
+        }
+        CRC32 crc32 = new CRC32();
+        crc32.update(bArr);
+        int value = (int) crc32.getValue();
+        int length = (FILE_HEADER_SYMBOLS + bArr.length + (((bArr.length + 64) - 1) / 64)) * 240;
+        int i = FAST_LEAD_SILENCE;
+        short[] sArr = new short[length + FAST_LEAD_SILENCE + FAST_TAIL_SILENCE];
+        for (int i2 : FILE_PREAMBLE) {
+            renderBandSymbol(sArr, i, i2, 6, K12_TONES);
+            i += 240;
+        }
+        renderBandSymbol(sArr, i, 90, 6, K12_TONES);
+        int i3 = i + 240;
+        renderBandSymbol(sArr, i3, 8, 6, K12_TONES);
+        int i4 = i3 + 240;
+        int[] iArr = {(bArr.length >> 8) & 255, bArr.length & 255, (value >> 24) & 255, (value >> 16) & 255, (value >> 8) & 255, value & 255};
+        for (int i5 = 0; i5 < 6; i5++) {
+            renderBandSymbol(sArr, i4, iArr[i5], 6, K12_TONES);
+            i4 += 240;
+        }
+        for (int i6 = 0; i6 < bArr.length; i6++) {
+            if (i6 % 64 == 0) {
+                renderBandSymbol(sArr, i4, 165, 6, K12_TONES);
+                i4 += 240;
+            }
+            renderBandSymbol(sArr, i4, bArr[i6] & 255, 6, K12_TONES);
+            i4 += 240;
+        }
+        return sArr;
+    }
+
+    public static int airTimeCardFileMs(byte[] bArr) {
+        if (bArr == null) {
+            return 0;
+        }
+        return (int) Math.round((((double) (((((FILE_HEADER_SYMBOLS + bArr.length) + (((bArr.length + 64) - 1) / 64)) * 240) + FAST_LEAD_SILENCE) + FAST_TAIL_SILENCE)) * 1000.0d) / 48000.0d);
+    }
+
+    static double goertzel(short[] sArr, int i, int i2, int i3) {
+        double dCos = Math.cos((((double) i3) * 6.283185307179586d) / 48000.0d) * 2.0d;
+        int i4 = 0;
+        double d = 0.0d;
+        double d2 = 0.0d;
+        while (i4 < i2) {
+            double dCos2 = ((((double) sArr[i + i4]) * ((1.0d - Math.cos((((double) i4) * 6.283185307179586d) / ((double) (i2 - 1)))) * AMP)) + (dCos * d)) - d2;
+            i4++;
+            d2 = d;
+            d = dCos2;
+        }
+        return Math.sqrt(Math.max(0.0d, ((d * d) + (d2 * d2)) - ((dCos * d) * d2)));
+    }
+
+    static int classify(short[] sArr, int i) {
+        double d = 0.0d;
+        for (int i2 = 0; i2 < 384; i2++) {
+            double d2 = sArr[i + i2];
+            d += d2 * d2;
+        }
+        if (Math.sqrt(d / 384.0d) < ENERGY_FLOOR) {
+            return -1;
+        }
+        double[] dArr = new double[4];
+        double[] dArr2 = new double[4];
+        for (int i3 = 0; i3 < 4; i3++) {
+            dArr[i3] = goertzel(sArr, i, WINDOW_SAMPLES, LOW_TONES[i3]);
+        }
+        for (int i4 = 0; i4 < 4; i4++) {
+            dArr2[i4] = goertzel(sArr, i, WINDOW_SAMPLES, HIGH_TONES[i4]);
+        }
+        int iArgmax = argmax(dArr);
+        int iArgmax2 = argmax(dArr2);
+        if (dominant(dArr, iArgmax) && dominant(dArr2, iArgmax2)) {
+            return (iArgmax << 2) | iArgmax2;
+        }
+        return -1;
+    }
+
+    private static int argmax(double[] dArr) {
+        int i = 0;
+        for (int i2 = 1; i2 < dArr.length; i2++) {
+            if (dArr[i2] > dArr[i]) {
+                i = i2;
+            }
+        }
+        return i;
+    }
+
+    private static boolean dominant(double[] dArr, int i) {
+        double d = 0.0d;
+        for (int i2 = 0; i2 < dArr.length; i2++) {
+            if (i2 != i && dArr[i2] > d) {
+                d = dArr[i2];
+            }
+        }
+        return dArr[i] > d * DOMINANCE;
+    }
+
+    private static boolean dominantFast(double[] dArr, int i) {
+        double d = 0.0d;
+        for (int i2 = 0; i2 < dArr.length; i2++) {
+            if (i2 != i && dArr[i2] > d) {
+                d = dArr[i2];
+            }
+        }
+        return dArr[i] > d * FAST_DOMINANCE;
+    }
+
+    private static final class FastClass {
+        final double conf;
+        final long start;
+        final int value;
+
+        FastClass(int i, double d, long j) {
+            this.value = i;
+            this.conf = d;
+            this.start = j;
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static double fastGoertzel(short[] sArr, int i, int i2, double[] dArr, double[] dArr2) {
+        double d = dArr[i2];
+        int i3 = 0;
+        double d2 = 0.0d;
+        double d3 = 0.0d;
+        while (i3 < dArr2.length) {
+            double d4 = ((((double) sArr[i + i3]) * dArr2[i3]) + (d * d2)) - d3;
+            i3++;
+            d3 = d2;
+            d2 = d4;
+        }
+        return Math.sqrt(Math.max(0.0d, ((d2 * d2) + (d3 * d3)) - ((d * d2) * d3)));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static FastClass classifyFast(short[] sArr, int i, long j, int i2) {
+        double[] dArrFastCoeffs = fastCoeffs(i2);
+        double[] dArrFastHann = fastHann(i2);
+        int iFastWindowSamples = fastWindowSamples(i2);
+        int iFastSymbolSamples = i + ((fastSymbolSamples(i2) - iFastWindowSamples) / 2);
+        if (iFastSymbolSamples < 0 || iFastSymbolSamples + iFastWindowSamples > sArr.length) {
+            return null;
+        }
+        double d = 0.0d;
+        for (int i3 = 0; i3 < iFastWindowSamples; i3++) {
+            double d2 = sArr[iFastSymbolSamples + i3];
+            d += d2 * d2;
+        }
+        if (Math.sqrt(d / ((double) iFastWindowSamples)) < ENERGY_FLOOR) {
+            return null;
+        }
+        double dLog = 0.0d;
+        int i4 = 0;
+        for (int i5 = 0; i5 < 4; i5++) {
+            double[] dArr = new double[4];
+            for (int i6 = 0; i6 < 4; i6++) {
+                dArr[i6] = fastGoertzel(sArr, iFastSymbolSamples, (i5 * 4) + i6, dArrFastCoeffs, dArrFastHann);
+            }
+            int iArgmax = argmax(dArr);
+            if (!dominantFast(dArr, iArgmax)) {
+                return null;
+            }
+            double d3 = 0.0d;
+            for (int i7 = 0; i7 < 4; i7++) {
+                if (i7 != iArgmax && dArr[i7] > d3) {
+                    d3 = dArr[i7];
+                }
+            }
+            dLog += Math.log((dArr[iArgmax] + 1.0d) / (d3 + 1.0d));
+            i4 |= iArgmax << (6 - (i5 * 2));
+        }
+        return new FastClass(i4, dLog, j);
+    }
 
     public static final class Decoder {
-
-        public interface Listener {
-            /** A frame decoded and CRC-verified, with the type its
-             *  initial tones announced (always equal to
-             *  payload[0]; a mismatch is a CRC error, never a
-             *  delivery). */
-            void onFrame(int type, byte[] payload);
-            /** The type tones were read, before the payload
-             *  finished arriving — the UI can name what is coming.
-             *  Fires at most once per frame, only once the type
-             *  symbols are settled behind a valid length read. */
-            void onTypeHeard(int type);
-            /** A frame-shaped transmission failed its CRC — the
-             *  payload is NOT delivered; the sender should replay. */
-            void onCrcError();
-        }
-
+        private static final int DATA = 2;
         private static final int SEARCH = 0;
         private static final int SYNC = 1;
-        private static final int DATA = 2;
-
         private final Listener listener;
         private short[] buf = new short[65536];
-        /** Absolute sample index of buf[0]. */
         private long baseAbs = 0;
         private int len = 0;
         private long fed = 0;
-
-        private int state = SEARCH;
-        /** Absolute position of the next fine window to classify. */
+        private int state = 0;
         private long nextFine = 0;
-        /** Fine classifications, oldest first: nibble per step, -1 unclear. */
-        private final List<Integer> fine = new ArrayList<>();
-        /** Absolute position of fine.get(0). */
+        private final List<Integer> fine = new ArrayList();
         private long fineBase = 0;
-        /** Runs derived from the fine stream: {symbol, span in fine
-         *  steps, clear steps}. Span runs from the run's first clear
-         *  step to the next run's first clear step, so the unclear
-         *  boundary steps belong to a run instead of vanishing —
-         *  under echo, boundary windows go unclear, and counting
-         *  only clear steps under-measures every symbol. */
-        private final List<int[]> runs = new ArrayList<>();
-
-        private double finePerSymbol = 8.0; // SYMBOL_SAMPLES / FINE_STEP, refined from preamble
+        private final List<int[]> runs = new ArrayList();
+        private double finePerSymbol = 8.0d;
         private long dataStartAbs = -1;
         private long dataDeadlineAbs = -1;
-        private int runCursor = 0; // runs consumed while segmenting DATA
+        private int runCursor = 0;
         private boolean typeAnnounced = false;
+        private long fastSearchFrom = 0;
+        private long fastAnnouncedStart = -1;
+        private long fileSearchFrom = 0;
+        private long fileAnnouncedStart = -1;
+        private long fileActiveStart = -1;
+        private double fileNextExpected = 0.0d;
+        private double filePeriod = 240.0d;
+        private long filePrevSyncStart = -1;
+        private long fileSegmentStart = -1;
+        private int fileBlockPos = 0;
+        private int fileLastBlockLen = 0;
+        private boolean fileExpectSync = true;
+        private int fileTotalLen = 0;
+        private int fileWantCrc = 0;
+        private byte[] fileData = null;
+        private int fileIndex = 0;
+        private double level = 0.0d;
 
-        private double level = 0;
+        public interface Listener {
+            void onCrcError();
+
+            void onFrame(int i, byte[] bArr);
+
+            void onTypeHeard(int i);
+        }
 
         public Decoder(Listener listener) {
             this.listener = listener;
         }
 
-        /** Smoothed 0..1 level of recently fed audio, for a UI meter. */
         public double level() {
-            return level;
+            return this.level;
         }
 
         public void reset() {
-            len = 0;
-            baseAbs = fed;
-            state = SEARCH;
-            nextFine = fed;
-            fine.clear();
-            fineBase = fed;
-            runs.clear();
-            finePerSymbol = 8.0;
-            dataStartAbs = -1;
-            runCursor = 0;
-            typeAnnounced = false;
+            this.len = 0;
+            this.baseAbs = this.fed;
+            this.state = 0;
+            this.nextFine = this.fed;
+            this.fine.clear();
+            this.fineBase = this.fed;
+            this.runs.clear();
+            this.finePerSymbol = 8.0d;
+            this.dataStartAbs = -1L;
+            this.runCursor = 0;
+            this.typeAnnounced = false;
+            this.fastSearchFrom = this.fed;
+            this.fastAnnouncedStart = -1L;
+            this.fileSearchFrom = this.fed;
+            this.fileAnnouncedStart = -1L;
+            this.fileActiveStart = -1L;
+            this.fileData = null;
+            this.fileIndex = 0;
         }
 
-        public void feed(short[] pcm, int off, int count) {
-            if (pcm == null || count <= 0) return;
-            ensureCapacity(count);
-            System.arraycopy(pcm, off, buf, len, count);
-            len += count;
-            fed += count;
-            double energy = 0;
-            for (int i = 0; i < count; i++) {
-                double v = pcm[off + i];
-                energy += v * v;
+        public void feed(short[] sArr, int i, int i2) {
+            if (sArr == null || i2 <= 0) {
+                return;
             }
-            double rms = Math.sqrt(energy / count) / 32768.0;
-            level = 0.7 * level + 0.3 * Math.min(1.0, rms * 3.0);
+            ensureCapacity(i2);
+            System.arraycopy(sArr, i, this.buf, this.len, i2);
+            this.len += i2;
+            this.fed += (long) i2;
+            double d = 0.0d;
+            for (int i3 = 0; i3 < i2; i3++) {
+                double d2 = sArr[i + i3];
+                d += d2 * d2;
+            }
+            this.level = (this.level * 0.7d) + (Math.min(1.0d, (Math.sqrt(d / ((double) i2)) / 32768.0d) * 3.0d) * 0.3d);
             process();
             compact();
         }
 
-        private void ensureCapacity(int extra) {
-            if (len + extra <= buf.length) return;
-            int need = len + extra;
-            int grown = buf.length;
-            while (grown < need) grown *= 2;
-            short[] next = new short[grown];
-            System.arraycopy(buf, 0, next, 0, len);
-            buf = next;
+        private void ensureCapacity(int i) {
+            if (this.len + i <= this.buf.length) {
+                return;
+            }
+            int i2 = this.len + i;
+            int length = this.buf.length;
+            while (length < i2) {
+                length *= 2;
+            }
+            short[] sArr = new short[length];
+            System.arraycopy(this.buf, 0, sArr, 0, this.len);
+            this.buf = sArr;
         }
 
-        /** Drops fully consumed audio, keeping a small overlap so a
-         *  frame straddling the cut is never lost. */
         private void compact() {
-            long keepFrom = Math.min(nextFine, dataStartAbs < 0 ? Long.MAX_VALUE : dataStartAbs);
-            keepFrom = Math.min(keepFrom, fineBase);
-            long dropUntil = keepFrom - 2048;
-            if (dropUntil <= baseAbs + 8192) return;
-            int drop = (int) (dropUntil - baseAbs);
-            if (drop <= 0 || drop >= len) return;
-            System.arraycopy(buf, drop, buf, 0, len - drop);
-            len -= drop;
-            baseAbs += drop;
+            int i;
+            long jMin = Math.min(Math.min(Math.min(Math.min(this.nextFine, this.dataStartAbs < 0 ? Long.MAX_VALUE : this.dataStartAbs), this.fineBase), this.fastSearchFrom), this.fileSearchFrom) - 2048;
+            if (jMin <= this.baseAbs + 8192 || (i = (int) (jMin - this.baseAbs)) <= 0 || i >= this.len) {
+                return;
+            }
+            System.arraycopy(this.buf, i, this.buf, 0, this.len - i);
+            this.len -= i;
+            this.baseAbs += (long) i;
         }
 
-        private int idx(long abs) {
-            return (int) (abs - baseAbs);
+        private int idx(long j) {
+            return (int) (j - this.baseAbs);
         }
 
         private void process() {
-            // Classify every fine step that has a full window.
-            while (nextFine + WINDOW_SAMPLES <= fed) {
-                int nib = classify(buf, idx(nextFine));
-                fine.add(nib);
-                if (fine.size() == 1) fineBase = nextFine;
-                nextFine += FINE_STEP;
+            processFile();
+            processFast();
+            while (this.nextFine + 384 <= this.fed) {
+                this.fine.add(Integer.valueOf(AudioModem.classify(this.buf, idx(this.nextFine))));
+                if (this.fine.size() == 1) {
+                    this.fineBase = this.nextFine;
+                }
+                this.nextFine += 192;
                 rebuildRuns();
-                if (state == SEARCH) {
+                if (this.state == 0) {
                     tryAcquire();
-                } else if (state == SYNC) {
+                } else if (this.state == 1) {
                     trySync();
                 } else {
                     tryData();
                 }
             }
-            // DATA watchdog: a stale partial frame must not swallow a replay.
-            if (state == DATA && dataDeadlineAbs > 0 && fed > dataDeadlineAbs) {
-                toSearch(nextFine);
+            if (this.state == 2 && this.dataDeadlineAbs > 0 && this.fed > this.dataDeadlineAbs) {
+                toSearch(this.nextFine);
             }
         }
 
-        /** Rebuilds run-length encoding of the fine stream. A run's
-         *  span covers its clear steps plus the unclear boundary
-         *  steps up to the next run; flicker runs under 3 clear
-         *  steps are dropped, merging into a same-symbol neighbor. */
-        private void rebuildRuns() {
-            runs.clear();
-            int cur = -2; // -2 = no open run
-            int firstIdx = 0;
-            int clear = 0;
-            int lastClear = -1;
-            for (int idx = 0; idx < fine.size(); idx++) {
-                int n = fine.get(idx);
-                if (n < 0) continue;
-                if (n == cur) {
-                    clear++;
-                    lastClear = idx;
-                    continue;
+        private FastClass fastAt(long j, int i) {
+            int iIdx = idx(j);
+            if (iIdx < 0 || AudioModem.fastSymbolSamples(i) + iIdx > this.len) {
+                return null;
+            }
+            return AudioModem.classifyFast(this.buf, iIdx, j, i);
+        }
+
+        private FastClass fastNear(long j, int i) {
+            int iFastSymbolSamples = AudioModem.fastSymbolSamples(i);
+            int i2 = iFastSymbolSamples / 4;
+            int iMax = Math.max(12, iFastSymbolSamples / 24);
+            FastClass fastClass = null;
+            for (long j2 = -i2; j2 <= i2; j2 += (long) iMax) {
+                FastClass fastClassFastAt = fastAt(j + j2, i);
+                if (fastClassFastAt != null && (fastClass == null || fastClassFastAt.conf > fastClass.conf)) {
+                    fastClass = fastClassFastAt;
                 }
-                if (cur >= 0) closeRun(cur, idx - firstIdx, clear);
-                cur = n;
-                firstIdx = idx;
-                clear = 1;
-                lastClear = idx;
             }
-            if (cur >= 0) {
-                int tailUnclear = fine.size() - 1 - lastClear;
-                int span = (lastClear - firstIdx + 1) + Math.min(tailUnclear, 2);
-                closeRun(cur, span, clear);
+            return fastClass;
+        }
+
+        private int fastHeaderBand(long j) {
+            FastClass fastClassFastAt;
+            int[] iArr = {6, 5, 4, 3, 2, 0, 1};
+            for (int i = 0; i < 7; i++) {
+                int i2 = iArr[i];
+                boolean z = true;
+                long jFastSymbolSamples = AudioModem.fastSymbolSamples(i2);
+                if ((((long) (AudioModem.FAST_PREAMBLE.length + 1)) * jFastSymbolSamples) + j <= this.fed) {
+                    for (int i3 = 0; i3 < AudioModem.FAST_PREAMBLE.length; i3++) {
+                        FastClass fastClassFastAt2 = fastAt((((long) i3) * jFastSymbolSamples) + j, i2);
+                        if (fastClassFastAt2 == null || fastClassFastAt2.value != AudioModem.FAST_PREAMBLE[i3]) {
+                            z = false;
+                            break;
+                        }
+                    }
+                    if (z && (fastClassFastAt = fastAt((((long) AudioModem.FAST_PREAMBLE.length) * jFastSymbolSamples) + j, i2)) != null && fastClassFastAt.value == 165) {
+                        return i2;
+                    }
+                }
+            }
+            return -1;
+        }
+
+        private double fastHeaderScore(long j, int i) {
+            int iFastSymbolSamples = AudioModem.fastSymbolSamples(i);
+            double d = 0.0d;
+            for (int i2 = 0; i2 < AudioModem.FAST_PREAMBLE.length; i2++) {
+                FastClass fastClassFastAt = fastAt((((long) i2) * ((long) iFastSymbolSamples)) + j, i);
+                if (fastClassFastAt == null || fastClassFastAt.value != AudioModem.FAST_PREAMBLE[i2]) {
+                    return -1.0d;
+                }
+                d += fastClassFastAt.conf;
+            }
+            long j2 = iFastSymbolSamples;
+            FastClass fastClassFastAt2 = fastAt((((long) AudioModem.FAST_PREAMBLE.length) * j2) + j, i);
+            if (fastClassFastAt2 == null || fastClassFastAt2.value != 165) {
+                return -1.0d;
+            }
+            double d2 = d + fastClassFastAt2.conf;
+            FastClass fastClassFastAt3 = fastAt((((long) (AudioModem.FAST_PREAMBLE.length + 1)) * j2) + j, i);
+            FastClass fastClassFastAt4 = fastAt(j + (((long) (AudioModem.FAST_PREAMBLE.length + 2)) * j2), i);
+            if (fastClassFastAt3 == null || fastClassFastAt4 == null || fastClassFastAt4.value < 1 || fastClassFastAt4.value > 200) {
+                return -1.0d;
+            }
+            return d2 + fastClassFastAt3.conf + fastClassFastAt4.conf;
+        }
+
+        private int refineRange(int i) {
+            if (i == 6) {
+                return 192;
+            }
+            if (i == 5 || i == 4 || i == 3) {
+                return AudioModem.WINDOW_SAMPLES;
+            }
+            if (i == 2) {
+                return 360;
+            }
+            return AudioModem.CHIME_ATTACK;
+        }
+
+        private long refineFastStart(long j, int i) {
+            double dFastHeaderScore = fastHeaderScore(j, i);
+            int iRefineRange = refineRange(i);
+            long j2 = j;
+            for (long j3 = -iRefineRange; j3 <= iRefineRange; j3 += 24) {
+                long j4 = j + j3;
+                if (j4 >= this.baseAbs) {
+                    double dFastHeaderScore2 = fastHeaderScore(j4, i);
+                    if (dFastHeaderScore2 > dFastHeaderScore) {
+                        j2 = j4;
+                        dFastHeaderScore = dFastHeaderScore2;
+                    }
+                }
+            }
+            return j2;
+        }
+
+        private double fileSyncScoreAt(long j) {
+            int iIdx = idx(j);
+            if (iIdx < 0 || iIdx + 240 > this.len) {
+                return -1.0d;
+            }
+            int[] iArr = {2, 6, 9, 13};
+            double d = 0.0d;
+            for (int i = 0; i < 4; i++) {
+                for (int i2 = 0; i2 < 4; i2++) {
+                    int i3 = (i * 4) + i2;
+                    double dFastGoertzel = AudioModem.fastGoertzel(this.buf, iIdx, i3, AudioModem.K12_COEFF, AudioModem.K12_HANN);
+                    if (i3 != iArr[i]) {
+                        dFastGoertzel *= -0.5d;
+                    }
+                    d += dFastGoertzel;
+                }
+            }
+            return d;
+        }
+
+        private FastClass fileSymbolAt(long j) {
+            FastClass fastClassFastAt = fastAt(j, 6);
+            return fastClassFastAt != null ? fastClassFastAt : fastNear(j, 6);
+        }
+
+        private double fileHeaderScore(long j) {
+            double d = 0.0d;
+            for (int i : AudioModem.FILE_PREAMBLE) {
+                FastClass fastClassFileSymbolAt = fileSymbolAt(j);
+                if (fastClassFileSymbolAt == null || fastClassFileSymbolAt.value != i) {
+                    return -1.0d;
+                }
+                d += fastClassFileSymbolAt.conf;
+                j = fastClassFileSymbolAt.start + 240;
+            }
+            FastClass fastClassFileSymbolAt2 = fileSymbolAt(j);
+            if (fastClassFileSymbolAt2 == null || fastClassFileSymbolAt2.value != 90) {
+                return -1.0d;
+            }
+            double d2 = d + fastClassFileSymbolAt2.conf;
+            FastClass fastClassFileSymbolAt3 = fileSymbolAt(fastClassFileSymbolAt2.start + 240);
+            if (fastClassFileSymbolAt3 == null || fastClassFileSymbolAt3.value != 8) {
+                return -1.0d;
+            }
+            double d3 = d2 + fastClassFileSymbolAt3.conf;
+            long j2 = fastClassFileSymbolAt3.start + 240;
+            int i2 = -1;
+            for (int i3 = 0; i3 < 6; i3++) {
+                FastClass fastClassFileSymbolAt4 = fileSymbolAt(j2);
+                if (fastClassFileSymbolAt4 == null) {
+                    return -1.0d;
+                }
+                d3 += fastClassFileSymbolAt4.conf;
+                if (i3 == 0) {
+                    i2 = fastClassFileSymbolAt4.value << 8;
+                }
+                if (i3 == 1) {
+                    i2 = fastClassFileSymbolAt4.value | i2;
+                }
+                j2 = fastClassFileSymbolAt4.start + 240;
+            }
+            if (i2 < 1 || i2 > 8192) {
+                return -1.0d;
+            }
+            return d3;
+        }
+
+        private long refineFileStart(long j) {
+            double dFileHeaderScore = fileHeaderScore(j);
+            long j2 = j;
+            for (long j3 = -192; j3 <= 192; j3 += 24) {
+                long j4 = j + j3;
+                if (j4 >= this.baseAbs) {
+                    double dFileHeaderScore2 = fileHeaderScore(j4);
+                    if (dFileHeaderScore2 > dFileHeaderScore) {
+                        j2 = j4;
+                        dFileHeaderScore = dFileHeaderScore2;
+                    }
+                }
+            }
+            return j2;
+        }
+
+        private void processFile() {
+            boolean z;
+            boolean z2;
+            int i;
+            if (this.fileSearchFrom < this.baseAbs) {
+                this.fileSearchFrom = this.baseAbs;
+            }
+            while (true) {
+                long j = 240;
+                if (this.fileActiveStart < 0) {
+                    long j2 = this.fileSearchFrom;
+                    if ((((long) AudioModem.FILE_HEADER_SYMBOLS) * 240) + j2 > this.fed) {
+                        return;
+                    }
+                    if (fileHeaderScore(j2) < 0.0d) {
+                        this.fileSearchFrom = j2 + 48;
+                    } else {
+                        long jRefineFileStart = refineFileStart(j2);
+                        int[] iArr = new int[6];
+                        long j3 = jRefineFileStart;
+                        int i2 = 0;
+                        long j4 = -1;
+                        while (true) {
+                            if (i2 >= AudioModem.FILE_PREAMBLE.length + 2) {
+                                z2 = true;
+                                break;
+                            }
+                            FastClass fastClassFileSymbolAt = fileSymbolAt(j3);
+                            if (i2 < AudioModem.FILE_PREAMBLE.length) {
+                                i = AudioModem.FILE_PREAMBLE[i2];
+                            } else {
+                                i = i2 == AudioModem.FILE_PREAMBLE.length ? 90 : 8;
+                            }
+                            if (fastClassFileSymbolAt == null || fastClassFileSymbolAt.value != i) {
+                                z2 = false;
+                                break;
+                            }
+                            if (j4 < 0) {
+                                j4 = fastClassFileSymbolAt.start;
+                            }
+                            long j5 = fastClassFileSymbolAt.start;
+                            j3 = fastClassFileSymbolAt.start + 240;
+                            i2++;
+                        }
+                        if (z2) {
+                            for (int i3 = 0; i3 < 6; i3++) {
+                                FastClass fastClassFileSymbolAt2 = fileSymbolAt(j3);
+                                if (fastClassFileSymbolAt2 == null) {
+                                    z2 = false;
+                                    break;
+                                }
+                                iArr[i3] = fastClassFileSymbolAt2.value;
+                                long j6 = fastClassFileSymbolAt2.start;
+                                j3 = fastClassFileSymbolAt2.start + 240;
+                            }
+                        }
+                        if (!z2) {
+                            this.fileSearchFrom = jRefineFileStart + 48;
+                        } else {
+                            int i4 = (iArr[0] << 8) | iArr[1];
+                            if (i4 < 1 || i4 > 8192) {
+                                this.fileSearchFrom = jRefineFileStart + 240;
+                            } else {
+                                this.fileActiveStart = jRefineFileStart;
+                                this.fileSearchFrom = jRefineFileStart;
+                                this.fileTotalLen = i4;
+                                this.fileWantCrc = iArr[5] | (iArr[2] << 24) | (iArr[3] << 16) | (iArr[4] << 8);
+                                this.fileData = new byte[i4];
+                                this.fileIndex = 0;
+                                this.filePeriod = 240.0d;
+                                this.filePrevSyncStart = -1L;
+                                this.fileSegmentStart = -1L;
+                                this.fileBlockPos = 0;
+                                this.fileLastBlockLen = 0;
+                                this.fileExpectSync = true;
+                                this.fileNextExpected = (((long) AudioModem.FILE_HEADER_SYMBOLS) * 240) + jRefineFileStart;
+                                if (this.fileAnnouncedStart != jRefineFileStart) {
+                                    this.fileAnnouncedStart = jRefineFileStart;
+                                    this.listener.onTypeHeard(8);
+                                }
+                            }
+                        }
+                    }
+                }
+                while (true) {
+                    if (this.fileIndex >= this.fileTotalLen) {
+                        z = false;
+                        break;
+                    }
+                    long jRound = Math.round(this.fileNextExpected);
+                    if (this.fileExpectSync) {
+                        if (jRound + j + 120 > this.fed) {
+                            return;
+                        }
+                        double d = -1.0d;
+                        long j7 = -120;
+                        FastClass fastClass = null;
+                        for (long j8 = 120; j7 <= j8; j8 = 120) {
+                            long j9 = jRound + j7;
+                            FastClass fastClassFastAt = fastAt(j9, 6);
+                            if (fastClassFastAt != null && fastClassFastAt.value == 165) {
+                                double dFileSyncScoreAt = fileSyncScoreAt(j9);
+                                if (fastClass == null || dFileSyncScoreAt > d) {
+                                    fastClass = fastClassFastAt;
+                                    d = dFileSyncScoreAt;
+                                }
+                            }
+                            j7 += 2;
+                        }
+                        if (fastClass != null) {
+                            if (this.filePrevSyncStart >= 0) {
+                                double d2 = (fastClass.start - this.filePrevSyncStart) / ((double) (this.fileLastBlockLen + 1));
+                                if (d2 >= 220.8d && d2 <= 259.20000000000005d) {
+                                    this.filePeriod = d2;
+                                }
+                            }
+                            this.filePrevSyncStart = fastClass.start;
+                            this.fileSegmentStart = fastClass.start;
+                            this.fileBlockPos = 0;
+                            this.fileExpectSync = false;
+                            this.fileNextExpected = fastClass.start + this.filePeriod;
+                            j = 240;
+                        } else {
+                            z = true;
+                            break;
+                        }
+                    } else {
+                        long j10 = jRound + 240;
+                        if (j10 > this.fed) {
+                            return;
+                        }
+                        FastClass fastClassFastAt2 = fastAt(jRound, 6);
+                        if (fastClassFastAt2 == null) {
+                            fastClassFastAt2 = fastNear(jRound, 6);
+                        }
+                        if (fastClassFastAt2 == null) {
+                            if (j10 + 192 > this.fed) {
+                                return;
+                            }
+                            z = true;
+                            break;
+                        }
+                        byte[] bArr = this.fileData;
+                        int i5 = this.fileIndex;
+                        this.fileIndex = i5 + 1;
+                        bArr[i5] = (byte) fastClassFastAt2.value;
+                        this.fileBlockPos++;
+                        this.fileNextExpected = this.fileSegmentStart + (this.filePeriod * ((double) (this.fileBlockPos + 1)));
+                        if (this.fileBlockPos == 64 && this.fileIndex < this.fileTotalLen) {
+                            this.fileLastBlockLen = this.fileBlockPos;
+                            this.fileExpectSync = true;
+                        }
+                        j = 240;
+                    }
+                }
+                long jRound2 = Math.round(this.fileNextExpected);
+                byte[] bArr2 = this.fileData;
+                int i6 = this.fileWantCrc;
+                this.fileActiveStart = -1L;
+                this.fileData = null;
+                this.fileIndex = 0;
+                this.fileAnnouncedStart = -1L;
+                this.fileSearchFrom = jRound2;
+                CRC32 crc32 = new CRC32();
+                crc32.update(bArr2);
+                if (!z && ((int) crc32.getValue()) == i6) {
+                    byte[] bArr3 = new byte[bArr2.length + 1];
+                    bArr3[0] = 8;
+                    System.arraycopy(bArr2, 0, bArr3, 1, bArr2.length);
+                    this.listener.onFrame(8, bArr3);
+                } else {
+                    this.listener.onCrcError();
+                }
             }
         }
 
-        private void closeRun(int sym, int span, int clear) {
-            if (clear < 3) return; // flicker: dropped entirely
-            if (!runs.isEmpty() && runs.get(runs.size() - 1)[0] == sym) {
-                int[] last = runs.get(runs.size() - 1);
-                last[1] += span;
-                last[2] += clear;
+        private void processFast() {
+            boolean z;
+            if (this.fastSearchFrom < this.baseAbs) {
+                this.fastSearchFrom = this.baseAbs;
+            }
+            int length = AudioModem.FAST_PREAMBLE.length + 2;
+            while (true) {
+                long j = this.fastSearchFrom;
+                long j2 = length + 1;
+                if ((576 * j2) + j > this.fed) {
+                    return;
+                }
+                int iFastHeaderBand = fastHeaderBand(j);
+                if (iFastHeaderBand >= 0) {
+                    long jFastSymbolSamples = AudioModem.fastSymbolSamples(iFastHeaderBand);
+                    long j3 = j2 * jFastSymbolSamples;
+                    if (j + j3 > this.fed) {
+                        return;
+                    }
+                    long jRefineFastStart = refineFastStart(j, iFastHeaderBand);
+                    this.fastSearchFrom = jRefineFastStart;
+                    long j4 = j3 + jRefineFastStart;
+                    if (j4 <= this.fed) {
+                        FastClass fastClassFastAt = fastAt((((long) (AudioModem.FAST_PREAMBLE.length + 1)) * jFastSymbolSamples) + jRefineFastStart, iFastHeaderBand);
+                        FastClass fastClassFastAt2 = fastAt((((long) (AudioModem.FAST_PREAMBLE.length + 2)) * jFastSymbolSamples) + jRefineFastStart, iFastHeaderBand);
+                        if (fastClassFastAt == null || fastClassFastAt2 == null) {
+                            this.fastSearchFrom = jRefineFastStart + 48;
+                        } else {
+                            int i = fastClassFastAt2.value;
+                            if (i < 1 || i > 200) {
+                                this.fastSearchFrom = jRefineFastStart + jFastSymbolSamples;
+                            } else {
+                                if (this.fed < j4 + ((long) refineRange(iFastHeaderBand))) {
+                                    return;
+                                }
+                                if (this.fastAnnouncedStart != jRefineFastStart) {
+                                    this.fastAnnouncedStart = jRefineFastStart;
+                                    this.listener.onTypeHeard(fastClassFastAt.value);
+                                }
+                                int i2 = i + 1;
+                                int i3 = i2 + 2;
+                                long length2 = (((long) (AudioModem.FAST_PREAMBLE.length + 2 + i3)) * jFastSymbolSamples) + jRefineFastStart;
+                                if (length2 > this.fed) {
+                                    return;
+                                }
+                                byte[] bArr = new byte[i3];
+                                long length3 = jRefineFastStart + (((long) (AudioModem.FAST_PREAMBLE.length + 2)) * jFastSymbolSamples);
+                                int i4 = 0;
+                                while (true) {
+                                    if (i4 >= i3) {
+                                        z = true;
+                                        break;
+                                    }
+                                    FastClass fastClassFastAt3 = fastAt(length3, iFastHeaderBand);
+                                    if (fastClassFastAt3 == null) {
+                                        fastClassFastAt3 = fastNear(length3, iFastHeaderBand);
+                                    }
+                                    FastClass fastClass = fastClassFastAt3;
+                                    if (fastClass == null) {
+                                        z = false;
+                                        break;
+                                    } else {
+                                        bArr[i4] = (byte) fastClass.value;
+                                        length3 += jFastSymbolSamples;
+                                        i4++;
+                                    }
+                                }
+                                this.fastSearchFrom = length2;
+                                this.fastAnnouncedStart = -1L;
+                                int i5 = ((bArr[i3 - 2] & 255) << 8) | (bArr[i3 - 1] & 255);
+                                int iCrc16 = AudioModem.crc16(bArr, 0, i2);
+                                if (z && i5 == iCrc16 && (bArr[1] & 255) == fastClassFastAt.value) {
+                                    byte[] bArr2 = new byte[i];
+                                    System.arraycopy(bArr, 1, bArr2, 0, i);
+                                    this.listener.onFrame(fastClassFastAt.value, bArr2);
+                                } else {
+                                    this.listener.onCrcError();
+                                }
+                            }
+                        }
+                    } else {
+                        return;
+                    }
+                } else if ((j2 * 480) + j <= this.fed) {
+                    this.fastSearchFrom = j + 48;
+                } else {
+                    return;
+                }
+            }
+        }
+
+        private void rebuildRuns() {
+            this.runs.clear();
+            int i = -2;
+            int i2 = 0;
+            int i3 = -1;
+            int i4 = 0;
+            for (int i5 = 0; i5 < this.fine.size(); i5++) {
+                int iIntValue = this.fine.get(i5).intValue();
+                if (iIntValue >= 0) {
+                    if (iIntValue == i) {
+                        i2++;
+                        i3 = i5;
+                    } else {
+                        if (i >= 0) {
+                            closeRun(i, i5 - i4, i2);
+                        }
+                        i4 = i5;
+                        i3 = i4;
+                        i = iIntValue;
+                        i2 = 1;
+                    }
+                }
+            }
+            if (i >= 0) {
+                closeRun(i, (i3 - i4) + 1 + Math.min((this.fine.size() - 1) - i3, 2), i2);
+            }
+        }
+
+        private void closeRun(int i, int i2, int i3) {
+            if (i3 < 3) {
                 return;
             }
-            runs.add(new int[]{sym, span, clear});
+            if (!this.runs.isEmpty() && this.runs.get(this.runs.size() - 1)[0] == i) {
+                int[] iArr = this.runs.get(this.runs.size() - 1);
+                iArr[1] = iArr[1] + i2;
+                iArr[2] = iArr[2] + i3;
+                return;
+            }
+            this.runs.add(new int[]{i, i2, i3});
         }
 
         private void tryAcquire() {
-            // Preamble: >= 6 runs alternating 0x0/0xF, each 4..12 steps.
-            for (int i = 0; i + 5 < runs.size(); i++) {
-                boolean ok = true;
-                int total = 0;
-                for (int k = 0; k < 6; k++) {
-                    int[] r = runs.get(i + k);
-                    int want = (k % 2 == 0) ? 0x0 : 0xF;
-                    if (r[0] != want || r[1] < 4 || r[1] > 12) {
-                        ok = false;
+            boolean z;
+            for (int i = 0; i + 5 < this.runs.size(); i++) {
+                int i2 = 0;
+                int i3 = 0;
+                while (true) {
+                    if (i2 >= 6) {
+                        z = true;
                         break;
                     }
-                    total += r[1];
+                    int[] iArr = this.runs.get(i + i2);
+                    if (iArr[0] != (i2 % 2 == 0 ? 0 : 15) || iArr[1] < 4 || iArr[1] > 12) {
+                        z = false;
+                        break;
+                    } else {
+                        i3 += iArr[1];
+                        i2++;
+                    }
                 }
-                if (!ok) continue;
-                finePerSymbol = Math.max(6.0, Math.min(10.0, total / 6.0));
-                runCursor = i + 6;
-                state = SYNC;
-                // From acquisition, the remaining preamble (2 symbols)
-                // plus sync (2 symbols) is 32 fine steps; allow 48.
-                dataDeadlineAbs = fed + (long) (48 * FINE_STEP);
-                return;
+                if (z) {
+                    this.finePerSymbol = Math.max(6.0d, Math.min(10.0d, ((double) i3) / 6.0d));
+                    this.runCursor = i + 6;
+                    this.state = 1;
+                    this.dataDeadlineAbs = this.fed + 9216;
+                    return;
+                }
             }
-            // Keep the fine history bounded while searching.
-            if (fine.size() > 400) {
-                int drop = fine.size() - 200;
-                for (int i = 0; i < drop; i++) fine.remove(0);
-                fineBase += (long) drop * FINE_STEP;
+            if (this.fine.size() > 400) {
+                int size = this.fine.size() - 200;
+                for (int i4 = 0; i4 < size; i4++) {
+                    this.fine.remove(0);
+                }
+                this.fineBase += ((long) size) * 192;
             }
         }
 
         private void trySync() {
-            // Expect run(0x6) then run(0x9) among the next few runs.
-            for (int i = runCursor; i + 1 < runs.size() && i < runCursor + 4; i++) {
-                int[] a = runs.get(i);
-                int[] b = runs.get(i + 1);
-                if (a[0] == SYNC_A && b[0] == SYNC_B
-                        && a[1] >= 3 && a[1] <= 12 && b[1] >= 3 && b[1] <= 12) {
-                    // Refine the symbol length from the 8 complete
-                    // preamble runs (median resists the long first
-                    // run, which catches the silence transition).
+            int i = this.runCursor;
+            while (true) {
+                int i2 = i + 1;
+                if (i2 >= this.runs.size() || i >= this.runCursor + 4) {
+                    break;
+                }
+                int[] iArr = this.runs.get(i);
+                int[] iArr2 = this.runs.get(i2);
+                if (iArr[0] != 6 || iArr2[0] != 9 || iArr[1] < 3 || iArr[1] > 12 || iArr2[1] < 3 || iArr2[1] > 12) {
+                    i = i2;
+                } else {
                     if (i >= 8) {
-                        int[] lens = new int[8];
-                        for (int k = 0; k < 8; k++) lens[k] = runs.get(i - 8 + k)[1];
-                        java.util.Arrays.sort(lens);
-                        finePerSymbol = Math.max(6.0,
-                                Math.min(10.0, (lens[3] + lens[4]) / 2.0));
+                        int[] iArr3 = new int[8];
+                        for (int i3 = 0; i3 < 8; i3++) {
+                            iArr3[i3] = this.runs.get((i - 8) + i3)[1];
+                        }
+                        Arrays.sort(iArr3);
+                        this.finePerSymbol = Math.max(6.0d, Math.min(10.0d, ((double) (iArr3[3] + iArr3[4])) / 2.0d));
                     }
-                    // Data starts at the end of the sync-B run.
-                    int steps = 0;
-                    for (int k = 0; k <= i + 1; k++) steps += runs.get(k)[1];
-                    // Recompute the absolute end: walk the fine stream.
-                    dataStartAbs = fineStartOfRun(i + 1) + (long) b[1] * FINE_STEP;
-                    runCursor = i + 2;
-                    state = DATA;
-                    typeAnnounced = false;
-                    dataDeadlineAbs = dataStartAbs
-                            + (long) ((2 + 2 * (1 + MAX_PAYLOAD + 2) + 4)
-                            * finePerSymbol * FINE_STEP);
+                    for (int i4 = 0; i4 <= i2; i4++) {
+                        int i5 = this.runs.get(i4)[1];
+                    }
+                    this.dataStartAbs = fineStartOfRun(i2) + (((long) iArr2[1]) * 192);
+                    this.runCursor = i + 2;
+                    this.state = 2;
+                    this.typeAnnounced = false;
+                    this.dataDeadlineAbs = this.dataStartAbs + ((long) (this.finePerSymbol * 412.0d * 192.0d));
                     return;
                 }
             }
-            if (fed > dataDeadlineAbs) {
-                toSearch(nextFine);
+            if (this.fed > this.dataDeadlineAbs) {
+                toSearch(this.nextFine);
             }
         }
 
-        /** Absolute start of a run, by counting fine steps. Unclear
-         *  steps make exact counting impossible, so this walks the
-         *  fine list skipping unclear steps, matching rebuildRuns. */
-        private long fineStartOfRun(int runIndex) {
-            int run = -1;
-            int cur = -2;
-            long pos = fineBase;
-            for (int n : fine) {
-                if (n < 0) {
-                    pos += FINE_STEP;
-                    continue;
+        private long fineStartOfRun(int i) {
+            long j = this.fineBase;
+            Iterator<Integer> it = this.fine.iterator();
+            int i2 = -1;
+            int i3 = -2;
+            while (it.hasNext()) {
+                int iIntValue = it.next().intValue();
+                if (iIntValue < 0) {
+                    j += 192;
+                } else {
+                    if (iIntValue != i3) {
+                        i2++;
+                        if (i2 == i) {
+                            return j;
+                        }
+                        i3 = iIntValue;
+                    }
+                    j += 192;
                 }
-                if (n != cur) {
-                    run++;
-                    if (run == runIndex) return pos;
-                    cur = n;
-                }
-                pos += FINE_STEP;
             }
-            return pos;
+            return j;
         }
 
         private void tryData() {
-            // Segment runs after the sync into symbols by rounding
-            // each run's length against the measured symbol length.
-            // Layout: [type:2 symbols][length:2][payload:2N][CRC:4].
-            List<Integer> symbols = new ArrayList<>();
-            for (int i = runCursor; i < runs.size(); i++) {
-                int[] r = runs.get(i);
-                int count = Math.max(1, (int) Math.round(r[1] / finePerSymbol));
-                for (int k = 0; k < count; k++) symbols.add(r[0]);
+            ArrayList arrayList = new ArrayList();
+            for (int i = this.runCursor; i < this.runs.size(); i++) {
+                int[] iArr = this.runs.get(i);
+                int iMax = Math.max(1, (int) Math.round(((double) iArr[1]) / this.finePerSymbol));
+                for (int i2 = 0; i2 < iMax; i2++) {
+                    arrayList.add(Integer.valueOf(iArr[0]));
+                }
             }
-            if (symbols.size() < 4) return;
-            int type = (symbols.get(0) << 4) | symbols.get(1);
-            int payloadLen = (symbols.get(2) << 4) | symbols.get(3);
-            if (payloadLen < 1 || payloadLen > MAX_PAYLOAD) {
-                toSearch(dataStartAbs + SYMBOL_SAMPLES);
+            if (arrayList.size() < 4) {
                 return;
             }
-            if (!typeAnnounced) {
-                // The type symbols sit two symbols behind a valid
-                // length read, so their runs are closed and the
-                // reading is settled — safe to name what is coming.
-                typeAnnounced = true;
-                listener.onTypeHeard(type);
-            }
-            int totalSymbols = 2 + 2 * (1 + payloadLen + 2);
-            if (symbols.size() < totalSymbols) return; // still arriving
-            // Don't finalize on a run that is still growing: wait until
-            // a symbol past the frame has started, or the trailing run
-            // holds a full symbol's worth of steps (tail silence
-            // follows the frame, so no new run will appear).
-            int[] lastRun = runs.get(runs.size() - 1);
-            if (symbols.size() == totalSymbols
-                    && lastRun[1] < finePerSymbol - 1) {
+            int iIntValue = (((Integer) arrayList.get(0)).intValue() << 4) | ((Integer) arrayList.get(1)).intValue();
+            int iIntValue2 = (((Integer) arrayList.get(2)).intValue() << 4) | ((Integer) arrayList.get(3)).intValue();
+            if (iIntValue2 < 1 || iIntValue2 > 200) {
+                toSearch(this.dataStartAbs + 1536);
                 return;
             }
-            byte[] frame = new byte[1 + payloadLen + 2];
-            for (int i = 0; i < frame.length; i++) {
-                frame[i] = (byte) ((symbols.get(2 + i * 2) << 4)
-                        | symbols.get(2 + i * 2 + 1));
+            if (!this.typeAnnounced) {
+                this.typeAnnounced = true;
+                this.listener.onTypeHeard(iIntValue);
             }
-            int want = ((frame[frame.length - 2] & 0xFF) << 8)
-                    | (frame[frame.length - 1] & 0xFF);
-            int got = crc16(frame, 0, 1 + payloadLen);
-            long frameEnd = dataStartAbs + (long) (totalSymbols * finePerSymbol * FINE_STEP);
-            // The type tones are outside the CRC, so the payload's
-            // own CRC-protected kind byte is the check: a frame
-            // whose announced type disagrees with its payload is
-            // refused exactly like a CRC failure — a flipped type
-            // tone can never misroute a key.
-            if (want == got && (frame[1] & 0xFF) == type) {
-                byte[] payload = new byte[payloadLen];
-                System.arraycopy(frame, 1, payload, 0, payloadLen);
-                toSearch(frameEnd);
-                listener.onFrame(type, payload);
-            } else {
-                toSearch(frameEnd);
-                listener.onCrcError();
+            int i3 = iIntValue2 + 1;
+            int i4 = i3 + 2;
+            int i5 = (i4 * 2) + 2;
+            if (arrayList.size() < i5) {
+                return;
             }
+            int[] iArr2 = this.runs.get(this.runs.size() - 1);
+            if (arrayList.size() == i5 && iArr2[1] < this.finePerSymbol - 1.0d) {
+                return;
+            }
+            byte[] bArr = new byte[i4];
+            for (int i6 = 0; i6 < i4; i6++) {
+                int i7 = (i6 * 2) + 2;
+                bArr[i6] = (byte) (((Integer) arrayList.get(i7 + 1)).intValue() | (((Integer) arrayList.get(i7)).intValue() << 4));
+            }
+            int i8 = ((bArr[i4 - 2] & 255) << 8) | (bArr[i4 - 1] & 255);
+            int iCrc16 = AudioModem.crc16(bArr, 0, i3);
+            long j = this.dataStartAbs + ((long) (((double) i5) * this.finePerSymbol * 192.0d));
+            if (i8 == iCrc16 && (bArr[1] & 255) == iIntValue) {
+                byte[] bArr2 = new byte[iIntValue2];
+                System.arraycopy(bArr, 1, bArr2, 0, iIntValue2);
+                toSearch(j);
+                this.listener.onFrame(iIntValue, bArr2);
+                return;
+            }
+            toSearch(j);
+            this.listener.onCrcError();
         }
 
-        private void toSearch(long resumeFrom) {
-            state = SEARCH;
-            dataStartAbs = -1;
-            runCursor = 0;
-            typeAnnounced = false;
-            // Drop fine history before the resume point so the next
-            // acquisition starts clean; keep a small overlap.
-            long keepFrom = resumeFrom - 8L * FINE_STEP;
-            while (!fine.isEmpty() && fineBase < keepFrom) {
-                fine.remove(0);
-                fineBase += FINE_STEP;
+        private void toSearch(long j) {
+            this.state = 0;
+            this.dataStartAbs = -1L;
+            this.runCursor = 0;
+            this.typeAnnounced = false;
+            long j2 = j - 1536;
+            while (!this.fine.isEmpty() && this.fineBase < j2) {
+                this.fine.remove(0);
+                this.fineBase += 192;
             }
-            if (nextFine < resumeFrom) nextFine = resumeFrom;
+            if (this.nextFine < j) {
+                this.nextFine = j;
+            }
             rebuildRuns();
         }
     }

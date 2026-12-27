@@ -1,351 +1,1050 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="app.control.launcher">
-
-    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
-
-    <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
-    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
-    <uses-permission android:name="android.permission.VIBRATE" />
-
-    <!-- Browser / profile transfer -->
-    <uses-permission android:name="android.permission.CAMERA" />
-    <uses-permission android:name="android.permission.NFC" />
-
-    <!-- Walkie-talkie -->
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
-    <!-- Camera discovery (v1.31): ONVIF WS-Discovery listens
-         for multicast replies, which needs a MulticastLock. -->
-    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
-    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
-
-    <!-- SMS remote control (sideloaded app; Play policy is not the distribution route) -->
-    <uses-permission android:name="android.permission.RECEIVE_SMS" />
-    <uses-permission android:name="android.permission.SEND_SMS" />
-
-    <!-- Connections screen: cellular network type / signal / roaming
-         read-outs (runtime-requested; the screen degrades honestly
-         without it) -->
-    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
-
-    <!-- Overlay ring (v1.14): the hold-anywhere menu is a
-         special-use foreground service (its watch needs a
-         persistent notification); it draws over other apps only
-         with the user's overlay grant. -->
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-
-    <!-- Wallet (v1.7): the credential gate before a full card number
-         is shown. Normal-level; no runtime request. -->
-    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
-
-    <!-- Bridge auto-restart watchdog (v1.16): start the watch
-         after a reboot so the bridge comes back by itself.
-         Normal-level; no runtime request. -->
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-
-    <!-- In-app updater (v1.27): lets Control ask Android whether
-         it may install its own updates, and open the exact
-         system setting when the user has not granted it.
-         Normal-level; the grant itself is the user's tap in
-         Settings, never silent. -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-
-    <uses-feature android:name="android.hardware.nfc" android:required="false" />
-    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
-    <uses-feature android:name="android.hardware.wifi.direct" android:required="false" />
-    <uses-feature android:name="android.hardware.camera" android:required="false" />
-
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" android:compileSdkVersion="34" android:compileSdkVersionCodename="14" package="app.control.launcher" platformBuildVersionCode="34" platformBuildVersionName="14">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23"/>
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
+    <uses-permission android:name="android.permission.BIND_APPWIDGET"/>
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"/>
+    <uses-permission android:name="android.permission.VIBRATE"/>
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-permission android:name="android.permission.NFC"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:maxSdkVersion="30" android:name="android.permission.BLUETOOTH"/>
+    <uses-permission android:maxSdkVersion="30" android:name="android.permission.BLUETOOTH_ADMIN"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"/>
+    <uses-permission android:name="android.permission.READ_SMS"/>
+    <uses-permission android:name="android.permission.READ_CONTACTS"/>
+    <uses-permission android:name="android.permission.RECEIVE_SMS"/>
+    <uses-permission android:name="android.permission.SEND_SMS"/>
+    <uses-permission android:name="android.permission.RECEIVE_MMS"/>
+    <uses-permission android:name="android.permission.RECEIVE_WAP_PUSH"/>
+    <uses-permission android:name="android.permission.READ_PHONE_STATE"/>
+    <uses-permission android:name="android.permission.CALL_PHONE"/>
+    <uses-permission android:name="android.permission.READ_PHONE_NUMBERS"/>
+    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS"/>
+    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS"/>
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+    <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
+    <uses-permission android:name="android.permission.USE_FINGERPRINT"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>
+    <uses-permission android:name="android.permission.ACCEPT_HANDOVER"/>
+    <uses-permission android:name="android.permission.ACCESS_AMBIENT_LIGHT_STATS"/>
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_BLOBS_ACROSS_USERS"/>
+    <uses-permission android:name="android.permission.ACCESS_BROADCAST_RADIO"/>
+    <uses-permission android:name="android.permission.ACCESS_CACHE_FILESYSTEM"/>
+    <uses-permission android:name="android.permission.ACCESS_CHECKIN_PROPERTIES"/>
+    <uses-permission android:name="android.permission.ACCESS_CONTENT_PROVIDERS_EXTERNALLY"/>
+    <uses-permission android:name="android.permission.ACCESS_DRM_CERTIFICATES"/>
+    <uses-permission android:name="android.permission.ACCESS_FM_RADIO"/>
+    <uses-permission android:name="android.permission.ACCESS_ICC_SIM_FILE"/>
+    <uses-permission android:name="android.permission.ACCESS_INPUT_FLINGER"/>
+    <uses-permission android:name="android.permission.ACCESS_INSTANT_APPS"/>
+    <uses-permission android:name="android.permission.ACCESS_KEYGUARD_SECURE_STORAGE"/>
+    <uses-permission android:name="android.permission.ACCESS_LOCATION_EXTRA_COMMANDS"/>
+    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_MTP"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_CONDITIONS"/>
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY"/>
+    <uses-permission android:name="android.permission.ACCESS_PDB_STATE"/>
+    <uses-permission android:name="android.permission.ACCESS_SHARED_LIBRARY"/>
+    <uses-permission android:name="android.permission.ACCESS_SURFACE_FLINGER"/>
+    <uses-permission android:name="android.permission.ACCESS_TV_DESCRAMBLER"/>
+    <uses-permission android:name="android.permission.ACCESS_TV_TUNER"/>
+    <uses-permission android:name="android.permission.ACCESS_VOICE_INTERACTION_SERVICE"/>
+    <uses-permission android:name="android.permission.ACCESS_VR_MANAGER"/>
+    <uses-permission android:name="android.permission.ACCESS_WIFI_CREDENTIAL"/>
+    <uses-permission android:name="android.permission.ACCOUNT_MANAGER"/>
+    <uses-permission android:name="android.permission.ACTIVITY_EMBEDDING"/>
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION"/>
+    <uses-permission android:name="android.permission.ADD_TRUSTED_DISPLAY"/>
+    <uses-permission android:name="android.permission.ADJUST_RUNTIME_PERMISSIONS_POLICY"/>
+    <uses-permission android:name="android.permission.ALLOW_ANY_CODEC_FOR_PLAYBACK"/>
+    <uses-permission android:name="android.permission.AMBIENT_WALLPAPER"/>
+    <uses-permission android:name="android.permission.ANT"/>
+    <uses-permission android:name="android.permission.ANT_ADMIN"/>
+    <uses-permission android:name="android.permission.APPROVE_ICC"/>
+    <uses-permission android:name="android.permission.APP_PREDICTION_FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.AUDIO_CONTENT_CONTROL"/>
+    <uses-permission android:name="android.permission.AUTHENTICATE_ACCOUNTS"/>
+    <uses-permission android:name="android.permission.BACKUP"/>
+    <uses-permission android:name="android.permission.BATTERY_PREDICTION"/>
+    <uses-permission android:name="android.permission.BATTERY_STATS"/>
+    <uses-permission android:name="android.permission.BIND_ACCESSIBILITY_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_APP_PREDICTION_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_AUTOFILL_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_CALL_REDIRECTION_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_CARRIER_MESSAGING_CLIENT_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_CARRIER_MESSAGING_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_CARRIER_SERVICES"/>
+    <uses-permission android:name="android.permission.BIND_CHOOSER_TARGET_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_COMPANION_DEVICE_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_CONDITION_PROVIDER_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_CONTENT_CAPTURE_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_CONTROLS"/>
+    <uses-permission android:name="android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_DEVICE_ADMIN"/>
+    <uses-permission android:name="android.permission.BIND_DREAM_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_EUICC_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_EXPLICIT_HEALTH_CHECK_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_EXTERNAL_STORAGE_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_GAME_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_GBA_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_HEALTH_CONNECT_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_HOTWORD_DETECTION_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_IMS_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_INCALL_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_INPUT_METHOD"/>
+    <uses-permission android:name="android.permission.BIND_JOB_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_KEYGUARD_APPWIDGET"/>
+    <uses-permission android:name="android.permission.BIND_MIDI_DEVICE_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_MUSIC_RECOGNITION_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_NFC_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_NOTIFICATION_ASSISTANT_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_OMAPI_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_PACKAGE_VERIFIER"/>
+    <uses-permission android:name="android.permission.BIND_PAYMENT_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_PRINT_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_PRINT_SPOOLER_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_QUICK_ACCESS_WALLET_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_QUICK_SETTINGS_TILE"/>
+    <uses-permission android:name="android.permission.BIND_REMOTEVIEWS"/>
+    <uses-permission android:name="android.permission.BIND_RESOLVER_RANKER_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_ROUTE_PROVIDER"/>
+    <uses-permission android:name="android.permission.BIND_RUNTIME_PERMISSION_PRESENTER_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_SATELLITE_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_SCREENING_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_SETTINGS_SUGGESTIONS_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_SMARTSPACE_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_SOUND_TRIGGER_DETECTION_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_TELECOM_CONNECTION_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_TELEPHONY_DATA_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_TELEPHONY_NETWORK_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_TEXTCLASSIFIER_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_TEXT_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_TRANSLATION_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_TRUST_AGENT"/>
+    <uses-permission android:name="android.permission.BIND_TV_INPUT"/>
+    <uses-permission android:name="android.permission.BIND_TV_INTERACTIVE_APP"/>
+    <uses-permission android:name="android.permission.BIND_TV_REMOTE_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_TV_TIME_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_VIRTUAL_DEVICE"/>
+    <uses-permission android:name="android.permission.BIND_VISUAL_VOICEMAIL_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_VOICE_INTERACTION"/>
+    <uses-permission android:name="android.permission.BIND_VPN_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_VR_LISTENER_SERVICE"/>
+    <uses-permission android:name="android.permission.BIND_WALLPAPER"/>
+    <uses-permission android:name="android.permission.BIND_WIFI_CREDENTIAL_SERVICE"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_PRIVILEGED"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_STACK"/>
+    <uses-permission android:name="android.permission.BODY_SENSORS"/>
+    <uses-permission android:name="android.permission.BODY_SENSORS_BACKGROUND"/>
+    <uses-permission android:name="android.permission.BROADCAST_CLOSE_SYSTEM_DIALOGS"/>
+    <uses-permission android:name="android.permission.BROADCAST_NETWORK_PRIVILEGED"/>
+    <uses-permission android:name="android.permission.BROADCAST_PACKAGE_REMOVED"/>
+    <uses-permission android:name="android.permission.BROADCAST_SMS"/>
+    <uses-permission android:name="android.permission.BROADCAST_STICKY"/>
+    <uses-permission android:name="android.permission.BROADCAST_WAP_PUSH"/>
+    <uses-permission android:name="android.permission.BYPASS_ROLE_QUALIFICATION"/>
+    <uses-permission android:name="android.permission.CALL_COMPANION_APP"/>
+    <uses-permission android:name="android.permission.CALL_PRIVILEGED"/>
+    <uses-permission android:name="android.permission.CAPTURE_AUDIO_HOTWORD"/>
+    <uses-permission android:name="android.permission.CAPTURE_AUDIO_OUTPUT"/>
+    <uses-permission android:name="android.permission.CAPTURE_BLACKOUT_CONTENT"/>
+    <uses-permission android:name="android.permission.CAPTURE_CONTENT_FOR_ACTIVITY"/>
+    <uses-permission android:name="android.permission.CAPTURE_CONTENT_FOR_NOTES"/>
+    <uses-permission android:name="android.permission.CAPTURE_MEDIA_OUTPUT"/>
+    <uses-permission android:name="android.permission.CAPTURE_SECURE_VIDEO_OUTPUT"/>
+    <uses-permission android:name="android.permission.CAPTURE_VIDEO_OUTPUT"/>
+    <uses-permission android:name="android.permission.CAPTURE_VOICE_COMMUNICATION_OUTPUT"/>
+    <uses-permission android:name="android.permission.CARRIER_FILTER_SMS"/>
+    <uses-permission android:name="android.permission.CHANGE_APP_IDLE_STATE"/>
+    <uses-permission android:name="android.permission.CHANGE_BACKGROUND_DATA_SETTING"/>
+    <uses-permission android:name="android.permission.CHANGE_COMPONENT_ENABLED_STATE"/>
+    <uses-permission android:name="android.permission.CHANGE_CONFIGURATION"/>
+    <uses-permission android:name="android.permission.CHANGE_DEVICE_IDLE_TEMP_WHITELIST"/>
+    <uses-permission android:name="android.permission.CHANGE_HDMI_CEC_ACTIVE_SOURCE"/>
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.CHANGE_OVERLAY_PACKAGES"/>
+    <uses-permission android:name="android.permission.CHANGE_WIFI_QUALITY_REPORT"/>
+    <uses-permission android:name="android.permission.CLEAR_APP_CACHE"/>
+    <uses-permission android:name="android.permission.CLEAR_APP_GRANTED_URI_PERMISSIONS"/>
+    <uses-permission android:name="android.permission.CLEAR_APP_USER_DATA"/>
+    <uses-permission android:name="android.permission.CONFIGURE_DISPLAY_BRIGHTNESS"/>
+    <uses-permission android:name="android.permission.CONFIGURE_DISPLAY_COLOR_MODE"/>
+    <uses-permission android:name="android.permission.CONFIGURE_INTERACTIVE_BROADCAST"/>
+    <uses-permission android:name="android.permission.CONFIGURE_WIFI_DISPLAY"/>
+    <uses-permission android:name="android.permission.CONNECTIVITY_INTERNAL"/>
+    <uses-permission android:name="android.permission.CONNECTIVITY_USE_RESTRICTED_NETWORKS"/>
+    <uses-permission android:name="android.permission.CONTROL_DEVICE_STATE"/>
+    <uses-permission android:name="android.permission.CONTROL_DISPLAY_BRIGHTNESS"/>
+    <uses-permission android:name="android.permission.CONTROL_DISPLAY_SATURATION"/>
+    <uses-permission android:name="android.permission.CONTROL_INCALL_EXPERIENCE"/>
+    <uses-permission android:name="android.permission.CONTROL_KEYGUARD"/>
+    <uses-permission android:name="android.permission.CONTROL_LOCATION_UPDATES"/>
+    <uses-permission android:name="android.permission.CONTROL_REMOTE_APP_TRANSITION_ANIMATIONS"/>
+    <uses-permission android:name="android.permission.CONTROL_TV_BROADCAST"/>
+    <uses-permission android:name="android.permission.CONTROL_VPN"/>
+    <uses-permission android:name="android.permission.CONTROL_WIFI_DISPLAY"/>
+    <uses-permission android:name="android.permission.COPY_PROTECTED_DATA"/>
+    <uses-permission android:name="android.permission.CREATE_USERS"/>
+    <uses-permission android:name="android.permission.CREDENTIAL_MANAGER"/>
+    <uses-permission android:name="android.permission.CREDENTIAL_MANAGER_QUERY_CANDIDATE_CREDENTIALS"/>
+    <uses-permission android:name="android.permission.CREDENTIAL_MANAGER_SET_ALLOWED_PROVIDERS"/>
+    <uses-permission android:name="android.permission.CREDENTIAL_MANAGER_SET_ORIGIN"/>
+    <uses-permission android:name="android.permission.CRYPT_KEEPER"/>
+    <uses-permission android:name="android.permission.DEBUG_VM"/>
+    <uses-permission android:name="android.permission.DELETE_CACHE_FILES"/>
+    <uses-permission android:name="android.permission.DELETE_PACKAGES"/>
+    <uses-permission android:name="android.permission.DELIVER_COMPANION_MESSAGES"/>
+    <uses-permission android:name="android.permission.DETECT_SCREEN_CAPTURE"/>
+    <uses-permission android:name="android.permission.DEVICE_POWER"/>
+    <uses-permission android:name="android.permission.DIAGNOSTIC"/>
+    <uses-permission android:name="android.permission.DISABLE_HARDWARE_ACCELERATION"/>
+    <uses-permission android:name="android.permission.DISABLE_KEYGUARD"/>
+    <uses-permission android:name="android.permission.DISPATCH_NFC_MESSAGE"/>
+    <uses-permission android:name="android.permission.DISPATCH_PROVISIONING_MESSAGE"/>
+    <uses-permission android:name="android.permission.DISPATCH_SATELLITE"/>
+    <uses-permission android:name="android.permission.DISPLAY_SATELLITE_DATA"/>
+    <uses-permission android:name="android.permission.DUMP"/>
+    <uses-permission android:name="android.permission.DVB_DEVICE"/>
+    <uses-permission android:name="android.permission.EMERGENCY"/>
+    <uses-permission android:name="android.permission.ENFORCE_UPDATE_OWNERSHIP"/>
+    <uses-permission android:name="android.permission.ENTER_CAR_MODE_PRIORITIZED"/>
+    <uses-permission android:name="android.permission.EXECUTE_APP_ACTION"/>
+    <uses-permission android:name="android.permission.EXPAND_STATUS_BAR"/>
+    <uses-permission android:name="android.permission.FACTORY_TEST"/>
+    <uses-permission android:name="android.permission.FILTER_EVENTS"/>
+    <uses-permission android:name="android.permission.FLASHLIGHT"/>
+    <uses-permission android:name="android.permission.FORCE_BACK"/>
+    <uses-permission android:name="android.permission.FORCE_PERSISTABLE_URI_PERMISSIONS"/>
+    <uses-permission android:name="android.permission.FORCE_STOP_PACKAGES"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED"/>
+    <uses-permission android:name="android.permission.FRAME_STATS"/>
+    <uses-permission android:name="android.permission.FREEZE_SCREEN"/>
+    <uses-permission android:name="android.permission.FULL_SCREEN_INTENT"/>
+    <uses-permission android:name="android.permission.GET_ACCOUNTS"/>
+    <uses-permission android:name="android.permission.GET_ACCOUNTS_PRIVILEGED"/>
+    <uses-permission android:name="android.permission.GET_PACKAGE_SIZE"/>
+    <uses-permission android:name="android.permission.GET_TASKS"/>
+    <uses-permission android:name="android.permission.GLOBAL_SEARCH"/>
+    <uses-permission android:name="android.permission.GLOBAL_SEARCH_CONTROL"/>
+    <uses-permission android:name="android.permission.GRANT_RUNTIME_PERMISSIONS"/>
+    <uses-permission android:name="android.permission.GRANT_UPGRADEABLE_PERMISSIONS"/>
+    <uses-permission android:name="android.permission.HARDWARE_TEST"/>
+    <uses-permission android:name="android.permission.HDMI_CEC"/>
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS"/>
+    <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS"/>
+    <uses-permission android:name="android.permission.INJECT_EVENTS"/>
+    <uses-permission android:name="android.permission.INSTALL_DYNAMIC_SYSTEM"/>
+    <uses-permission android:name="android.permission.INSTALL_GRANT_RUNTIME_PERMISSIONS"/>
+    <uses-permission android:name="android.permission.INSTALL_LOCATION_PROVIDER"/>
+    <uses-permission android:name="android.permission.INSTALL_PACKAGES"/>
+    <uses-permission android:name="android.permission.INSTALL_PACKAGE_UPDATES"/>
+    <uses-permission android:name="android.permission.INSTALL_SELF_UPDATES"/>
+    <uses-permission android:name="android.permission.INSTANT_APP_FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.INTERACT_ACROSS_PROFILES"/>
+    <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS"/>
+    <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS_FULL"/>
+    <uses-permission android:name="android.permission.INTERNAL_SYSTEM_WINDOW"/>
+    <uses-permission android:name="android.permission.KILL_UID"/>
+    <uses-permission android:name="android.permission.LAUNCH_CAPTURE_CONTENT_ACTIVITY_FOR_NOTE"/>
+    <uses-permission android:name="android.permission.LAUNCH_MULTI_PANE_SETTINGS_DEEP_LINK"/>
+    <uses-permission android:name="android.permission.LAUNCH_TRUST_AGENT_SETTINGS"/>
+    <uses-permission android:name="android.permission.LISTEN_ALWAYS_REPORTED_SIGNAL_STRENGTH"/>
+    <uses-permission android:name="android.permission.LOADER_USAGE_STATS"/>
+    <uses-permission android:name="android.permission.LOCAL_MAC_ADDRESS"/>
+    <uses-permission android:name="android.permission.LOCATION_HARDWARE"/>
+    <uses-permission android:name="android.permission.LOG_COMPAT_CHANGE"/>
+    <uses-permission android:name="android.permission.LOG_COMPAT_CHANGE_CONFIG"/>
+    <uses-permission android:name="android.permission.MANAGE_ACCESSIBILITY"/>
+    <uses-permission android:name="android.permission.MANAGE_ACTIVITY_STACKS"/>
+    <uses-permission android:name="android.permission.MANAGE_ACTIVITY_TASKS"/>
+    <uses-permission android:name="android.permission.MANAGE_ALARMS"/>
+    <uses-permission android:name="android.permission.MANAGE_APP_HIBERNATION"/>
+    <uses-permission android:name="android.permission.MANAGE_APP_OPS_MODES"/>
+    <uses-permission android:name="android.permission.MANAGE_APP_PREDICTIONS"/>
+    <uses-permission android:name="android.permission.MANAGE_AUDIO_POLICY"/>
+    <uses-permission android:name="android.permission.MANAGE_AUTOFILL"/>
+    <uses-permission android:name="android.permission.MANAGE_BIOMETRIC"/>
+    <uses-permission android:name="android.permission.MANAGE_BIOMETRIC_DIALOG"/>
+    <uses-permission android:name="android.permission.MANAGE_BLUETOOTH_WHEN_PERMISSION_REVIEW_REQUIRED"/>
+    <uses-permission android:name="android.permission.MANAGE_CREDENTIALS"/>
+    <uses-permission android:name="android.permission.MANAGE_CREDENTIAL_MANAGEMENT_APP"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_ADMIN"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_LOCK_STATE"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_ACCESSIBILITY"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_ACCOUNT_MANAGEMENT"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_ACROSS_USERS"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_ACROSS_USERS_FULL"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_ACROSS_USERS_SECURITY_CRITICAL"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_ADVANCED_SECURITY"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_AIRPLANE_MODE"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_APPS_CONTROL"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_APP_RESTRICTIONS"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_APP_USER_DATA"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_AUDIO_OUTPUT"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_AUTOFILL"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_BACKUP_SERVICE"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_BLUETOOTH"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_BUGREPORT"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_CALLS"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_CAMERA"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_CERTIFICATES"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_COMMON_CRITERIA_MODE"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_CONTENT_PROTECTION"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_DEBUGGING_FEATURES"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_DEFAULT_SMS"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_DEVICE_IDENTIFIERS"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_DISPLAY"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_FACTORY_RESET"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_FUN"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_INPUT_METHODS"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_INSTALL_UNKNOWN_SOURCES"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_KEEP_UNINSTALLED_PACKAGES"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_KEYGUARD"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_LOCALE"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_LOCATION"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_LOCK"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_LOCK_CREDENTIALS"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_LOCK_TASK"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_METERED_DATA"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_MICROPHONE"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_MOBILE_NETWORK"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_MODIFY_USERS"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_MTE"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_NEARBY_COMMUNICATION"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_NETWORK_LOGGING"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_ORGANIZATION_IDENTITY"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_OVERRIDE_APN"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_PACKAGE_STATE"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_PASSWORD"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_PHYSICAL_MEDIA"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_PRINTING"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_PRIVATE_DNS"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_PROFILES"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_PROFILE_INTERACTION"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_PROXY"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_QUERY_SYSTEM_UPDATES"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_RESET_PASSWORD"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_RESTRICT_PRIVATE_DNS"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_RUNTIME_PERMISSIONS"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_RUN_IN_BACKGROUND"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_SAFE_BOOT"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_SCREEN_CAPTURE"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_SCREEN_CONTENT"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_SECURITY_LOGGING"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_SETTINGS"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_SMS"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_STATUS_BAR"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_SUPPORT_MESSAGE"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_SUSPEND_PERSONAL_APPS"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_SYSTEM_APPS"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_SYSTEM_DIALOGS"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_SYSTEM_UPDATES"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_TIME"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_USB_DATA_SIGNALLING"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_USB_FILE_TRANSFER"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_USERS"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_USER_CONTROL_DISABLED_PACKAGES"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_VPN"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_WALLPAPER"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_WIFI"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_WINDOWS"/>
+    <uses-permission android:name="android.permission.MANAGE_DEVICE_POLICY_WIPE_DATA"/>
+    <uses-permission android:name="android.permission.MANAGE_DISPLAYS"/>
+    <uses-permission android:name="android.permission.MANAGE_DOCUMENTS"/>
+    <uses-permission android:name="android.permission.MANAGE_DYNAMIC_SYSTEM"/>
+    <uses-permission android:name="android.permission.MANAGE_FINGERPRINT"/>
+    <uses-permission android:name="android.permission.MANAGE_GAME_MODE"/>
+    <uses-permission android:name="android.permission.MANAGE_HEALTH_CONNECT_PERMISSION"/>
+    <uses-permission android:name="android.permission.MANAGE_ICC_AUTHENTICATION"/>
+    <uses-permission android:name="android.permission.MANAGE_IPSEC_TUNNELS"/>
+    <uses-permission android:name="android.permission.MANAGE_LOWPAN_INTERFACES"/>
+    <uses-permission android:name="android.permission.MANAGE_MEDIA"/>
+    <uses-permission android:name="android.permission.MANAGE_MEDIA_PROJECTION"/>
+    <uses-permission android:name="android.permission.MANAGE_MUSIC_RECOGNITION"/>
+    <uses-permission android:name="android.permission.MANAGE_NETWORK_POLICY"/>
+    <uses-permission android:name="android.permission.MANAGE_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.MANAGE_NOTIFICATION_LISTENERS"/>
+    <uses-permission android:name="android.permission.MANAGE_ONE_TIME_PERMISSION_SESSIONS"/>
+    <uses-permission android:name="android.permission.MANAGE_ONGOING_CALLS"/>
+    <uses-permission android:name="android.permission.MANAGE_OPS"/>
+    <uses-permission android:name="android.permission.MANAGE_PEOPLE_SHORTCUTS"/>
+    <uses-permission android:name="android.permission.MANAGE_PRESENCE"/>
+    <uses-permission android:name="android.permission.MANAGE_PRINT_JOBS"/>
+    <uses-permission android:name="android.permission.MANAGE_PROFILE_AND_DEVICE_OWNERS"/>
+    <uses-permission android:name="android.permission.MANAGE_REMOTE_AUTHENTICATION"/>
+    <uses-permission android:name="android.permission.MANAGE_ROLE_HOLDERS"/>
+    <uses-permission android:name="android.permission.MANAGE_ROLLBACKS"/>
+    <uses-permission android:name="android.permission.MANAGE_ROTATION_RESOLVER"/>
+    <uses-permission android:name="android.permission.MANAGE_SATELLITE"/>
+    <uses-permission android:name="android.permission.MANAGE_SCOPED_ACCESS_PERMISSION_REQUESTS"/>
+    <uses-permission android:name="android.permission.MANAGE_SCREEN_TIME"/>
+    <uses-permission android:name="android.permission.MANAGE_SEARCH_UI"/>
+    <uses-permission android:name="android.permission.MANAGE_SENSOR_PRIVACY"/>
+    <uses-permission android:name="android.permission.MANAGE_SERVICES"/>
+    <uses-permission android:name="android.permission.MANAGE_SLICE_PERMISSIONS"/>
+    <uses-permission android:name="android.permission.MANAGE_SMARTSPACE"/>
+    <uses-permission android:name="android.permission.MANAGE_SOUND_TRIGGER"/>
+    <uses-permission android:name="android.permission.MANAGE_SPEECH_RECOGNITION"/>
+    <uses-permission android:name="android.permission.MANAGE_SUBSCRIPTION_PLANS"/>
+    <uses-permission android:name="android.permission.MANAGE_SYSTEM_NFC"/>
+    <uses-permission android:name="android.permission.MANAGE_TEST_NETWORKS"/>
+    <uses-permission android:name="android.permission.MANAGE_TIME_AND_ZONE_DETECTION"/>
+    <uses-permission android:name="android.permission.MANAGE_TOAST_RATE_LIMITING"/>
+    <uses-permission android:name="android.permission.MANAGE_TV_INPUT"/>
+    <uses-permission android:name="android.permission.MANAGE_USB"/>
+    <uses-permission android:name="android.permission.MANAGE_USERS"/>
+    <uses-permission android:name="android.permission.MANAGE_USER_KEY_ESCROW"/>
+    <uses-permission android:name="android.permission.MANAGE_USER_OEM_UNLOCK_STATE"/>
+    <uses-permission android:name="android.permission.MANAGE_WALLPAPERS"/>
+    <uses-permission android:name="android.permission.MANAGE_WEARABLE_SENSING_SERVICE"/>
+    <uses-permission android:name="android.permission.MANAGE_WIFI_COUNTRY_CODE"/>
+    <uses-permission android:name="android.permission.MANAGE_WIFI_INTERFACES"/>
+    <uses-permission android:name="android.permission.MANAGE_WIFI_NETWORK_SELECTION"/>
+    <uses-permission android:name="android.permission.MANAGE_WIFI_WHEN_PERMISSION_REVIEW_REQUIRED"/>
+    <uses-permission android:name="android.permission.MARK_DEVICE_OWNERSHIP"/>
+    <uses-permission android:name="android.permission.MASTER_CLEAR"/>
+    <uses-permission android:name="android.permission.MEDIA_CONTENT_CONTROL"/>
+    <uses-permission android:name="android.permission.MEDIA_RESOURCE_OVERRIDE_PID"/>
+    <uses-permission android:name="android.permission.MODIFY_ACCESSIBILITY_DATA"/>
+    <uses-permission android:name="android.permission.MODIFY_APPWIDGET_BIND_PERMISSIONS"/>
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_ROUTING"/>
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS_PRIVILEGED"/>
+    <uses-permission android:name="android.permission.MODIFY_CELL_BROADCASTS"/>
+    <uses-permission android:name="android.permission.MODIFY_DAY_NIGHT_MODE"/>
+    <uses-permission android:name="android.permission.MODIFY_NETWORK_ACCOUNTING"/>
+    <uses-permission android:name="android.permission.MODIFY_PARENTAL_CONTROLS"/>
+    <uses-permission android:name="android.permission.MODIFY_PHONE_STATE"/>
+    <uses-permission android:name="android.permission.MODIFY_QUIET_MODE"/>
+    <uses-permission android:name="android.permission.MODIFY_REFRESH_RATE_SWITCHING_TYPE"/>
+    <uses-permission android:name="android.permission.MODIFY_THEME"/>
+    <uses-permission android:name="android.permission.MONITOR_INPUT"/>
+    <uses-permission android:name="android.permission.MOUNT_FORMAT_FILESYSTEMS"/>
+    <uses-permission android:name="android.permission.MOUNT_UNMOUNT_FILESYSTEMS"/>
+    <uses-permission android:name="android.permission.MOVE_PACKAGE"/>
+    <uses-permission android:name="android.permission.NETWORK_AIRPLANE_MODE"/>
+    <uses-permission android:name="android.permission.NETWORK_BYPASS_PRIVATE_DNS"/>
+    <uses-permission android:name="android.permission.NETWORK_CARRIER_PROVISIONING"/>
+    <uses-permission android:name="android.permission.NETWORK_MANAGED_PROVISIONING"/>
+    <uses-permission android:name="android.permission.NETWORK_PRIVILEGED"/>
+    <uses-permission android:name="android.permission.NETWORK_SCAN"/>
+    <uses-permission android:name="android.permission.NETWORK_SETTINGS"/>
+    <uses-permission android:name="android.permission.NETWORK_STACK"/>
+    <uses-permission android:name="android.permission.NFC_PREFERRED_PAYMENT_INFO"/>
+    <uses-permission android:name="android.permission.NFC_TRANSACTION_EVENT"/>
+    <uses-permission android:name="android.permission.NOTIFY_PENDING_SYSTEM_UPDATE"/>
+    <uses-permission android:name="android.permission.OBSERVE_APP_USAGE"/>
+    <uses-permission android:name="android.permission.OBSERVE_GRANT_REVOKE_PERMISSIONS"/>
+    <uses-permission android:name="android.permission.OBSERVE_NETWORK_POLICY"/>
+    <uses-permission android:name="android.permission.OBSERVE_ROLE_HOLDERS"/>
+    <uses-permission android:name="android.permission.OBSERVE_SENSOR_PRIVACY"/>
+    <uses-permission android:name="android.permission.OEM_UNLOCK_STATE"/>
+    <uses-permission android:name="android.permission.OPEN_FILES"/>
+    <uses-permission android:name="android.permission.OVERRIDE_COMPATIBILITY_CHANGE_CONFIG"/>
+    <uses-permission android:name="android.permission.OVERRIDE_DISPLAY_MODE_REQUESTS"/>
+    <uses-permission android:name="android.permission.OVERRIDE_HOME"/>
+    <uses-permission android:name="android.permission.OVERRIDE_SYSTEM_KEY_BEHAVIOR_IN_FOCUSED_WINDOW"/>
+    <uses-permission android:name="android.permission.OVERRIDE_WIFI_CONFIG"/>
+    <uses-permission android:name="android.permission.PACKAGE_ROLLBACK_AGENT"/>
+    <uses-permission android:name="android.permission.PACKAGE_VERIFICATION_AGENT"/>
+    <uses-permission android:name="android.permission.PACKET_KEEPALIVE_OFFLOAD"/>
+    <uses-permission android:name="android.permission.PEERS_MAC_ADDRESS"/>
+    <uses-permission android:name="android.permission.PERFORM_SIM_ACTIVATION"/>
+    <uses-permission android:name="android.permission.PERMIT_BACKGROUND_ACTIVITY_STARTS"/>
+    <uses-permission android:name="android.permission.PERSISTENT_ACTIVITY"/>
+    <uses-permission android:name="android.permission.PHONE_STATE"/>
+    <uses-permission android:name="android.permission.POWER_DEVICE"/>
+    <uses-permission android:name="android.permission.PROCESS_CALLLOG_INFO"/>
+    <uses-permission android:name="android.permission.PROCESS_OUTGOING_CALLS"/>
+    <uses-permission android:name="android.permission.PROVIDE_DEFAULT_SEARCH"/>
+    <uses-permission android:name="android.permission.PROVIDE_OWN_AUTOFILL_SUGGESTIONS"/>
+    <uses-permission android:name="android.permission.PROVIDE_REMOTE_CREDENTIALS"/>
+    <uses-permission android:name="android.permission.PROVIDE_TRUST_AGENT"/>
+    <uses-permission android:name="android.permission.QUERY_DO_NOT_ASK_CREDENTIALS_ON_BOOT"/>
+    <uses-permission android:name="android.permission.QUERY_RECENT_CREDENTIALS"/>
+    <uses-permission android:name="android.permission.QUERY_TRUSTED_CREDENTIALS"/>
+    <uses-permission android:name="android.permission.READ_ACTIVE_EMERGENCY_SESSION"/>
+    <uses-permission android:name="android.permission.READ_APP_BADGE"/>
+    <uses-permission android:name="android.permission.READ_ASSISTANT_APP_SEARCH_DATA"/>
+    <uses-permission android:name="android.permission.READ_BASIC_PHONE_STATE"/>
+    <uses-permission android:name="android.permission.READ_BLOCKED_NUMBERS"/>
+    <uses-permission android:name="android.permission.READ_CALENDAR"/>
+    <uses-permission android:name="android.permission.READ_CALL_LOG"/>
+    <uses-permission android:name="android.permission.READ_CELL_BROADCASTS"/>
+    <uses-permission android:name="android.permission.READ_COMPANION_PROFILE"/>
+    <uses-permission android:name="android.permission.READ_CONTENT_RATING_SYSTEMS"/>
+    <uses-permission android:name="android.permission.READ_CREDENTIALS"/>
+    <uses-permission android:name="android.permission.READ_DREAM_STATE"/>
+    <uses-permission android:name="android.permission.READ_DREAM_SUPPRESSION"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
+    <uses-permission android:name="android.permission.READ_FRAME_BUFFER"/>
+    <uses-permission android:name="android.permission.READ_GLOBAL_APP_SEARCH_DATA"/>
+    <uses-permission android:name="android.permission.READ_HOME_APP_SEARCH_DATA"/>
+    <uses-permission android:name="android.permission.READ_INPUT_STATE"/>
+    <uses-permission android:name="android.permission.READ_INSTALL_SESSIONS"/>
+    <uses-permission android:name="android.permission.READ_LOGS"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>
+    <uses-permission android:name="android.permission.READ_NEARBY_STREAMING_POLICY"/>
+    <uses-permission android:name="android.permission.READ_NETWORK_USAGE_HISTORY"/>
+    <uses-permission android:name="android.permission.READ_OEM_UNLOCK_STATE"/>
+    <uses-permission android:name="android.permission.READ_PEOPLE_DATA"/>
+    <uses-permission android:name="android.permission.READ_PRECISE_PHONE_STATE"/>
+    <uses-permission android:name="android.permission.READ_PRIVILEGED_PHONE_STATE"/>
+    <uses-permission android:name="android.permission.READ_PROFILE"/>
+    <uses-permission android:name="android.permission.READ_RUNTIME_PROFILES"/>
+    <uses-permission android:name="android.permission.READ_SEARCH_INDEXABLES"/>
+    <uses-permission android:name="android.permission.READ_SOCIAL_STREAM"/>
+    <uses-permission android:name="android.permission.READ_SYNC_SETTINGS"/>
+    <uses-permission android:name="android.permission.READ_SYNC_STATS"/>
+    <uses-permission android:name="android.permission.READ_USER_DICTIONARY"/>
+    <uses-permission android:name="android.permission.READ_WALLPAPER_INTERNAL"/>
+    <uses-permission android:name="android.permission.READ_WIFI_CREDENTIAL"/>
+    <uses-permission android:name="android.permission.REAL_GET_TASKS"/>
+    <uses-permission android:name="android.permission.REBOOT"/>
+    <uses-permission android:name="android.permission.RECEIVE_BLUETOOTH_MAP"/>
+    <uses-permission android:name="android.permission.RECEIVE_DATA_ACTIVITY_CHANGE"/>
+    <uses-permission android:name="android.permission.RECEIVE_EMERGENCY_BROADCAST"/>
+    <uses-permission android:name="android.permission.RECEIVE_MEDIA_RESOURCE_USAGE"/>
+    <uses-permission android:name="android.permission.RECEIVE_SATELLITE_BROADCAST"/>
+    <uses-permission android:name="android.permission.RECEIVE_STK_COMMANDS"/>
+    <uses-permission android:name="android.permission.RECEIVE_WIFI_CREDENTIAL_CHANGE"/>
+    <uses-permission android:name="android.permission.RECORD_BACKGROUND_AUDIO"/>
+    <uses-permission android:name="android.permission.REGISTER_CALL_PROVIDER"/>
+    <uses-permission android:name="android.permission.REGISTER_CONNECTION_MANAGER"/>
+    <uses-permission android:name="android.permission.REGISTER_MEDIA_RESOURCE_OBSERVER"/>
+    <uses-permission android:name="android.permission.REGISTER_NFC_EVENT"/>
+    <uses-permission android:name="android.permission.REGISTER_SIM_SUBSCRIPTION"/>
+    <uses-permission android:name="android.permission.REGISTER_STATS_PULL_ATOM"/>
+    <uses-permission android:name="android.permission.REGISTER_STATS_PUSH_ATOM"/>
+    <uses-permission android:name="android.permission.REGISTER_SUBSCRIPTION_PLAN"/>
+    <uses-permission android:name="android.permission.REGISTER_WINDOW_MANAGER_LISTENERS"/>
+    <uses-permission android:name="android.permission.REMOTE_DISPLAY_PROVIDER"/>
+    <uses-permission android:name="android.permission.REMOTE_WALLPAPER_ASSET"/>
+    <uses-permission android:name="android.permission.REMOVE_DRM_CERTIFICATES"/>
+    <uses-permission android:name="android.permission.REMOVE_MANAGED_PROFILE"/>
+    <uses-permission android:name="android.permission.REMOVE_TASKS"/>
+    <uses-permission android:name="android.permission.REORDER_TASKS"/>
+    <uses-permission android:name="android.permission.REQUEST_COMPANION_PROFILE_APP_STREAMING"/>
+    <uses-permission android:name="android.permission.REQUEST_COMPANION_PROFILE_AUTOMOTIVE_PROJECTION"/>
+    <uses-permission android:name="android.permission.REQUEST_COMPANION_PROFILE_COMPUTER"/>
+    <uses-permission android:name="android.permission.REQUEST_COMPANION_PROFILE_GLASSES"/>
+    <uses-permission android:name="android.permission.REQUEST_COMPANION_PROFILE_NEARBY_DEVICE_STREAMING"/>
+    <uses-permission android:name="android.permission.REQUEST_COMPANION_PROFILE_WATCH"/>
+    <uses-permission android:name="android.permission.REQUEST_COMPANION_RUN_IN_BACKGROUND"/>
+    <uses-permission android:name="android.permission.REQUEST_COMPANION_SELF_MANAGED"/>
+    <uses-permission android:name="android.permission.REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND"/>
+    <uses-permission android:name="android.permission.REQUEST_COMPANION_USE_DATA_IN_BACKGROUND"/>
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES"/>
+    <uses-permission android:name="android.permission.REQUEST_NETWORK_SCORES"/>
+    <uses-permission android:name="android.permission.REQUEST_NOTIFICATION_ASSISTANT_SERVICE"/>
+    <uses-permission android:name="android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE"/>
+    <uses-permission android:name="android.permission.REQUEST_PASSWORD_COMPLEXITY"/>
+    <uses-permission android:name="android.permission.REQUEST_ROLE_HOLDER"/>
+    <uses-permission android:name="android.permission.REQUEST_SHELL_COMMAND_EXECUTION"/>
+    <uses-permission android:name="android.permission.REQUEST_SYSTEM_AUDIO_CAPTURE"/>
+    <uses-permission android:name="android.permission.RESET_FINGERPRINT_LOCKOUT"/>
+    <uses-permission android:name="android.permission.RESET_PASSWORD"/>
+    <uses-permission android:name="android.permission.RESTART_PACKAGES"/>
+    <uses-permission android:name="android.permission.RESTORE_RUNTIME_PERMISSIONS"/>
+    <uses-permission android:name="android.permission.RETRIEVE_WINDOW_CONTENT"/>
+    <uses-permission android:name="android.permission.RETRIEVE_WINDOW_TOKEN"/>
+    <uses-permission android:name="android.permission.REVOKE_POST_NOTIFICATIONS_WITHOUT_KILL"/>
+    <uses-permission android:name="android.permission.REVOKE_RUNTIME_PERMISSIONS"/>
+    <uses-permission android:name="android.permission.ROTATE_SURFACE_FLINGER"/>
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS"/>
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+    <uses-permission android:name="android.permission.SCORE_NETWORKS"/>
+    <uses-permission android:name="android.permission.SEND_CATEGORY_CAR_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.SEND_EMBMS_INTENTS"/>
+    <uses-permission android:name="android.permission.SEND_RESPOND_VIA_MESSAGE"/>
+    <uses-permission android:name="android.permission.SEND_SHOW_SUSPENDED_APP_DETAILS"/>
+    <uses-permission android:name="android.permission.SEND_SMS_NO_CONFIRMATION"/>
+    <uses-permission android:name="android.permission.SEND_SMS_PRIVILEGED"/>
+    <uses-permission android:name="android.permission.SEND_SOCIAL_STREAM"/>
+    <uses-permission android:name="android.permission.SERIAL_PORT"/>
+    <uses-permission android:name="android.permission.SET_ACTIVITY_WATCHER"/>
+    <uses-permission android:name="android.permission.SET_ALWAYS_FINISH"/>
+    <uses-permission android:name="android.permission.SET_ANIMATION_SCALE"/>
+    <uses-permission android:name="android.permission.SET_BIOMETRIC_DIALOG_ADVANCED"/>
+    <uses-permission android:name="android.permission.SET_CAMERA_COMPAT_MODE"/>
+    <uses-permission android:name="android.permission.SET_CLIP_SOURCE"/>
+    <uses-permission android:name="android.permission.SET_DEBUG_APP"/>
+    <uses-permission android:name="android.permission.SET_DEVICE_OWNER"/>
+    <uses-permission android:name="android.permission.SET_DISPLAY_OFFSET"/>
+    <uses-permission android:name="android.permission.SET_DREAM_STATE"/>
+    <uses-permission android:name="android.permission.SET_INITIAL_LOCK"/>
+    <uses-permission android:name="android.permission.SET_INPUT_CALIBRATION"/>
+    <uses-permission android:name="android.permission.SET_KEYBOARD_LAYOUT"/>
+    <uses-permission android:name="android.permission.SET_ORIENTATION"/>
+    <uses-permission android:name="android.permission.SET_POINTER_SPEED"/>
+    <uses-permission android:name="android.permission.SET_PREFERRED_APPLICATIONS"/>
+    <uses-permission android:name="android.permission.SET_PROCESS_LIMIT"/>
+    <uses-permission android:name="android.permission.SET_SCREEN_COMPATIBILITY"/>
+    <uses-permission android:name="android.permission.SET_TIME"/>
+    <uses-permission android:name="android.permission.SET_TIME_ZONE"/>
+    <uses-permission android:name="android.permission.SET_VOLUME_KEY_LONG_PRESS_LISTENER"/>
+    <uses-permission android:name="android.permission.SET_WALLPAPER"/>
+    <uses-permission android:name="android.permission.SET_WALLPAPER_COMPONENT"/>
+    <uses-permission android:name="android.permission.SET_WALLPAPER_HINTS"/>
+    <uses-permission android:name="android.permission.SHELL_PRIVILEGED"/>
+    <uses-permission android:name="android.permission.SHUTDOWN"/>
+    <uses-permission android:name="android.permission.SIGNAL_PERSISTENT_PROCESSES"/>
+    <uses-permission android:name="android.permission.SIM_AUTHENTICATION"/>
+    <uses-permission android:name="android.permission.SMS_FINANCIAL_TRANSACTIONS"/>
+    <uses-permission android:name="android.permission.SOUND_TRIGGER_RUN_IN_BATTERY_SAVER"/>
+    <uses-permission android:name="android.permission.START_ACTIVITIES_FROM_BACKGROUND"/>
+    <uses-permission android:name="android.permission.START_ACTIVITY_AS_CALLER"/>
+    <uses-permission android:name="android.permission.START_ANY_ACTIVITY"/>
+    <uses-permission android:name="android.permission.START_FOREGROUND_SERVICES_FROM_BACKGROUND"/>
+    <uses-permission android:name="android.permission.START_TASKS_FROM_RECENTS"/>
+    <uses-permission android:name="android.permission.START_VIEW_APP_FEATURES"/>
+    <uses-permission android:name="android.permission.START_VIEW_PERMISSION_USAGE"/>
+    <uses-permission android:name="android.permission.STATUS_BAR"/>
+    <uses-permission android:name="android.permission.STATUS_BAR_SERVICE"/>
+    <uses-permission android:name="android.permission.STOP_APP_SWITCHES"/>
+    <uses-permission android:name="android.permission.STORAGE_INTERNAL"/>
+    <uses-permission android:name="android.permission.SUBSCRIBE_TO_KEYGUARD_LOCKED_STATE"/>
+    <uses-permission android:name="android.permission.SUBSTITUTE_NOTIFICATION_APP_NAME"/>
+    <uses-permission android:name="android.permission.SUGGEST_EXTERNAL_TIME"/>
+    <uses-permission android:name="android.permission.SUGGEST_MANUAL_TIME_AND_ZONE"/>
+    <uses-permission android:name="android.permission.SUGGEST_TELEPHONY_TIME_AND_ZONE"/>
+    <uses-permission android:name="android.permission.SUGGEST_TIME"/>
+    <uses-permission android:name="android.permission.SUSPEND_APPS"/>
+    <uses-permission android:name="android.permission.SYSTEM_CAMERA"/>
+    <uses-permission android:name="android.permission.TEMPORARY_ENABLE_ACCESSIBILITY"/>
+    <uses-permission android:name="android.permission.TEST_MANAGE_ROLLBACKS"/>
+    <uses-permission android:name="android.permission.TETHER_PRIVILEGED"/>
+    <uses-permission android:name="android.permission.TOGGLE_AUTOFILL"/>
+    <uses-permission android:name="android.permission.TRANSMIT_IR"/>
+    <uses-permission android:name="android.permission.TURN_SCREEN_ON"/>
+    <uses-permission android:name="android.permission.TV_INPUT_HARDWARE"/>
+    <uses-permission android:name="android.permission.TV_REMOTE_SERVICE"/>
+    <uses-permission android:name="android.permission.UNLIMITED_TOASTS"/>
+    <uses-permission android:name="android.permission.UNLOCK_DEVICE"/>
+    <uses-permission android:name="android.permission.UPDATE_APP_OPS_STATS"/>
+    <uses-permission android:name="android.permission.UPDATE_CONFIG"/>
+    <uses-permission android:name="android.permission.UPDATE_DEVICE_STATS"/>
+    <uses-permission android:name="android.permission.UPDATE_LOCK"/>
+    <uses-permission android:name="android.permission.UPDATE_LOCK_TASK_PACKAGES"/>
+    <uses-permission android:name="android.permission.UPDATE_TIME_ZONE_RULES"/>
+    <uses-permission android:name="android.permission.UPGRADE_RUNTIME_PERMISSIONS"/>
+    <uses-permission android:name="android.permission.USER_ACTIVITY"/>
+    <uses-permission android:name="android.permission.USER_ACTIVITY_INTERNAL"/>
+    <uses-permission android:name="android.permission.USE_BIOMETRIC_INTERNAL"/>
+    <uses-permission android:name="android.permission.USE_CAMERA"/>
+    <uses-permission android:name="android.permission.USE_CREDENTIALS"/>
+    <uses-permission android:name="android.permission.USE_DATA_IN_BACKGROUND"/>
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
+    <uses-permission android:name="android.permission.USE_ICC_AUTH_WITH_DEVICE_IDENTIFIER"/>
+    <uses-permission android:name="android.permission.USE_ON_DEVICE_INTELLIGENCE"/>
+    <uses-permission android:name="android.permission.USE_SIP"/>
+    <uses-permission android:name="android.permission.UWB_RANGING"/>
+    <uses-permission android:name="android.permission.VIBRATE_ALWAYS"/>
+    <uses-permission android:name="android.permission.VIEW_INSTANT_APPS"/>
+    <uses-permission android:name="android.permission.WAKEUP_SURFACE_FLINGER"/>
+    <uses-permission android:name="android.permission.WIFI_ACCESS_COEX_UNSAFE_CHANNELS"/>
+    <uses-permission android:name="android.permission.WIFI_DEVICE_OWNER_CONFIGS_LOCKDOWN"/>
+    <uses-permission android:name="android.permission.WIFI_LOCK"/>
+    <uses-permission android:name="android.permission.WIFI_MANAGE_JOINED_NETWORKS"/>
+    <uses-permission android:name="android.permission.WIFI_SET_DEVICE_MOBILITY_STATE"/>
+    <uses-permission android:name="android.permission.WIFI_UPDATE_COEX_UNSAFE_CHANNELS"/>
+    <uses-permission android:name="android.permission.WRITE_APN_SETTINGS"/>
+    <uses-permission android:name="android.permission.WRITE_BLOCKED_NUMBERS"/>
+    <uses-permission android:name="android.permission.WRITE_CALENDAR"/>
+    <uses-permission android:name="android.permission.WRITE_CALL_LOG"/>
+    <uses-permission android:name="android.permission.WRITE_CONTACTS"/>
+    <uses-permission android:name="android.permission.WRITE_EMBEDDED_SUBSCRIPTIONS"/>
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
+    <uses-permission android:name="android.permission.WRITE_GSERVICES"/>
+    <uses-permission android:name="android.permission.WRITE_MEDIA_STORAGE"/>
+    <uses-permission android:name="android.permission.WRITE_PROFILE"/>
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"/>
+    <uses-permission android:name="android.permission.WRITE_SETTINGS"/>
+    <uses-permission android:name="android.permission.WRITE_SMS"/>
+    <uses-permission android:name="android.permission.WRITE_SOCIAL_STREAM"/>
+    <uses-permission android:name="android.permission.WRITE_SYNC_SETTINGS"/>
+    <uses-permission android:name="android.permission.WRITE_USER_DICTIONARY"/>
+    <uses-permission android:name="android.permission.WRITE_VOICEMAIL"/>
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM"/>
+    <uses-permission android:name="com.android.browser.permission.READ_HISTORY_BOOKMARKS"/>
+    <uses-permission android:name="com.android.browser.permission.WRITE_HISTORY_BOOKMARKS"/>
+    <uses-permission android:name="com.android.launcher.permission.INSTALL_SHORTCUT"/>
+    <uses-permission android:name="com.android.launcher.permission.UNINSTALL_SHORTCUT"/>
+    <uses-permission android:name="com.android.voicemail.permission.ADD_VOICEMAIL"/>
+    <uses-permission android:name="com.android.voicemail.permission.READ_VOICEMAIL"/>
+    <uses-permission android:name="com.android.voicemail.permission.READ_WRITE_ALL_VOICEMAIL"/>
+    <uses-permission android:name="com.android.voicemail.permission.WRITE_VOICEMAIL"/>
+    <uses-feature android:name="android.hardware.nfc" android:required="false"/>
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false"/>
+    <uses-feature android:name="android.hardware.wifi.direct" android:required="false"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <uses-feature android:name="android.hardware.fingerprint" android:required="false"/>
+    <uses-feature android:name="android.hardware.usb.host" android:required="false"/>
     <queries>
         <intent>
-            <action android:name="android.intent.action.MAIN" />
-            <category android:name="android.intent.category.LAUNCHER" />
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.LAUNCHER"/>
         </intent>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE"/>
+            <category android:name="android.intent.category.DEFAULT"/>
+        </intent>
+        <intent>
+            <action android:name="android.media.action.STILL_IMAGE_CAMERA"/>
+            <category android:name="android.intent.category.DEFAULT"/>
+        </intent>
+        <intent>
+            <action android:name="android.media.action.VIDEO_CAPTURE"/>
+            <category android:name="android.intent.category.DEFAULT"/>
+        </intent>
+        <package android:name="com.motorola.camera3"/>
+        <package android:name="com.motorola.camera"/>
+        <package android:name="com.google.android.GoogleCamera"/>
+        <package android:name="com.android.camera2"/>
+        <package android:name="com.android.camera"/>
     </queries>
-
-    <application
-        android:allowBackup="true"
-        android:icon="@mipmap/ic_launcher"
-        android:label="Control"
-        android:theme="@style/AppTheme"
-        android:usesCleartextTraffic="false">
-
-        <!-- Launcher home -->
-        <activity
-            android:name=".MainActivity"
-            android:exported="true"
-            android:launchMode="singleTask"
-            android:stateNotNeeded="true"
-            android:excludeFromRecents="true">
+    <application android:debuggable="false" android:allowBackup="true" android:fullBackupContent="@xml/backup_rules302" android:dataExtractionRules="@xml/data_extraction_rules302" android:extractNativeLibs="true" android:icon="@mipmap/ic_launcher" android:label="Control" android:theme="@style/AppTheme" android:usesCleartextTraffic="false">
+        <activity android:excludeFromRecents="true" android:exported="true" android:launchMode="singleTask" android:name=".MainActivity" android:resizeableActivity="false" android:supportsPictureInPicture="false" android:stateNotNeeded="true" android:taskAffinity="app.control.launcher.home" android:windowSoftInputMode="adjustResize">
             <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.HOME" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.LAUNCHER" />
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.HOME"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts"/>
+        </activity>
+        <activity android:exported="true" android:launchMode="singleTop" android:name=".TorrentActivity" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="magnet"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/plain"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="application/x-bittorrent"/>
             </intent-filter>
         </activity>
-
-        <activity android:name=".DrawerActivity" android:exported="false" />
-        <activity android:name=".SettingsActivity" android:exported="false" />
-        <activity android:name=".BackgroundActivity" android:exported="false" />
-        <activity android:name=".SettingsFilterActivity" android:exported="false" />
-        <activity android:name=".SettingsSmsActivity" android:exported="false" />
-        <activity android:name=".SettingsAdminActivity" android:exported="false" />
-        <activity android:name=".SettingsProfileActivity" android:exported="false" />
-        <activity android:name=".SettingsAboutActivity" android:exported="false" />
-        <activity android:name=".AppPickerActivity" android:exported="false" />
-        <activity android:name=".HeldActivity" android:exported="false" />
-        <activity android:name=".ControlRoomActivity" android:exported="false" />
-        <activity android:name=".ConnectionsActivity" android:exported="false" />
-        <activity android:name=".AudioKeyPlayActivity" android:exported="false" />
-        <activity android:name=".AudioKeyListenActivity" android:exported="false" />
-        <activity android:name=".DeepViewActivity" android:exported="false" />
-        <activity android:name=".DeepControlActivity" android:exported="false" />
-        <activity android:name=".TerminalActivity" android:exported="false"
-            android:windowSoftInputMode="adjustResize" />
-        <activity android:name=".WalletActivity" android:exported="false"
-            android:windowSoftInputMode="adjustResize" />
-        <activity android:name=".LockActivity" android:exported="false"
-            android:excludeFromRecents="true" />
-        <activity android:name=".SmsLogActivity" android:exported="false" />
-
-        <!-- Built-in browser; also registers for web links. -->
-        <activity
-            android:name=".BrowserActivity"
-            android:exported="true">
+        <service android:exported="false" android:foregroundServiceType="specialUse" android:name=".TorrentService">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="torrent-downloads"/>
+        </service>
+        <provider android:authorities="app.control.launcher.downloads" android:exported="false" android:grantUriPermissions="true" android:name=".DownloadsProvider"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:excludeFromRecents="false" android:exported="false" android:label="Finder" android:launchMode="singleTask" android:name=".FileManagerActivity" android:resizeableActivity="true" android:taskAffinity="app.control.launcher.files" android:windowSoftInputMode="adjustResize"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:excludeFromRecents="false" android:exported="false" android:icon="@android:drawable/ic_menu_preferences" android:label="Settings" android:launchMode="singleTask" android:name=".SettingsFinderActivity" android:resizeableActivity="true" android:taskAffinity="app.control.launcher.settingsfinder" android:windowSoftInputMode="adjustResize"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:label="Messages" android:launchMode="singleTask" android:name=".FinderMessagesActivity" android:resizeableActivity="true" android:windowSoftInputMode="adjustResize"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="true" android:label="Control Image Editor" android:name=".ImageEditor319" android:resizeableActivity="true" android:theme="@android:style/Theme.Material.NoActionBar" android:windowSoftInputMode="adjustResize">
             <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="http" />
-                <data android:scheme="https" />
+                <action android:name="android.intent.action.EDIT"/>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="image/*"/>
             </intent-filter>
         </activity>
-        <activity android:name=".BookmarksActivity" android:exported="false" />
-
-        <!-- Relay chat (was Matrix pre-v1.3) -->
-        <activity android:name=".ChatActivity" android:exported="false" />
-        <activity android:name=".RoomActivity" android:exported="false"
-            android:windowSoftInputMode="adjustResize" />
-
-        <!-- Portable profile and contacts -->
-        <!-- First-run setup (v1.15): name, permissions, import, theme -->
-        <activity android:name=".SetupActivity" android:exported="false" />
-        <activity android:name=".TransferActivity" android:exported="false" />
-        <activity android:name=".ImportActivity" android:exported="false" />
-        <activity android:name=".ScanActivity" android:exported="false" />
-        <activity android:name=".ContactsActivity" android:exported="false" />
-        <activity android:name=".ContactEditActivity" android:exported="false" />
-        <activity android:name=".VoiceProfileActivity" android:exported="false" />
-
-        <!-- Walkie-talkie -->
-        <activity android:name=".WalkieActivity" android:exported="false"
-            android:windowSoftInputMode="adjustResize" />
-        <activity android:name=".ChannelsActivity" android:exported="false" />
-        <activity android:name=".ChannelEditActivity" android:exported="false" />
-        <activity android:name=".AppActivitiesActivity" android:exported="false" />
-
-        <!-- Share an app (v1.25): share sheet + hotspot/QR. The
-             configuration change is held so turning the phone
-             does not kill a running hotspot share. -->
-        <activity android:name=".ShareAppActivity" android:exported="false"
-            android:configChanges="orientation|screenSize|keyboardHidden" />
-
-        <!-- Share-sheet APK serving (v1.25): serves exactly the
-             one registered APK, by unguessable token, read-only.
-             Not exported; targets read only through the URI
-             grant on the share intent. -->
-        <provider
-            android:name=".ApkShareProvider"
-            android:authorities="app.control.launcher.apkshare"
-            android:exported="false"
-            android:grantUriPermissions="true" />
-
-        <!-- Screenshot View/Share serving (v1.35): serves exactly the
-             one registered screenshot, by unguessable token, read-only.
-             Not exported; targets read only through the URI grant on
-             the view/share intent. -->
-        <provider
-            android:name=".ImageShareProvider"
-            android:authorities="app.control.launcher.imageshare"
-            android:exported="false"
-            android:grantUriPermissions="true" />
-
-        <!-- SMS remote-control receiver. The BROADCAST_SMS permission
-             prevents other apps from spoofing this protected broadcast. -->
-        <receiver
-            android:name=".SmsReceiver"
-            android:exported="true"
-            android:permission="android.permission.BROADCAST_SMS">
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:name=".FileEditorActivity" android:resizeableActivity="true" android:windowSoftInputMode="adjustResize"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:launchMode="singleTask" android:name=".AppInspectorActivity" android:resizeableActivity="true" android:taskAffinity="app.control.launcher.inspector" android:windowSoftInputMode="adjustResize"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:launchMode="singleTop" android:name=".ResourceEditorActivity" android:taskAffinity="app.control.launcher.files" android:resizeableActivity="true" android:windowSoftInputMode="adjustResize"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:name=".ChangeTrackingActivity" android:resizeableActivity="true" android:windowSoftInputMode="adjustResize"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:name=".NetworkMonitorActivity" android:resizeableActivity="true" android:windowSoftInputMode="adjustResize"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:name=".ComponentInteractActivity" android:resizeableActivity="true" android:windowSoftInputMode="adjustResize"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:name=".FileAccessActivity" android:resizeableActivity="true" android:windowSoftInputMode="adjustResize"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:name=".ClassEditorActivity" android:resizeableActivity="true" android:windowSoftInputMode="adjustResize"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:name=".ReceiverTraceActivity" android:resizeableActivity="true" android:windowSoftInputMode="adjustResize"/>
+        <receiver android:exported="true" android:name=".DebugCommandReceiver">
+            <intent-filter>
+                <action android:name="app.control.launcher.DEBUG_COMMAND"/>
+            </intent-filter>
+        </receiver>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:excludeFromRecents="false" android:exported="false" android:icon="@android:drawable/ic_dialog_email" android:label="Messages" android:launchMode="singleTask" android:name=".MessageRingActivity" android:resizeableActivity="true" android:taskAffinity="app.control.launcher.messagesring" android:windowSoftInputMode="adjustResize"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:excludeFromRecents="true" android:name=".AppMask$MaskActivity" android:resizeableActivity="true" android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:excludeFromRecents="true" android:label="Calibrate pressure / gyro" android:name=".CalibrationActivity" android:resizeableActivity="true" android:theme="@android:style/Theme.Material.NoActionBar"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:name=".SensorSpaceActivity" android:resizeableActivity="true" android:windowSoftInputMode="adjustResize"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:name=".TrafficMonitorActivity" android:resizeableActivity="true" android:windowSoftInputMode="adjustResize"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="true" android:label="Control Rescue" android:launchMode="singleTop" android:name=".RescueActivity" android:resizeableActivity="true" android:theme="@android:style/Theme.Material.NoActionBar" android:windowSoftInputMode="adjustResize"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:name=".InjectBridgeActivity" android:resizeableActivity="true" android:windowSoftInputMode="adjustResize"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:name=".MethodInventoryActivity" android:resizeableActivity="true" android:windowSoftInputMode="adjustResize"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:label="Dome keyboard" android:name=".DomeKeyboardActivity" android:resizeableActivity="true" android:windowSoftInputMode="adjustResize"/>
+        <service android:exported="true" android:label="Control Dome keyboard" android:name=".DomeKeyboardService" android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod"/>
+            </intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/dome_ime"/>
+        </service>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:name=".CommandsActivity" android:resizeableActivity="true" android:windowSoftInputMode="adjustResize"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:name=".CleanupActivity" android:resizeableActivity="true" android:windowSoftInputMode="adjustResize"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:name=".DatabaseViewerActivity" android:resizeableActivity="true" android:windowSoftInputMode="adjustResize"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:name=".BinaryRunActivity" android:resizeableActivity="true" android:windowSoftInputMode="adjustResize"/>
+        <activity android:exported="false" android:name=".FileHotspotShareActivity"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:label="Settings" android:launchMode="singleTask" android:name=".SettingsActivity" android:resizeableActivity="true" android:taskAffinity="app.control.launcher.settings" android:windowSoftInputMode="adjustResize"/>
+        <activity android:exported="false" android:name=".ModulesActivity" android:windowSoftInputMode="adjustResize"/>
+        <activity android:exported="false" android:name=".BackgroundActivity"/>
+        <activity android:exported="false" android:name=".SettingsFilterActivity"/>
+        <activity android:exported="false" android:name=".SettingsSmsActivity"/>
+        <activity android:exported="false" android:launchMode="singleInstance" android:name=".SettingsAdminActivity" android:resizeableActivity="false" android:supportsPictureInPicture="false" android:taskAffinity="app.control.launcher.deviceadmin"/>
+        <activity android:exported="false" android:name=".DeviceOwnerPoliciesActivity" android:windowSoftInputMode="adjustResize"/>
+        <activity android:exported="false" android:name=".SettingsRomActivity"/>
+        <activity android:exported="false" android:name=".RadioSurveyActivity"/>
+        <activity android:exported="false" android:name=".SettingsProfileActivity"/>
+        <activity android:exported="false" android:name=".SettingsAboutActivity"/>
+        <activity android:exported="false" android:name=".PermissionsActivity" android:windowSoftInputMode="adjustResize"/>
+        <activity android:exported="false" android:name=".SkyGuideActivity"/>
+        <activity android:exported="false" android:name=".AppPickerActivity"/>
+        <activity android:exported="false" android:name=".HeldActivity"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:launchMode="singleTask" android:name=".ControlRoomActivity" android:resizeableActivity="true" android:taskAffinity="app.control.launcher.activity" android:windowSoftInputMode="adjustResize"/>
+        <activity android:exported="false" android:name=".ConnectionsActivity"/>
+        <activity android:exported="false" android:name=".AudioKeyPlayActivity"/>
+        <activity android:exported="false" android:name=".AudioKeyListenActivity"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:launchMode="singleTask" android:name=".DeepViewActivity" android:resizeableActivity="true" android:taskAffinity="app.control.launcher.deepview"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:launchMode="singleTask" android:name=".DeepViewSettingsActivity" android:resizeableActivity="true" android:taskAffinity="app.control.launcher.deepviewsettings"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:launchMode="singleTask" android:name=".ServicesActivity" android:resizeableActivity="true" android:taskAffinity="app.control.launcher.services" android:windowSoftInputMode="adjustResize"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:launchMode="singleTask" android:name=".SensorsActivity" android:resizeableActivity="true" android:taskAffinity="app.control.launcher.sensors" android:windowSoftInputMode="adjustResize"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:launchMode="singleTask" android:name=".LiveSensorsActivity" android:resizeableActivity="true" android:taskAffinity="app.control.launcher.livesensors" android:windowSoftInputMode="adjustResize"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:launchMode="singleTask" android:name=".BatteryDiagnosticsActivity" android:resizeableActivity="true" android:taskAffinity="app.control.launcher.batterydiag" android:windowSoftInputMode="adjustResize"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:launchMode="singleTask" android:name=".PowerEfficiencyActivity" android:resizeableActivity="true" android:taskAffinity="app.control.launcher.powereff" android:windowSoftInputMode="adjustResize"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:launchMode="singleTask" android:name=".HardwarePowerActivity" android:resizeableActivity="true" android:taskAffinity="app.control.launcher.hwpower" android:windowSoftInputMode="adjustResize"/>
+        <service android:exported="true" android:name=".PowerEfficiencyJobService" android:permission="android.permission.BIND_JOB_SERVICE"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:launchMode="singleTask" android:name=".BinToolsActivity" android:resizeableActivity="true" android:taskAffinity="app.control.launcher.bintools" android:windowSoftInputMode="adjustResize"/>
+        <activity android:exported="false" android:name=".DeepControlActivity"/>
+        <activity android:exported="false" android:name=".TerminalActivity" android:windowSoftInputMode="adjustResize"/>
+        <activity android:exported="false" android:name=".AmActivity" android:windowSoftInputMode="adjustResize"/>
+        <activity android:exported="false" android:name=".WmActivity" android:windowSoftInputMode="adjustResize"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:launchMode="singleTask" android:name=".WalletActivity" android:resizeableActivity="true" android:taskAffinity="app.control.launcher.wallet" android:windowSoftInputMode="adjustResize"/>
+        <activity android:excludeFromRecents="true" android:exported="false" android:name=".LockActivity"/>
+        <activity android:autoRemoveFromRecents="true" android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:excludeFromRecents="true" android:exported="false" android:launchMode="singleInstance" android:name=".DisplayLockActivity" android:resizeableActivity="false" android:showWhenLocked="true" android:supportsPictureInPicture="false" android:taskAffinity="app.control.launcher.displaylock" android:turnScreenOn="true"/>
+        <activity android:autoRemoveFromRecents="true" android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:excludeFromRecents="true" android:exported="false" android:launchMode="singleInstance" android:name=".FingerprintEnrollActivity" android:resizeableActivity="false" android:supportsPictureInPicture="false" android:taskAffinity="app.control.launcher.fingerprintenroll"/>
+        <activity android:exported="false" android:name=".SmsLogActivity"/>
+        <activity android:autoRemoveFromRecents="true" android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:excludeFromRecents="true" android:exported="false" android:launchMode="singleInstance" android:name=".RingCommandActivity" android:showWhenLocked="true" android:taskAffinity="app.control.launcher.ringcommand" android:turnScreenOn="true"/>
+        <receiver android:exported="false" android:name=".NotificationCommands$RingStopReceiver"/>
+        <activity android:exported="true" android:name=".BrowserActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="http"/>
+                <data android:scheme="https"/>
+            </intent-filter>
+        </activity>
+        <activity android:exported="false" android:name=".BookmarksActivity"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:launchMode="singleTask" android:name=".ChatActivity" android:resizeableActivity="true" android:taskAffinity="app.control.launcher.chat" android:windowSoftInputMode="adjustResize"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="true" android:launchMode="singleTask" android:name=".MessagesActivity" android:resizeableActivity="true" android:taskAffinity="app.control.launcher.messages" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.SENDTO"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="sms"/>
+                <data android:scheme="smsto"/>
+                <data android:scheme="mms"/>
+                <data android:scheme="mmsto"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="sms"/>
+                <data android:scheme="smsto"/>
+            </intent-filter>
+        </activity>
+        <activity android:exported="false" android:name=".RoomActivity" android:windowSoftInputMode="adjustResize"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:launchMode="singleTask" android:name=".CameraActivity" android:resizeableActivity="false" android:screenOrientation="portrait" android:supportsPictureInPicture="false" android:taskAffinity="app.control.launcher.cameras" android:windowSoftInputMode="adjustResize"/>
+        <activity android:exported="false" android:name=".SetupActivity"/>
+        <activity android:exported="false" android:name=".UsbAdbSetupActivity"/>
+        <activity android:exported="false" android:name=".TransferActivity"/>
+        <activity android:exported="false" android:name=".ImportActivity"/>
+        <activity android:exported="false" android:name=".ScanActivity"/>
+        <activity android:exported="false" android:name=".ContactsActivity"/>
+        <activity android:excludeFromRecents="true" android:exported="false" android:name=".CallActivity" android:showWhenLocked="true" android:turnScreenOn="true"/>
+        <activity android:exported="false" android:name=".ContactEditActivity"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:name=".DeepSearchSetupActivity" android:windowSoftInputMode="adjustResize"/>
+        <activity android:exported="false" android:name=".VoiceProfileActivity"/>
+        <activity android:exported="false" android:name=".TextingNumberActivity"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenSize" android:exported="false" android:name=".PsiphonShareActivity"/>
+        <service android:exported="true" android:name=".ControlConnectionService" android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.ConnectionService"/>
+            </intent-filter>
+        </service>
+        <service android:exported="false" android:foregroundServiceType="phoneCall|camera|microphone" android:name=".CallEngineService"/>
+        <service android:exported="false" android:foregroundServiceType="specialUse" android:name=".PsiphonShareService">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="hotspot proxy sharing"/>
+        </service>
+        <activity android:exported="false" android:name=".WalkieActivity" android:windowSoftInputMode="adjustResize"/>
+        <activity android:exported="false" android:name=".ChannelsActivity"/>
+        <activity android:exported="false" android:name=".ChannelEditActivity"/>
+        <activity android:exported="false" android:name=".AppActivitiesActivity"/>
+        <activity android:configChanges="keyboardHidden|orientation|screenSize" android:exported="false" android:name=".ShareAppActivity"/>
+        <provider android:authorities="app.control.launcher.apkshare" android:exported="false" android:grantUriPermissions="true" android:name=".ApkShareProvider"/>
+        <provider android:authorities="app.control.launcher.imageshare" android:exported="false" android:grantUriPermissions="true" android:name=".ImageShareProvider"/>
+        <provider android:authorities="app.control.launcher.helperbinder" android:exported="true" android:name=".HelperBinderProvider"/>
+        <provider android:authorities="app.control.launcher.shizuku" android:enabled="true" android:exported="true" android:multiprocess="false" android:name="rikka.shizuku.ShizukuProvider" android:permission="android.permission.INTERACT_ACROSS_USERS_FULL"/>
+        <meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true"/>
+        <receiver android:exported="false" android:name=".PairingReplyReceiver"/>
+        <receiver android:exported="true" android:name=".SmsReceiver" android:permission="android.permission.BROADCAST_SMS">
             <intent-filter android:priority="100">
-                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+                <action android:name="android.provider.Telephony.SMS_RECEIVED"/>
             </intent-filter>
         </receiver>
-
-        <!-- Package changes (v1.9): keep the cached app list fresh.
-             Not exported: only the system sends these broadcasts. -->
-        <receiver
-            android:name=".PackageChangeReceiver"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.intent.action.PACKAGE_ADDED" />
-                <action android:name="android.intent.action.PACKAGE_REMOVED" />
-                <action android:name="android.intent.action.PACKAGE_CHANGED" />
-                <action android:name="android.intent.action.PACKAGE_REPLACED" />
-                <data android:scheme="package" />
+        <receiver android:exported="true" android:name=".SmsDeliverReceiver" android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter android:priority="100">
+                <action android:name="android.provider.Telephony.SMS_DELIVER"/>
             </intent-filter>
         </receiver>
-
-        <!-- Bridge auto-restart watchdog (v1.16): after a reboot
-             the bridge is always down, so this starts the watch,
-             which restarts the bridge by itself while wireless
-             debugging stays on. Exported: BOOT_COMPLETED comes
-             from the system. -->
-        <receiver
-            android:name=".BootReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
+        <receiver android:exported="true" android:name=".MmsWapReceiver" android:permission="android.permission.BROADCAST_WAP_PUSH">
+            <intent-filter android:priority="100">
+                <action android:name="android.provider.Telephony.WAP_PUSH_DELIVER"/>
+                <data android:mimeType="application/vnd.wap.mms-message"/>
             </intent-filter>
         </receiver>
-
-        <!-- Device admin (v1.1): force-lock + wipe-data policies only.
-             Backs the SMS LOCK / WIPE DEVICE commands and the in-app
-             Lock button. BIND_DEVICE_ADMIN keeps anything else from
-             driving this receiver. -->
-        <receiver
-            android:name=".AdminReceiver"
-            android:permission="android.permission.BIND_DEVICE_ADMIN"
-            android:exported="true">
-            <meta-data
-                android:name="android.app.device_admin"
-                android:resource="@xml/device_admin" />
+        <receiver android:exported="false" android:name=".MmsDownloadReceiver"/>
+        <service android:exported="true" android:name=".RespondViaMessageService" android:permission="android.permission.SEND_RESPOND_VIA_MESSAGE">
             <intent-filter>
-                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+                <action android:name="android.intent.action.RESPOND_VIA_MESSAGE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:scheme="sms"/>
+                <data android:scheme="smsto"/>
+                <data android:scheme="mms"/>
+                <data android:scheme="mmsto"/>
+            </intent-filter>
+        </service>
+        <receiver android:exported="false" android:name=".UpdateInstallReceiver"/>
+        <receiver android:exported="false" android:name=".RepackInstallReceiver"/>
+        <receiver android:exported="false" android:name=".SmsSentReceiver"/>
+        <receiver android:exported="false" android:name=".PackageChangeReceiver">
+            <intent-filter>
+                <action android:name="android.intent.action.PACKAGE_ADDED"/>
+                <action android:name="android.intent.action.PACKAGE_REMOVED"/>
+                <action android:name="android.intent.action.PACKAGE_CHANGED"/>
+                <action android:name="android.intent.action.PACKAGE_REPLACED"/>
+                <data android:scheme="package"/>
             </intent-filter>
         </receiver>
-
-        <!-- Local VPN DNS filter -->
-        <service
-            android:name=".DnsVpnService"
-            android:permission="android.permission.BIND_VPN_SERVICE"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="vpn" />
+        <receiver android:exported="true" android:name=".BootReceiver">
             <intent-filter>
-                <action android:name="android.net.VpnService" />
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
             </intent-filter>
-            <meta-data
-                android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON"
-                android:value="true" />
-        </service>
-
-        <!-- Mesh internet: NAT VPN (offline phone side) -->
-        <service
-            android:name=".NatVpnService"
-            android:permission="android.permission.BIND_VPN_SERVICE"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="vpn" />
+        </receiver>
+        <receiver android:exported="true" android:name=".AdminReceiver" android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data android:name="android.app.device_admin" android:resource="@xml/device_admin"/>
             <intent-filter>
-                <action android:name="android.net.VpnService" />
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED"/>
+            </intent-filter>
+        </receiver>
+        <service android:exported="false" android:foregroundServiceType="specialUse" android:name=".DnsVpnService" android:permission="android.permission.BIND_VPN_SERVICE">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="vpn"/>
+            <intent-filter>
+                <action android:name="android.net.VpnService"/>
             </intent-filter>
         </service>
-
-        <!-- Mesh internet: gateway discovery + relay coordinator -->
-        <service
-            android:name=".MeshInternetService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="mesh-internet" />
-        </service>
-
-        <!-- Hold-anywhere overlay menu (v1.14): watches the
-             bridge's hold stream and hosts the ring over other
-             apps. Special-use foreground service, like the mesh
-             coordinator. -->
-        <service
-            android:name=".OverlayRingService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="overlay-ring" />
-        </service>
-
-        <!-- Bridge auto-restart watchdog (v1.16): pings the
-             bridge every few minutes and restarts it when it
-             dies or goes stale. Special-use foreground service,
-             like the overlay ring. -->
-        <service
-            android:name=".BridgeWatchdogService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="bridge-watchdog" />
-        </service>
-
-        <!-- Channel subscriptions (v1.19): polls subscribed
-             walkie channels over the internet relay in the
-             background. Special-use foreground service, like
-             the watchdog; the existing FOREGROUND_SERVICE_
-             SPECIAL_USE permission covers it — no new
-             permission. -->
-        <service
-            android:name=".SubscriptionService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="channel-subscriptions" />
-        </service>
-
-        <!-- Notification control + Activity timeline -->
-        <service
-            android:name=".NotificationHoldService"
-            android:label="Control notification holder"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
-            android:exported="false">
+        <service android:exported="false" android:foregroundServiceType="specialUse" android:name=".NatVpnService" android:permission="android.permission.BIND_VPN_SERVICE">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="vpn"/>
             <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
+                <action android:name="android.net.VpnService"/>
             </intent-filter>
         </service>
-
-        <!-- NFC arm signal (v1.26): HCE presenting side. Answers a
-             SELECT for our AID with the arm payload and nothing
-             else; no new permission (NFC was already held). The
-             service must be exported so the system NFC service
-             can bind it; BIND_NFC_SERVICE restricts the binder. -->
-        <service
-            android:name=".ControlHceService"
-            android:exported="true"
-            android:permission="android.permission.BIND_NFC_SERVICE">
+        <service android:exported="false" android:foregroundServiceType="specialUse" android:name=".TrafficMonitorVpnService" android:permission="android.permission.BIND_VPN_SERVICE">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="vpn"/>
             <intent-filter>
-                <action android:name="android.nfc.cardemulation.action.HOST_APDU_SERVICE" />
+                <action android:name="android.net.VpnService"/>
             </intent-filter>
-            <meta-data
-                android:name="android.nfc.cardemulation.host_apdu_service"
-                android:resource="@xml/apduservice" />
+            <meta-data android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON" android:value="true"/>
         </service>
-
+        <service android:exported="false" android:foregroundServiceType="specialUse" android:name=".MeshInternetService">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="mesh-internet"/>
+        </service>
+        <service android:exported="false" android:name=".ModuleDockService"/>
+        <service android:exported="true" android:label="App switch ring" android:name=".RecentsKeyService" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService"/>
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/recents_accessibility"/>
+        </service>
+        <service android:exported="false" android:foregroundServiceType="specialUse" android:name=".GripDisplayService">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="grip-display"/>
+        </service>
+        <service android:exported="false" android:foregroundServiceType="specialUse" android:name=".OrientationDisplayService">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="orientation-display"/>
+        </service>
+        <service android:exported="false" android:foregroundServiceType="specialUse" android:name=".OverlayRingService">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="overlay-ring"/>
+        </service>
+        <service android:exported="false" android:name=".AdbProbeService" android:process=":adbprobe"/>
+        <service android:exported="false" android:foregroundServiceType="specialUse" android:name=".BridgeWatchdogService">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="bridge-watchdog"/>
+        </service>
+        <service android:exported="false" android:foregroundServiceType="specialUse" android:name=".SubscriptionService">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="channel-subscriptions"/>
+        </service>
+        <service android:exported="false" android:foregroundServiceType="specialUse" android:name=".WakeService">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="wake-service"/>
+        </service>
+        <service android:exported="false" android:foregroundServiceType="specialUse" android:name=".ResidentService" android:stopWithTask="false">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="memory-resident"/>
+        </service>
+        <receiver android:exported="false" android:name=".ResidentWatchdogReceiver"/>
+        <service android:exported="false" android:label="Control notification holder" android:name=".NotificationHoldService" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService"/>
+            </intent-filter>
+        </service>
+        <service android:exported="true" android:name=".ControlHceService" android:permission="android.permission.BIND_NFC_SERVICE">
+            <intent-filter>
+                <action android:name="android.nfc.cardemulation.action.HOST_APDU_SERVICE"/>
+            </intent-filter>
+            <meta-data android:name="android.nfc.cardemulation.host_apdu_service" android:resource="@xml/apduservice"/>
+        </service>
+        <service android:exported="true" android:name=".ControlVoiceInteractionService" android:permission="android.permission.BIND_VOICE_INTERACTION">
+            <intent-filter>
+                <action android:name="android.service.voice.VoiceInteractionService"/>
+            </intent-filter>
+            <meta-data android:name="android.voice_interaction" android:resource="@xml/voice_interaction_service"/>
+        </service>
+        <service android:exported="true" android:name=".ControlVoiceInteractionSessionService" android:permission="android.permission.BIND_VOICE_INTERACTION"/>
+        <service android:exported="true" android:name=".ControlRecognitionService" android:permission="android.permission.BIND_SPEECH_RECOGNITION">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService"/>
+            </intent-filter>
+        </service>
     </application>
 </manifest>

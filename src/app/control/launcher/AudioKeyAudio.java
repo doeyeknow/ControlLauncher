@@ -1,376 +1,425 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.AudioTrack;
-import android.media.MediaRecorder;
 import android.os.Handler;
 import android.os.Looper;
+import java.util.Objects;
+import org.bouncycastle.asn1.cmp.PKIFailureInfo;
 
-/**
- * Android audio glue for the key-sharing modem (v1.8): plays an
- * encoded frame through the speaker and listens for one through the
- * microphone. All callbacks arrive on the main thread. The modem
- * itself (AudioModem) is pure Java and never sees Android.
- *
- * No new permission: RECORD_AUDIO is already declared for the
- * walkie-talkie, and the listen flow requests it with the same
- * pattern the walkie uses. A missing mic permission surfaces as an
- * honest error, never a silent failure.
- */
 public final class AudioKeyAudio {
-
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
-    private AudioKeyAudio() {}
-
-    // ---- player ----
+    private AudioKeyAudio() {
+    }
 
     public static final class Player {
-
-        public interface Cb {
-            /** Playback progress, 0..1. */
-            void onProgress(float frac);
-            /** The whole frame played. */
-            void onDone();
-            /** Playback could not start. */
-            void onError(String message);
-        }
-
+        private volatile int generation;
+        private volatile boolean stopped;
         private AudioTrack track;
         private Thread worker;
-        private volatile boolean stopped;
-        /** Bumped on every play/stop so a superseded worker's
-         *  callbacks can never fire into a newer playback. */
-        private volatile int generation;
 
-        /**
-         * Plays pcm (48 kHz mono PCM16 since v1.26) once, streaming (v1.9).
-         *
-         * v1.8 used MODE_STATIC with the whole frame in one buffer
-         * and the track would not initialize on Adam's Galaxy A16
-         * ("AudioTrack would not initialize"). Streaming uses a
-         * small buffer from getMinBufferSize and writes the PCM in
-         * chunks on the worker thread, which is the pattern the
-         * static allocation could not satisfy on that device. Every
-         * write result is checked, and every failure message
-         * carries the track state, buffer size, sample rate, and
-         * write code, so the next failure is diagnosable from the
-         * screen text alone. The public contract is unchanged:
-         * play/stop/isPlaying and the Cb callbacks behave as before.
-         */
-        public void play(short[] pcm, Cb cb) {
+        public interface Cb {
+            void onDone();
+
+            void onError(String str);
+
+            void onProgress(float f);
+        }
+
+        public void play(short[] sArr, final Cb cb) {
+        Exception e = null; // M1: jadx dropped catch-variable declaration
+            AudioTrack audioTrackBuild; // M2 try/catch assign
             stop();
-            if (pcm == null || pcm.length == 0) {
-                MAIN.post(() -> cb.onError(
-                        "Couldn't play the sound: nothing to play."));
+            if (sArr == null || sArr.length == 0) {
+                AudioKeyAudio.MAIN.post(new Runnable() { // from class: app.control.launcher.AudioKeyAudio$Player$$ExternalSyntheticLambda0
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        cb.onError("Couldn't play the sound: nothing to play.");
+                    }
+                });
                 return;
             }
-            stopped = false;
-            final int gen = ++generation;
-            final int total = pcm.length;
-            int minBuf;
+            int minBufferSize = 0;
+            this.stopped = false;
+            final int i = this.generation + 1;
+            this.generation = i;
+            final int length = sArr.length;
             try {
-                minBuf = AudioTrack.getMinBufferSize(AudioModem.SAMPLE_RATE,
-                        AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
-            } catch (Exception e) {
-                minBuf = 0;
+                minBufferSize = AudioTrack.getMinBufferSize(AudioModem.SAMPLE_RATE, 4, 2);
+            } catch (Exception eM1) { e = eM1;
             }
-            final int bufferSize = Math.max(minBuf, 8192);
-            AudioTrack t = null;
+            final int iMax = Math.max(minBufferSize, 8192);
             try {
-                t = new AudioTrack.Builder()
-                        .setAudioAttributes(new AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_MEDIA)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                                .build())
-                        .setAudioFormat(new AudioFormat.Builder()
-                                .setSampleRate(AudioModem.SAMPLE_RATE)
-                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                                .build())
-                        .setBufferSizeInBytes(bufferSize)
-                        .setTransferMode(AudioTrack.MODE_STREAM)
-                        .build();
-                if (t.getState() != AudioTrack.STATE_INITIALIZED) {
-                    int state = t.getState();
-                    safeRelease(t);
-                    t = null;
-                    final int failedState = state;
-                    MAIN.post(() -> cb.onError("Couldn't play the sound: "
-                            + "AudioTrack would not initialize"
-                            + detail(failedState, bufferSize,
-                                    Integer.MIN_VALUE, 0)));
-                    return;
-                }
-                track = t;
-                t.play();
-            } catch (Exception e) {
-                if (t != null) {
-                    if (track == t) track = null;
-                    safeRelease(t);
-                }
-                final String reason = String.valueOf(e.getMessage());
-                MAIN.post(() -> cb.onError("Couldn't play the sound: " + reason
-                        + detail(-1, bufferSize, Integer.MIN_VALUE, 0)));
-                return;
-            }
-            final AudioTrack wt = t;
-            final byte[] raw = toBytes(pcm);
-            worker = new Thread(() -> {
-                String failure = null;
-                int writeCode = Integer.MIN_VALUE;
-                int failState = -1;
-                int offset = 0;
+                audioTrackBuild = new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder().setUsage(1).setContentType(4).build()).setAudioFormat(new AudioFormat.Builder().setSampleRate(AudioModem.SAMPLE_RATE).setEncoding(2).setChannelMask(4).build()).setBufferSizeInBytes(iMax).setTransferMode(1).build();
                 try {
-                    final int chunk = 4096;
-                    while (offset < raw.length && !stopped && gen == generation) {
-                        int n = Math.min(chunk, raw.length - offset);
-                        int w = wt.write(raw, offset, n);
-                        if (w < 0) {
-                            writeCode = w;
-                            failState = safeState(wt);
-                            failure = "AudioTrack.write failed";
-                            break;
-                        }
-                        if (w == 0) {
-                            // A blocking write should not return 0;
-                            // wait briefly rather than spin.
-                            Thread.sleep(10);
-                            continue;
-                        }
-                        offset += w;
-                        final float frac = headFrac(wt, total);
-                        if (gen == generation && !stopped) {
-                            MAIN.post(() -> cb.onProgress(frac));
-                        }
+                    if (audioTrackBuild.getState() != 1) {
+                        final int state = audioTrackBuild.getState();
+                        safeRelease(audioTrackBuild);
+                        AudioKeyAudio.MAIN.post(new Runnable() { // from class: app.control.launcher.AudioKeyAudio$Player$$ExternalSyntheticLambda1
+                            @Override // java.lang.Runnable
+                            public final void run() {
+                                cb.onError("Couldn't play the sound: AudioTrack would not initialize" + AudioKeyAudio.Player.detail(state, iMax, PKIFailureInfo.systemUnavail, 0));
+                            }
+                        });
+                        return;
+                    } else {
+                        this.track = audioTrackBuild;
+                        audioTrackBuild.play();
+                        final byte[] bytes = toBytes(sArr);
+                        final AudioTrack trackFinal = audioTrackBuild;
+                        this.worker = new Thread(new Runnable() { // from class: app.control.launcher.AudioKeyAudio$Player$$ExternalSyntheticLambda3
+                            @Override // java.lang.Runnable
+                            public final void run() {
+                                Player.this.lambda$play$6(bytes, i, trackFinal, length, cb, iMax);
+                            }
+                        }, "audio-key-play");
+                        this.worker.start();
+                        return;
                     }
-                    // Drain: onDone fires only once the head has
-                    // actually played the final chunk.
-                    while (failure == null && !stopped && gen == generation) {
-                        int head = wt.getPlaybackHeadPosition();
-                        final float frac = Math.min(1f,
-                                Math.max(0f, head / (float) total));
-                        MAIN.post(() -> cb.onProgress(frac));
-                        if (head >= total) break;
-                        Thread.sleep(80);
-                    }
+                } catch (Exception e2) {
+                    e = e2;
+                }
+            } catch (Exception e3) {
+                e = e3;
+                audioTrackBuild = null;
+            }
+            if (audioTrackBuild != null) {
+                if (this.track == audioTrackBuild) {
+                    this.track = null;
+                }
+                safeRelease(audioTrackBuild);
+            }
+            final String strValueOf = String.valueOf(e.getMessage());
+            AudioKeyAudio.MAIN.post(new Runnable() { // from class: app.control.launcher.AudioKeyAudio$Player$$ExternalSyntheticLambda2
+                @Override // java.lang.Runnable
+                public final void run() {
+                    cb.onError("Couldn't play the sound: " + strValueOf + AudioKeyAudio.Player.detail(-1, iMax, PKIFailureInfo.systemUnavail, 0));
+                }
+            });
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$play$6(byte[] bArr, int i, AudioTrack audioTrack, int i2, final Cb cb, final int i3) {
+            String str = null;
+            int i4 = PKIFailureInfo.systemUnavail;
+            int iSafeState = -1;
+            boolean z = false;
+            int i6 = 0;
+            while (i6 < bArr.length && !this.stopped && i == this.generation) {
+                int iWrite;
+                try {
+                    iWrite = audioTrack.write(bArr, i6, Math.min(4096, bArr.length - i6));
                 } catch (Exception e) {
-                    if (!stopped && gen == generation) {
-                        failState = safeState(wt);
-                        failure = "Playback failed: " + String.valueOf(e.getMessage());
+                    if (!this.stopped && i == this.generation) {
+                        iSafeState = safeState(audioTrack);
+                        str = "Playback failed: " + String.valueOf(e.getMessage());
+                    }
+                    break;
+                }
+                if (iWrite < 0) {
+                    i4 = iWrite;
+                    if (!this.stopped && i == this.generation) {
+                        iSafeState = safeState(audioTrack);
+                        str = "AudioTrack.write failed";
+                    }
+                    break;
+                } else if (iWrite == 0) {
+                    try {
+                        Thread.sleep(10L);
+                    } catch (InterruptedException e) {
+                        // stop() interrupts the worker; loop condition re-checks stopped/generation
+                    }
+                } else {
+                    i6 += iWrite;
+                    final float fHeadFrac = headFrac(audioTrack, i2);
+                    if (i == this.generation && !this.stopped) {
+                        AudioKeyAudio.MAIN.post(new Runnable() { // from class: app.control.launcher.AudioKeyAudio$Player$$ExternalSyntheticLambda4
+                            @Override // java.lang.Runnable
+                            public final void run() {
+                                cb.onProgress(fHeadFrac);
+                            }
+                        });
                     }
                 }
-                boolean natural = failure == null && !stopped && gen == generation;
-                releaseTrack(wt);
-                if (stopped || gen != generation) return;
-                if (failure != null) {
-                    final String f = failure;
-                    final int wc = writeCode;
-                    final int fs = failState;
-                    final int wrote = offset;
-                    MAIN.post(() -> cb.onError("Couldn't play the sound: " + f
-                            + detail(fs, bufferSize, wc, wrote)));
-                } else if (natural) {
-                    MAIN.post(cb::onDone);
+            }
+            while (str == null && !this.stopped && i == this.generation) {
+                int playbackHeadPosition = audioTrack.getPlaybackHeadPosition();
+                final float fMin = Math.min(1.0f, Math.max(SkyCycle.ICE_SOLID_C, playbackHeadPosition / i2));
+                AudioKeyAudio.MAIN.post(new Runnable() { // from class: app.control.launcher.AudioKeyAudio$Player$$ExternalSyntheticLambda5
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        cb.onProgress(fMin);
+                    }
+                });
+                if (playbackHeadPosition >= i2) {
+                    break;
                 }
-            }, "audio-key-play");
-            worker.start();
+                try {
+                    Thread.sleep(80L);
+                } catch (InterruptedException e) {
+                    // stop() interrupts the worker; loop condition re-checks stopped/generation
+                }
+            }
+            final String str2 = str;
+            final int i5 = i4;
+            if (str2 == null && !this.stopped && i == this.generation) {
+                z = true;
+            }
+            releaseTrack(audioTrack);
+            if (this.stopped || i != this.generation) {
+                return;
+            }
+            if (str2 != null) {
+                final int i7 = iSafeState;
+                final int written = i6;
+                AudioKeyAudio.MAIN.post(new Runnable() { // from class: app.control.launcher.AudioKeyAudio$Player$$ExternalSyntheticLambda6
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        cb.onError("Couldn't play the sound: " + str2 + AudioKeyAudio.Player.detail(i7, i3, i5, written));
+                    }
+                });
+            } else if (z) {
+                Handler handler = AudioKeyAudio.MAIN;
+                Objects.requireNonNull(cb);
+                handler.post(new Runnable() { // from class: app.control.launcher.AudioKeyAudio$Player$$ExternalSyntheticLambda7
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        cb.onDone();
+                    }
+                });
+            }
         }
 
         public boolean isPlaying() {
-            return track != null && !stopped;
+            return (this.track == null || this.stopped) ? false : true;
         }
 
         public void stop() {
-            stopped = true;
-            generation++;
-            AudioTrack t = track;
-            track = null;
-            safeRelease(t);
-            if (worker != null) {
-                worker.interrupt();
-                worker = null;
+            this.stopped = true;
+            this.generation++;
+            AudioTrack audioTrack = this.track;
+            this.track = null;
+            safeRelease(audioTrack);
+            if (this.worker != null) {
+                this.worker.interrupt();
+                this.worker = null;
             }
         }
 
-        /** Releases the worker's track, but only clears the field
-         *  when it still holds that track — a newer playback's
-         *  track is never touched. */
-        private void releaseTrack(AudioTrack expected) {
-            if (track == expected) track = null;
-            safeRelease(expected);
+        private void releaseTrack(AudioTrack audioTrack) {
+            if (this.track == audioTrack) {
+                this.track = null;
+            }
+            safeRelease(audioTrack);
         }
 
-        private static void safeRelease(AudioTrack t) {
-            if (t == null) return;
-            try {
-                t.stop();
-            } catch (Exception ignored) {
+        private static void safeRelease(AudioTrack audioTrack) {
+            if (audioTrack == null) {
+                return;
             }
             try {
-                t.release();
-            } catch (Exception ignored) {
+                audioTrack.stop();
+            } catch (Exception e) {
+            }
+            try {
+                audioTrack.release();
+            } catch (Exception e2) {
             }
         }
 
-        /** Track state for a failure message; -1 when unreadable. */
-        private static int safeState(AudioTrack t) {
+        private static int safeState(AudioTrack audioTrack) {
             try {
-                return t.getState();
+                return audioTrack.getState();
             } catch (Exception e) {
                 return -1;
             }
         }
 
-        private static float headFrac(AudioTrack t, int total) {
+        private static float headFrac(AudioTrack audioTrack, int i) {
             try {
-                int head = t.getPlaybackHeadPosition();
-                return Math.min(1f, Math.max(0f, head / (float) total));
+                return Math.min(1.0f, Math.max(SkyCycle.ICE_SOLID_C, audioTrack.getPlaybackHeadPosition() / i));
             } catch (Exception e) {
-                return 0f;
+                return SkyCycle.ICE_SOLID_C;
             }
         }
 
-        private static byte[] toBytes(short[] pcm) {
-            byte[] raw = new byte[pcm.length * 2];
-            for (int i = 0; i < pcm.length; i++) {
-                raw[i * 2] = (byte) (pcm[i] & 0xFF);
-                raw[i * 2 + 1] = (byte) ((pcm[i] >> 8) & 0xFF);
+        private static byte[] toBytes(short[] sArr) {
+            byte[] bArr = new byte[sArr.length * 2];
+            for (int i = 0; i < sArr.length; i++) {
+                int i2 = i * 2;
+                bArr[i2] = (byte) (sArr[i] & 255);
+                bArr[i2 + 1] = (byte) ((sArr[i] >> 8) & 255);
             }
-            return raw;
+            return bArr;
         }
 
-        /** Failure details for the screen: state, buffer, rate,
-         *  and — when a write failed — the write code and how much
-         *  had already been written. */
-        private static String detail(int state, int bufferSize,
-                                     int writeCode, int bytesWritten) {
+        private static String detail(int i, int i2, int i3, int i4) {
             StringBuilder sb = new StringBuilder(" (state=");
-            if (state == AudioTrack.STATE_INITIALIZED) sb.append("initialized");
-            else if (state == AudioTrack.STATE_UNINITIALIZED) sb.append("uninitialized");
-            else if (state < 0) sb.append("unknown");
-            else sb.append(state);
-            sb.append(", buffer=").append(bufferSize).append(" bytes");
+            if (i == 1) {
+                sb.append("initialized");
+            } else if (i == 0) {
+                sb.append("uninitialized");
+            } else if (i < 0) {
+                sb.append("unknown");
+            } else {
+                sb.append(i);
+            }
+            sb.append(", buffer=").append(i2).append(" bytes");
             sb.append(", rate=").append(AudioModem.SAMPLE_RATE).append(" Hz");
-            if (writeCode != Integer.MIN_VALUE) sb.append(", write=").append(writeCode);
-            if (bytesWritten > 0) sb.append(", wrote=").append(bytesWritten).append(" bytes");
+            if (i3 != Integer.MIN_VALUE) {
+                sb.append(", write=").append(i3);
+            }
+            if (i4 > 0) {
+                sb.append(", wrote=").append(i4).append(" bytes");
+            }
             sb.append(")");
             return sb.toString();
         }
     }
 
-    // ---- listener ----
-
     public static final class Listener {
+        private AudioModem.Decoder decoder;
+        private Thread reader;
+        private AudioRecord recorder;
+        private volatile boolean stopped;
 
         public interface Cb {
-            /** Smoothed 0..1 mic level, ~10/sec, for a meter. */
-            void onLevel(double level);
-            /** A frame decoded and CRC-verified. */
-            void onFrame(byte[] payload);
-            /** The type tones were read, before the payload
-             *  finished arriving — the UI can name what is
-             *  coming. The kind is the AudioKeyPayload kind (or
-             *  an unknown value, which the UI names honestly
-             *  and the decoder later ignores). */
-            void onTypeHeard(int kind);
-            /** A frame-shaped sound failed its CRC — keep listening. */
             void onCrcError();
-            /** Recording could not start (e.g. no mic permission). */
-            void onError(String message);
+
+            void onError(String str);
+
+            void onFrame(byte[] bArr);
+
+            void onLevel(double d);
+
+            void onTypeHeard(int i);
         }
 
-        private AudioRecord recorder;
-        private Thread reader;
-        private volatile boolean stopped;
-        private AudioModem.Decoder decoder;
-
-        /** Starts listening. Returns false when recording cannot
-         *  start; cb.onError carries the reason. */
-        public boolean start(Cb cb) {
+        public boolean start(final Cb cb) {
             stop();
-            stopped = false;
-            decoder = new AudioModem.Decoder(new AudioModem.Decoder.Listener() {
-                @Override public void onFrame(int type, byte[] payload) {
-                    MAIN.post(() -> cb.onFrame(payload));
-                }
-
-                @Override public void onTypeHeard(int type) {
-                    MAIN.post(() -> cb.onTypeHeard(type));
-                }
-
-                @Override public void onCrcError() {
-                    MAIN.post(cb::onCrcError);
-                }
-            });
+            this.stopped = false;
+            this.decoder = new AudioModem.Decoder(new AnonymousClass1(cb));
             try {
-                int min = AudioRecord.getMinBufferSize(AudioModem.SAMPLE_RATE,
-                        AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
-                recorder = new AudioRecord(MediaRecorder.AudioSource.MIC,
-                        AudioModem.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO,
-                        AudioFormat.ENCODING_PCM_16BIT, Math.max(min, 16384));
-                if (recorder.getState() != AudioRecord.STATE_INITIALIZED) {
+                this.recorder = new AudioRecord(1, AudioModem.SAMPLE_RATE, 16, 2, Math.max(AudioRecord.getMinBufferSize(AudioModem.SAMPLE_RATE, 16, 2), 16384));
+                if (this.recorder.getState() != 1) {
                     throw new IllegalStateException("AudioRecord would not initialize");
                 }
-                recorder.startRecording();
+                this.recorder.startRecording();
+                this.reader = new Thread(new Runnable() { // from class: app.control.launcher.AudioKeyAudio$Listener$$ExternalSyntheticLambda0
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        Listener.this.lambda$start$1(cb);
+                    }
+                }, "audio-key-listen");
+                this.reader.start();
+                return true;
             } catch (Exception e) {
                 release();
-                cb.onError("Couldn't open the microphone: "
-                        + String.valueOf(e.getMessage()));
+                cb.onError("Couldn't open the microphone: " + String.valueOf(e.getMessage()));
                 return false;
             }
-            reader = new Thread(() -> {
-                short[] chunk = new short[1024];
-                long lastLevel = 0;
-                while (!stopped) {
-                    AudioRecord r = recorder;
-                    if (r == null) break;
-                    int n;
-                    try {
-                        n = r.read(chunk, 0, chunk.length);
-                    } catch (Exception e) {
-                        break;
+        }
+
+        /* JADX INFO: renamed from: app.control.launcher.AudioKeyAudio$Listener$1, reason: invalid class name */
+        class AnonymousClass1 implements AudioModem.Decoder.Listener {
+            final /* synthetic */ Cb val$cb;
+
+            AnonymousClass1(Cb cb) {
+                this.val$cb = cb;
+            }
+
+            @Override // app.control.launcher.AudioModem.Decoder.Listener
+            public void onFrame(int i, final byte[] bArr) {
+                Handler handler = AudioKeyAudio.MAIN;
+                final Cb cb = this.val$cb;
+                handler.post(new Runnable() { // from class: app.control.launcher.AudioKeyAudio$Listener$1$$ExternalSyntheticLambda0
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        cb.onFrame(bArr);
                     }
-                    if (n <= 0) {
-                        if (n == AudioRecord.ERROR_INVALID_OPERATION
-                                || n == AudioRecord.ERROR_BAD_VALUE) break;
-                        continue;
+                });
+            }
+
+            @Override // app.control.launcher.AudioModem.Decoder.Listener
+            public void onTypeHeard(final int i) {
+                Handler handler = AudioKeyAudio.MAIN;
+                final Cb cb = this.val$cb;
+                handler.post(new Runnable() { // from class: app.control.launcher.AudioKeyAudio$Listener$1$$ExternalSyntheticLambda2
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        cb.onTypeHeard(i);
                     }
-                    decoder.feed(chunk, 0, n);
-                    long now = System.currentTimeMillis();
-                    if (now - lastLevel >= 100) {
-                        lastLevel = now;
-                        final double lvl = decoder.level();
-                        MAIN.post(() -> cb.onLevel(lvl));
+                });
+            }
+
+            @Override // app.control.launcher.AudioModem.Decoder.Listener
+            public void onCrcError() {
+                Handler handler = AudioKeyAudio.MAIN;
+                final Cb cb = this.val$cb;
+                Objects.requireNonNull(cb);
+                handler.post(new Runnable() { // from class: app.control.launcher.AudioKeyAudio$Listener$1$$ExternalSyntheticLambda1
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        cb.onCrcError();
                     }
+                });
+            }
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$start$1(final Cb cb) {
+            AudioRecord audioRecord;
+            short[] sArr = new short[1024];
+            long j = 0;
+            while (!this.stopped && (audioRecord = this.recorder) != null) {
+                try {
+                    int i = audioRecord.read(sArr, 0, 1024);
+                    if (i > 0) {
+                        this.decoder.feed(sArr, 0, i);
+                        long jCurrentTimeMillis = System.currentTimeMillis();
+                        if (jCurrentTimeMillis - j >= 100) {
+                            final double dLevel = this.decoder.level();
+                            AudioKeyAudio.MAIN.post(new Runnable() { // from class: app.control.launcher.AudioKeyAudio$Listener$$ExternalSyntheticLambda1
+                                @Override // java.lang.Runnable
+                                public final void run() {
+                                    cb.onLevel(dLevel);
+                                }
+                            });
+                            j = jCurrentTimeMillis;
+                        }
+                    } else if (i == -3 || i == -2) {
+                        return;
+                    }
+                } catch (Exception e) {
+                    return;
                 }
-            }, "audio-key-listen");
-            reader.start();
-            return true;
+            }
         }
 
         public void stop() {
-            stopped = true;
-            if (reader != null) {
-                reader.interrupt();
-                reader = null;
+            this.stopped = true;
+            if (this.reader != null) {
+                this.reader.interrupt();
+                this.reader = null;
             }
             release();
         }
 
         private void release() {
-            AudioRecord r = recorder;
-            recorder = null;
-            if (r != null) {
+            AudioRecord audioRecord = this.recorder;
+            this.recorder = null;
+            if (audioRecord != null) {
                 try {
-                    r.stop();
-                } catch (Exception ignored) {
+                    audioRecord.stop();
+                } catch (Exception e) {
                 }
                 try {
-                    r.release();
-                } catch (Exception ignored) {
+                    audioRecord.release();
+                } catch (Exception e2) {
                 }
             }
         }

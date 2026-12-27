@@ -1,51 +1,36 @@
-# Control Launcher
+# Control Launcher — 3.x reconstructed source (hybrid tree)
 
-An Android launcher built around controlling what the phone shows you: a
-calm home screen with only what you choose, a filter layer that strips ads
-and trackers, a built-in browser with Reader mode, a walkie-talkie with
-channels, and secure messaging on the Control Relay — no accounts, your
-profile key is your identity.
+Baseline: smali-line 3.321 / versionCode 526. Signed source parity
+candidate: **3.322 / versionCode 527**, same package and 3.152 signer,
+installs over 3.321. Not device-confirmed until Tim tests it.
 
-Home page: https://launcher.eyeknow.app
+This tree is the hybrid reconstruction: exact patch Java where it
+exists, jadx-decompiled Java elsewhere, synced with every smali build
+through 3.321. See `provenance.json` and `LIBRARIES.md`.
 
-## What it does
+Layout maps onto the `doeyeknow/ControlLauncher` repo root structure
+(same as the 1.44 tree on `main`: `AndroidManifest.xml`, `src/`, `res/`,
+`assets/`, `libs/`, `native-libs/`, `build-apk.sh`, `env.sh`), plus
+`inject-src/`, `LIBRARIES.md`, `provenance.json`.
 
-- **Launcher** — swipe pages (Browser, Home, Walkie, Chat), an Apps sheet,
-  favorites, and a circle menu on long-press (with sub-rings).
-- **Ad filter** — Private DNS setup flow plus a local VPN that answers DNS
-  for known ad/tracker/malware domains with NXDOMAIN.
-- **Browser** — the same blocklist, third-party cookies off, Reader mode.
-- **Walkie-talkie** — burst voice + text over the internet relay, Wi-Fi
-  Direct mesh, LAN, and Bluetooth; 50 channels with a tuner, private
-  channels, channel subscriptions, read-aloud, and History.
-- **Chat** — relay messaging with per-contact keys shared by sound.
-- **Connections** — radio controls in two tiers (plain switches, and
-  governed shell controls through the Deep view bridge).
-- **Deep view** — a shell bridge (started over wireless debugging) for
-  governed controls, a shell terminal, and hold-anywhere menu detection.
-- **Wallet** — card storage under an Android Keystore key, with a Pay
-  handoff to Google Pay / Samsung Wallet.
-- **Profile** — one versioned, encrypted JSON export carrying favorites,
-  mutes, filter, browser, contacts, channel bank, and identity.
+**Branch decision (Tim, 2026-12-24):** this tree lives on the
+`source-3x` branch in the existing `doeyeknow/ControlLauncher` repo —
+not a new repo. `main` stays at 1.44 until parity is device-confirmed
+and Tim decides to merge.
 
-## Building
+Build (unsigned; release signing is a separate step, no keystore in
+this tree):
 
-No Gradle. The build is a manual pipeline (aapt2 → javac → d8 →
-zipalign → apksigner) driven by `build-apk.sh`. It needs a JDK 17 and the
-Android SDK (platform + build-tools 34) — `env.sh` points at them. See
-`BUILD_NOTES.md` for the full build log, the version history, and the
-decisions behind each feature.
+    ./build-apk.sh census   # aapt2 + javac error census
+    ./build-apk.sh          # full unsigned APK
 
-Signing: every update must be signed with the same release key. The
-keystore and its credentials are deliberately NOT in this repo.
+Do NOT rerun `assemble_m1.py` / `fix_m1.py` from the migration
+directory — they would overwrite the reconciled tree.
 
-## Layout
-
-- `src/` — the app (pure Java, no Kotlin, no AndroidX).
-- `harness/` — JVM harnesses proving the pure-Java pieces (run before
-  every release; see `BUILD_NOTES.md`).
-- `libs/` — vendored Bouncy Castle jars (ADB pairing TLS + crypto).
-- `native-libs/` — vendored Vosk native libraries (offline speech
-  recognition for walkie low-data mode).
-- `assets/` — bundled assets (Readability, blocklist).
-- `res/` — resources. `AndroidManifest.xml` — the manifest.
+Binary note: `libs/*.jar`, `native-libs/**/*.so`, and
+`assets/control-inject.dex` are prebuilt binaries. The GitHub snapshot
+push that created this branch carries UTF-8 text only, so binaries
+inherited from `main` (1.44-era jars and vosk/jnidispatch natives) are
+present, but the additional 3.x jars/natives must be restored from the
+local tree or re-fetched per `LIBRARIES.md` before a from-branch build
+matches the 3.322 parity APK.

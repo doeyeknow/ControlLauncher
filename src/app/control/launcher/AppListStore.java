@@ -1,3 +1,4 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import android.content.Context;
@@ -6,7 +7,6 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.os.Handler;
 import android.os.Looper;
-
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -14,203 +14,229 @@ import java.nio.charset.StandardCharsets;
 import java.text.Collator;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/**
- * The single source for the installed-app list (v1.9): one
- * PackageManager scan, persisted to a private JSON file, shared
- * by the Apps sheet, the Apps sub-ring, the pickers, and Deep
- * controls. Nobody scans twice.
- *
- *   - {@link #cached(Context)} returns the list synchronously:
- *     the in-memory snapshot when present, else the cache file,
- *     else one scan (first run, or a corrupt/missing file — the
- *     file is rewritten either way).
- *   - {@link #refreshAsync(Context, Runnable)} re-scans on a
- *     background thread and, only when the scan differs from the
- *     cached list (added, removed, or relabeled), rewrites the
- *     file, swaps the snapshot, and notifies listeners on the
- *     main thread. Refreshes are single-flight: concurrent calls
- *     coalesce into one scan.
- *   - {@link #notePackageChanged(Context)} is the package-change
- *     receiver's entry point — an install, removal, update, or
- *     enable/disable refreshes the cache, so uninstalled apps
- *     disappear and new ones appear without a stale entry left
- *     showing.
- *
- * The cache holds packages + labels only. Icons are never
- * persisted (size + staleness); see InstalledApps.iconFor.
- */
 public final class AppListStore {
-
     static final String FILE_NAME = "app-list-cache.json";
+    private static List<InstalledApps.Entry> snapshot;
+    private static int snapshotGeneration;
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final Object LOCK = new Object();
+    private static final AtomicBoolean REFRESHING = new AtomicBoolean(false);
+    private static final CopyOnWriteArrayList<Listener> LISTENERS = new CopyOnWriteArrayList<>();
 
-    /** Notified on the main thread when the list's contents change. */
     public interface Listener {
         void onAppListChanged();
     }
 
-    private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static final Object LOCK = new Object();
-    private static final AtomicBoolean REFRESHING = new AtomicBoolean(false);
-    private static final CopyOnWriteArrayList<Listener> LISTENERS =
-            new CopyOnWriteArrayList<>();
-
-    /** In-memory snapshot, or null until first loaded. Guarded by LOCK. */
-    private static List<InstalledApps.Entry> snapshot;
-
-    private AppListStore() {}
-
-    public static void addListener(Listener l) {
-        if (l != null) LISTENERS.addIfAbsent(l);
+    private AppListStore() {
     }
 
-    public static void removeListener(Listener l) {
-        LISTENERS.remove(l);
+    public static void addListener(Listener listener) {
+        if (listener != null) {
+            LISTENERS.addIfAbsent(listener);
+        }
     }
 
-    /** The cached list, synchronously. Scans once when there is no
-     *  usable cache (first run or corrupt file) and writes it. */
-    public static List<InstalledApps.Entry> cached(Context c) {
+    public static void removeListener(Listener listener) {
+        LISTENERS.remove(listener);
+    }
+
+    public static int snapshotGeneration() {
         synchronized (LOCK) {
-            if (snapshot != null) return new ArrayList<>(snapshot);
-            List<InstalledApps.Entry> fromFile = readFile(c);
-            if (fromFile != null) {
-                snapshot = fromFile;
-                return new ArrayList<>(snapshot);
-            }
-            List<InstalledApps.Entry> scanned = scan(c);
-            snapshot = scanned;
-            writeFile(c, scanned);
-            return new ArrayList<>(snapshot);
+            return snapshotGeneration;
         }
     }
 
-    /** Background refresh; {@code onChanged} runs on the main
-     *  thread only when the contents actually changed. */
-    public static void refreshAsync(Context c, Runnable onChanged) {
-        Context app = c.getApplicationContext();
-        if (!REFRESHING.compareAndSet(false, true)) return;
-        new Thread(() -> {
-            boolean changed = false;
-            try {
-                List<InstalledApps.Entry> fresh = scan(app);
-                synchronized (LOCK) {
-                    List<InstalledApps.Entry> current = snapshot != null
-                            ? snapshot : readFile(app);
-                    if (current == null
-                            || !AppListCodec.same(toCodec(current), toCodec(fresh))) {
-                        snapshot = fresh;
-                        writeFile(app, fresh);
-                        changed = true;
-                    }
+    public static List<InstalledApps.Entry> cached(Context context) {
+        synchronized (LOCK) {
+            if (snapshot != null) {
+                return new ArrayList(snapshot);
+            }
+            List<InstalledApps.Entry> file = readFile(context);
+            if (file != null) {
+                snapshot = file;
+                snapshotGeneration++;
+                return new ArrayList(snapshot);
+            }
+            List<InstalledApps.Entry> listScan = scan(context);
+            snapshot = listScan;
+            snapshotGeneration++;
+            writeFile(context, listScan);
+            return new ArrayList(snapshot);
+        }
+    }
+
+    public static void refreshAsync(Context context, final Runnable runnable) {
+        final Context applicationContext = context.getApplicationContext();
+        if (REFRESHING.compareAndSet(false, true)) {
+            new Thread(new Runnable() { // from class: app.control.launcher.AppListStore$$ExternalSyntheticLambda2
+                @Override // java.lang.Runnable
+                public final void run() {
+                    AppListStore.lambda$refreshAsync$1(applicationContext, runnable);
                 }
-            } catch (Exception ignored) {
-                // A failed refresh leaves the cache as it was; the
-                // next open retries. Never surface a scan failure
-                // as an empty list.
-            } finally {
-                REFRESHING.set(false);
-            }
-            if (changed) {
-                MAIN.post(() -> {
-                    for (Listener l : LISTENERS) {
-                        try {
-                            l.onAppListChanged();
-                        } catch (Exception ignored) {
-                        }
-                    }
-                    if (onChanged != null) onChanged.run();
-                });
-            }
-        }, "app-list-refresh").start();
-    }
-
-    /** Package install/remove/update/enable/disable: refresh the
-     *  cache. Visible UI hears about it through the listeners. */
-    public static void notePackageChanged(Context c) {
-        refreshAsync(c, null);
-    }
-
-    /** The one PackageManager scan in the app. Package + label
-     *  only — no icon loading (see InstalledApps.iconFor). */
-    static List<InstalledApps.Entry> scan(Context c) {
-        PackageManager pm = c.getPackageManager();
-        Intent q = new Intent(Intent.ACTION_MAIN);
-        q.addCategory(Intent.CATEGORY_LAUNCHER);
-        List<ResolveInfo> found = pm.queryIntentActivities(q, 0);
-        List<InstalledApps.Entry> out = new ArrayList<>();
-        Set<String> seen = new HashSet<>();
-        for (ResolveInfo ri : found) {
-            String pkg = ri.activityInfo.packageName;
-            if (pkg.equals(c.getPackageName())) continue; // hide ourselves from the drawer
-            if (!seen.add(pkg)) continue;
-            CharSequence label = ri.loadLabel(pm);
-            out.add(new InstalledApps.Entry(pkg,
-                    label != null ? label.toString() : pkg));
+            }, "app-list-refresh").start();
         }
-        Collator col = Collator.getInstance();
-        Collections.sort(out, (a, b) -> col.compare(a.label, b.label));
-        return out;
     }
 
-    private static List<AppListCodec.Entry> toCodec(List<InstalledApps.Entry> in) {
-        List<AppListCodec.Entry> out = new ArrayList<>(in.size());
-        for (InstalledApps.Entry e : in) out.add(new AppListCodec.Entry(e.pkg, e.label));
-        return out;
-    }
-
-    private static List<InstalledApps.Entry> readFile(Context c) {
+    // M2: jadx failed on this method; reconstructed finally semantics:
+    // REFRESHING always reset, notify only if changed, Error rethrows.
+    static /* synthetic */ void lambda$refreshAsync$1(Context context, final Runnable runnable) {
+        boolean changed = false;
         try {
-            File f = new File(c.getFilesDir(), FILE_NAME);
-            if (!f.exists()) return null;
-            byte[] raw = new byte[(int) f.length()];
-            try (FileInputStream in = new FileInputStream(f)) {
-                int off = 0;
-                while (off < raw.length) {
-                    int n = in.read(raw, off, raw.length - off);
-                    if (n < 0) break;
-                    off += n;
+            List<InstalledApps.Entry> listScan = scan(context);
+            synchronized (LOCK) {
+                List<InstalledApps.Entry> file = snapshot != null ? snapshot : readFile(context);
+                if (file == null || !AppListCodec.same(toCodec(file), toCodec(listScan))) {
+                    snapshot = listScan;
+                    snapshotGeneration++;
+                    writeFile(context, listScan);
+                    changed = true;
                 }
             }
-            List<AppListCodec.Entry> parsed = AppListCodec.parse(
-                    new String(raw, StandardCharsets.UTF_8));
-            List<InstalledApps.Entry> out = new ArrayList<>(parsed.size());
-            for (AppListCodec.Entry e : parsed) {
-                out.add(new InstalledApps.Entry(e.pkg, e.label));
-            }
-            return out;
         } catch (Exception e) {
-            return null; // missing or corrupt: the caller scans fresh
+            changed = false;
+        } catch (Throwable th) {
+            REFRESHING.set(false);
+            throw th;
+        }
+        REFRESHING.set(false);
+        if (changed) {
+            MAIN.post(new Runnable() { // from class: app.control.launcher.AppListStore$$ExternalSyntheticLambda1
+                @Override // java.lang.Runnable
+                public final void run() {
+                    AppListStore.lambda$refreshAsync$0(runnable);
+                }
+            });
         }
     }
 
-    private static void writeFile(Context c, List<InstalledApps.Entry> entries) {
+    static /* synthetic */ void lambda$refreshAsync$0(Runnable runnable) {
+        Iterator<Listener> it = LISTENERS.iterator();
+        while (it.hasNext()) {
+            try {
+                it.next().onAppListChanged();
+            } catch (Exception e) {
+            }
+        }
+        if (runnable != null) {
+            runnable.run();
+        }
+    }
+
+    public static void notePackageChanged(Context context) {
+        refreshAsync(context, null);
+    }
+
+    static List<InstalledApps.Entry> scan(Context context) {
+        PackageManager packageManager = context.getPackageManager();
+        Intent intent = new Intent("android.intent.action.MAIN");
+        intent.addCategory("android.intent.category.LAUNCHER");
+        List<ResolveInfo> listQueryIntentActivities = packageManager.queryIntentActivities(intent, 0);
+        ArrayList arrayList = new ArrayList();
+        HashSet hashSet = new HashSet();
+        for (ResolveInfo resolveInfo : listQueryIntentActivities) {
+            String str = resolveInfo.activityInfo.packageName;
+            if (!str.equals(context.getPackageName()) && hashSet.add(str)) {
+                CharSequence charSequenceLoadLabel = resolveInfo.loadLabel(packageManager);
+                arrayList.add(new InstalledApps.Entry(str, charSequenceLoadLabel != null ? charSequenceLoadLabel.toString() : str));
+            }
+        }
+        final Collator collator = Collator.getInstance();
+        Collections.sort(arrayList, new Comparator() { // from class: app.control.launcher.AppListStore$$ExternalSyntheticLambda0
+            @Override // java.util.Comparator
+            public final int compare(Object obj, Object obj2) {
+                return collator.compare(((InstalledApps.Entry) obj).label, ((InstalledApps.Entry) obj2).label);
+            }
+        });
+        return arrayList;
+    }
+
+    private static List<AppListCodec.Entry> toCodec(List<InstalledApps.Entry> list) {
+        ArrayList arrayList = new ArrayList(list.size());
+        for (InstalledApps.Entry entry : list) {
+            arrayList.add(new AppListCodec.Entry(entry.pkg, entry.label));
+        }
+        return arrayList;
+    }
+
+    private static List<InstalledApps.Entry> readFile(Context context) {
         try {
-            byte[] raw = AppListCodec.serialize(toCodec(entries))
-                    .getBytes(StandardCharsets.UTF_8);
-            File dir = c.getFilesDir();
-            File tmp = new File(dir, FILE_NAME + ".tmp");
-            try (FileOutputStream out = new FileOutputStream(tmp)) {
-                out.write(raw);
+            File file = new File(context.getFilesDir(), FILE_NAME);
+            if (!file.exists()) {
+                return null;
             }
-            File dst = new File(dir, FILE_NAME);
-            if (!tmp.renameTo(dst)) {
-                // Rename failed (shouldn't on the same directory):
-                // fall back to a direct overwrite.
-                try (FileOutputStream out = new FileOutputStream(dst)) {
-                    out.write(raw);
+            int length = (int) file.length();
+            byte[] bArr = new byte[length];
+            FileInputStream fileInputStream = new FileInputStream(file);
+            int i = 0;
+            while (i < length) {
+                try {
+                    int i2 = fileInputStream.read(bArr, i, length - i);
+                    if (i2 < 0) {
+                        break;
+                    }
+                    i += i2;
+                } catch (Throwable th) {
+                    try {
+                        fileInputStream.close();
+                    } catch (Throwable th2) {
+                        th.addSuppressed(th2);
+                    }
+                    throw th;
                 }
-                tmp.delete();
             }
-        } catch (Exception ignored) {
-            // A cache that can't be written is not fatal — the
-            // in-memory snapshot still serves this run, and the
-            // next run scans again.
+            fileInputStream.close();
+            List<AppListCodec.Entry> list = AppListCodec.parse(new String(bArr, StandardCharsets.UTF_8));
+            ArrayList arrayList = new ArrayList(list.size());
+            for (AppListCodec.Entry entry : list) {
+                arrayList.add(new InstalledApps.Entry(entry.pkg, entry.label));
+            }
+            return arrayList;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static void writeFile(Context context, List<InstalledApps.Entry> list) {
+        try {
+            byte[] bytes = AppListCodec.serialize(toCodec(list)).getBytes(StandardCharsets.UTF_8);
+            File filesDir = context.getFilesDir();
+            File file = new File(filesDir, "app-list-cache.json.tmp");
+            FileOutputStream fileOutputStream = new FileOutputStream(file);
+            try {
+                fileOutputStream.write(bytes);
+                fileOutputStream.close();
+                File file2 = new File(filesDir, FILE_NAME);
+                if (!file.renameTo(file2)) {
+                    FileOutputStream fileOutputStream2 = new FileOutputStream(file2);
+                    try {
+                        fileOutputStream2.write(bytes);
+                        fileOutputStream2.close();
+                        file.delete();
+                    } catch (Throwable th) {
+                        try {
+                            fileOutputStream2.close();
+                        } catch (Throwable th2) {
+                            th.addSuppressed(th2);
+                        }
+                        throw th;
+                    }
+                }
+            } catch (Throwable th3) {
+                try {
+                    fileOutputStream.close();
+                } catch (Throwable th4) {
+                    th3.addSuppressed(th4);
+                }
+                throw th3;
+            }
+        } catch (Exception e) {
         }
     }
 }

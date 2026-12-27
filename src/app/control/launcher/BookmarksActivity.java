@@ -1,89 +1,115 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
-import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.LinearLayout;
+import android.widget.ListAdapter;
 import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.Toast;
-
+import java.util.ArrayList;
+import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.util.ArrayList;
-import java.util.List;
-
-/** Browser bookmarks — stored in the profile, so they travel. */
 public class BookmarksActivity extends ThemedActivity {
-
-    private final List<JSONObject> items = new ArrayList<>();
     private BookmarkAdapter adapter;
+    private final List<JSONObject> items = new ArrayList();
 
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        LinearLayout root = Ui.column(this);
-        int pad = Ui.dp(this, 20);
-        root.setPadding(pad, Ui.dp(this, 20), pad, Ui.dp(this, 16));
-        setContentView(root);
-
-        root.addView(Ui.screenTitle(this, "Bookmarks"));
-        root.addView(Ui.body(this, "Tap to open. Long-press to remove."));
-
-        ListView list = new ListView(this);
-        list.setDivider(null);
-        adapter = new BookmarkAdapter();
-        list.setAdapter(adapter);
-        list.setOnItemClickListener((parent, view, pos, id) -> {
-            String url = items.get(pos).optString("url");
-            Intent i = new Intent(this, BrowserActivity.class);
-            i.setAction(Intent.ACTION_VIEW);
-            i.setData(Uri.parse(url));
-            startActivity(i);
+    @Override // app.control.launcher.ThemedActivity, android.app.Activity
+    protected void onCreate(Bundle bundle) {
+        super.onCreate(bundle);
+        LinearLayout linearLayoutColumn = Ui.column(this);
+        int iDp = Ui.dp(this, 20.0f);
+        linearLayoutColumn.setPadding(iDp, Ui.dp(this, 20.0f), iDp, Ui.dp(this, 16.0f));
+        setContentView(linearLayoutColumn);
+        linearLayoutColumn.addView(Ui.screenTitle(this, "Bookmarks"));
+        linearLayoutColumn.addView(Ui.body(this, "Tap to open. Long-press to remove."));
+        ListView listView = new ListView(this);
+        listView.setDivider(null);
+        this.adapter = new BookmarkAdapter();
+        listView.setAdapter((ListAdapter) this.adapter);
+        listView.setOnItemClickListener(new AdapterView.OnItemClickListener() { // from class: app.control.launcher.BookmarksActivity$$ExternalSyntheticLambda0
+            @Override // android.widget.AdapterView.OnItemClickListener
+            public final void onItemClick(AdapterView adapterView, View view, int i, long j) {
+                BookmarksActivity.this.lambda$onCreate$0(adapterView, view, i, j);
+            }
         });
-        list.setOnItemLongClickListener((parent, view, pos, id) -> {
-            Profile.removeBookmark(this, items.get(pos).optString("url"));
-            reload();
-            Toast.makeText(this, "Removed", Toast.LENGTH_SHORT).show();
-            return true;
+        listView.setOnItemLongClickListener(new AdapterView.OnItemLongClickListener() { // from class: app.control.launcher.BookmarksActivity$$ExternalSyntheticLambda1
+            @Override // android.widget.AdapterView.OnItemLongClickListener
+            public final boolean onItemLongClick(AdapterView adapterView, View view, int i, long j) {
+                return BookmarksActivity.this.lambda$onCreate$1(adapterView, view, i, j);
+            }
         });
-        root.addView(list, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        linearLayoutColumn.addView(listView, new LinearLayout.LayoutParams(-1, 0, 1.0f));
         reload();
     }
 
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$0(AdapterView adapterView, View view, int i, long j) {
+        String strOptString = this.items.get(i).optString("url");
+        Intent intent = new Intent(this, (Class<?>) BrowserActivity.class);
+        intent.setAction("android.intent.action.VIEW");
+        intent.setData(Uri.parse(strOptString));
+        startActivity(intent);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ boolean lambda$onCreate$1(AdapterView adapterView, View view, int i, long j) {
+        Profile.removeBookmark(this, this.items.get(i).optString("url"));
+        reload();
+        Toast.makeText(this, "Removed", 0).show();
+        return true;
+    }
+
     private void reload() {
-        items.clear();
-        JSONArray arr = Profile.bookmarks(this);
-        for (int i = 0; i < arr.length(); i++) items.add(arr.optJSONObject(i));
-        adapter.notifyDataSetChanged();
+        this.items.clear();
+        JSONArray jSONArrayBookmarks = Profile.bookmarks(this);
+        for (int i = 0; i < jSONArrayBookmarks.length(); i++) {
+            this.items.add(jSONArrayBookmarks.optJSONObject(i));
+        }
+        this.adapter.notifyDataSetChanged();
     }
 
     private class BookmarkAdapter extends BaseAdapter {
-        @Override public int getCount() { return Math.max(1, items.size()); }
-        @Override public Object getItem(int pos) { return items.get(pos); }
-        @Override public long getItemId(int pos) { return pos; }
+        private BookmarkAdapter() {
+        }
 
-        @Override
-        public View getView(int pos, View convert, ViewGroup parent) {
-            if (items.isEmpty()) {
-                return Ui.body(BookmarksActivity.this,
-                        "No bookmarks yet. In the browser: ⋮ → Bookmark this page.");
+        @Override // android.widget.Adapter
+        public int getCount() {
+            return Math.max(1, BookmarksActivity.this.items.size());
+        }
+
+        @Override // android.widget.Adapter
+        public Object getItem(int i) {
+            return BookmarksActivity.this.items.get(i);
+        }
+
+        @Override // android.widget.Adapter
+        public long getItemId(int i) {
+            return i;
+        }
+
+        @Override // android.widget.Adapter
+        public View getView(int i, View view, ViewGroup viewGroup) {
+            if (BookmarksActivity.this.items.isEmpty()) {
+                return Ui.body(BookmarksActivity.this, "No bookmarks yet. In the browser: ⋮ → Bookmark this page.");
             }
-            JSONObject b = items.get(pos);
-            LinearLayout row = new LinearLayout(BookmarksActivity.this);
-            row.setOrientation(LinearLayout.VERTICAL);
-            row.setPadding(0, Ui.dp(BookmarksActivity.this, 10), 0, Ui.dp(BookmarksActivity.this, 10));
-            row.addView(Ui.text(BookmarksActivity.this, b.optString("title", "Page"), 16, Ui.TEXT));
-            TextView url = Ui.text(BookmarksActivity.this, b.optString("url", ""), 13, Ui.DIM);
-            url.setMaxLines(1);
-            row.addView(url);
-            return row;
+            JSONObject jSONObject = (JSONObject) BookmarksActivity.this.items.get(i);
+            LinearLayout linearLayout = new LinearLayout(BookmarksActivity.this);
+            linearLayout.setOrientation(1);
+            linearLayout.setPadding(0, Ui.dp(BookmarksActivity.this, 10.0f), 0, Ui.dp(BookmarksActivity.this, 10.0f));
+            linearLayout.addView(Ui.text(BookmarksActivity.this, jSONObject.optString("title", "Page"), 16.0f, Ui.TEXT));
+            TextView textViewText = Ui.text(BookmarksActivity.this, jSONObject.optString("url", ""), 13.0f, Ui.DIM);
+            textViewText.setMaxLines(1);
+            linearLayout.addView(textViewText);
+            return linearLayout;
         }
     }
 }
