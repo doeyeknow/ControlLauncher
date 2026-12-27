@@ -1,667 +1,641 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
-
-import org.json.JSONObject;
-
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
-import java.io.InputStream;
 import java.net.URL;
 import java.net.URLConnection;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-
 import javax.net.ssl.HttpsURLConnection;
+import org.apache.commons.lang3.StringUtils;
+import org.json.JSONObject;
 
-/**
- * The GitHub-hosted word dictionary (v1.29): background
- * fetch, verified local build, learned words, and taught
- * sets.
- *
- * <p>The list itself lives in a public GitHub repo and is
- * READ-ONLY from the phone: this class never writes to the
- * repo and holds no GitHub token. It fetches version.json,
- * and only when the version or checksum differs downloads
- * dictionary.txt, verifies the SHA-256 against version.json
- * BEFORE use, and builds the packed blob in app-private
- * storage with an atomic temp+rename. A half-written or
- * corrupt file is never used: the codec falls back to the
- * built-in 1,200-word list, and corruption triggers a
- * background rebuild.</p>
- *
- * <p>WRITE-BACK (v1.30): learned words flow back through the
- * RELAY, never to GitHub directly. The phone proposes its
- * learned words to POST /v1/dict/proposals (signed, same as
- * every relay call); a merge job off the phone reads the
- * queue, appends clean words to the repo file, and acks
- * them. Proposals are batched, throttled to one attempt per
- * hour, and silent on failure; a word is proposed once,
- * ever, from this phone. Merges are batched hourly — the
- * status line says "proposed", never "merged".</p>
- *
- * <p>Learned words (seen in sent or received text, not in
- * the list) and taught sets (which scopes know which
- * learned codes) live in separate files, independently
- * versioned from the base list, so a list rebuild never
- * loses them. Both stay on-device: they are never
- * uploaded and never part of a profile export.</p>
- *
- * <p>Every public method degrades safely when the store
- * was never initialized (the harness never calls init):
- * encoding falls back to the plain codec, receiving notes
- * nothing, and the status line reports the built-in list.</p>
- */
 public final class DictStore {
-    private static final String VERSION_URL =
-            "https://raw.githubusercontent.com/doeyeknow/ControlDictionary/main/version.json";
-    private static final String DICT_URL =
-            "https://raw.githubusercontent.com/doeyeknow/ControlDictionary/main/dictionary.txt";
-
-    private static final String FILE_BASE = "dict-base.blob";
-    private static final String FILE_LEARNED = "dict-learned.txt";
-    private static final String FILE_TAUGHT = "dict-taught.txt";
-    private static final String FILE_SUBMITTED = "dict-submitted.txt";
-
-    private static final long CHECK_INTERVAL_MS = 60L * 60L * 1000L;
-    private static final int MANIFEST_MAX_BYTES = 64 * 1024;
-    private static final int DICT_MAX_BYTES = 16 * 1024 * 1024;
-    private static final int SMALL_FILE_MAX_BYTES = 2 * 1024 * 1024;
-    private static final int MAX_REDIRECTS = 5;
-    private static final int MANIFEST_CONNECT_MS = 15000;
-    private static final int MANIFEST_READ_MS = 20000;
+    private static final long CHECK_INTERVAL_MS = 3600000;
+    private static final int DICT_MAX_BYTES = 16777216;
+    private static final String DICT_URL = "https://raw.githubusercontent.com/doeyeknow/ControlDictionary/main/dictionary.txt";
     private static final int DOWNLOAD_CONNECT_MS = 30000;
     private static final int DOWNLOAD_READ_MS = 60000;
-
-    private static final Object LOCK = new Object();
+    private static final String FILE_BASE = "dict-base.blob";
+    private static final String FILE_LEARNED = "dict-learned.txt";
+    private static final String FILE_SUBMITTED = "dict-submitted.txt";
+    private static final String FILE_TAUGHT = "dict-taught.txt";
+    private static final int MANIFEST_CONNECT_MS = 15000;
+    private static final int MANIFEST_MAX_BYTES = 65536;
+    private static final int MANIFEST_READ_MS = 20000;
+    private static final int MAX_REDIRECTS = 5;
+    private static final int SMALL_FILE_MAX_BYTES = 2097152;
+    private static final String VERSION_URL = "https://raw.githubusercontent.com/doeyeknow/ControlDictionary/main/version.json";
     private static volatile Context appContext;
-    private static volatile ExecutorService executor;
-    private static volatile boolean loaded;
-    private static volatile boolean fetching;
     private static volatile boolean building;
-    private static volatile boolean submitting;
+    private static volatile ExecutorService executor;
+    private static volatile boolean fetching;
     private static volatile boolean hasFull;
+    private static volatile boolean loaded;
+    private static volatile boolean submitting;
+    private static final Object LOCK = new Object();
     private static final TaughtStore taughtStore = new TaughtStore();
-    /** Words this phone already proposed. Executor-confined:
-     *  loaded in loadLocal, read/written only by the submit
-     *  tick — both run on the single executor thread. */
-    private static final Set<String> submitted = new HashSet<>();
+    private static final Set<String> submitted = new HashSet();
 
-    private DictStore() {}
+    private DictStore() {
+    }
 
-    /** Idempotent. Queues the local-state load on the
-     *  background thread; never blocks the caller. */
     public static void init(Context context) {
-        if (context == null) return;
-        synchronized (LOCK) {
-            if (appContext != null) return;
-            appContext = context.getApplicationContext();
+        if (context == null) {
+            return;
         }
-        executor().execute(DictStore::loadLocal);
+        synchronized (LOCK) {
+            if (appContext != null) {
+                return;
+            }
+            appContext = context.getApplicationContext();
+            executor().execute(new Runnable() { // from class: app.control.launcher.DictStore$$ExternalSyntheticLambda3
+                @Override // java.lang.Runnable
+                public final void run() {
+                    DictStore.loadLocal();
+                }
+            });
+        }
     }
 
     private static ExecutorService executor() {
-        ExecutorService e = executor;
-        if (e == null) {
+        ExecutorService executorServiceNewSingleThreadExecutor = executor;
+        if (executorServiceNewSingleThreadExecutor == null) {
             synchronized (LOCK) {
-                e = executor;
-                if (e == null) {
-                    e = Executors.newSingleThreadExecutor();
-                    executor = e;
+                executorServiceNewSingleThreadExecutor = executor;
+                if (executorServiceNewSingleThreadExecutor == null) {
+                    executorServiceNewSingleThreadExecutor = Executors.newSingleThreadExecutor();
+                    executor = executorServiceNewSingleThreadExecutor;
                 }
             }
         }
-        return e;
+        return executorServiceNewSingleThreadExecutor;
     }
 
     private static boolean initialized() {
         return appContext != null;
     }
 
-    /** Launch hook: init plus a throttled background check
-     *  (about once an hour; always on first launch, when no
-     *  local build exists yet). Failures are silent — the
-     *  status line is the only witness. */
     public static void onAppLaunch(Context context) {
         init(context);
-        if (!initialized()) return;
-        executor().execute(() -> {
-            // Runs after loadLocal on the same single
-            // thread, so the local state is settled.
-            try {
-                SharedPreferences p = Prefs.get(appContext);
-                long last = p.getLong(Prefs.KEY_DICT_LAST_CHECK, 0L);
-                boolean due = System.currentTimeMillis() - last > CHECK_INTERVAL_MS;
-                if (due || !hasFull) checkForUpdate();
-            } catch (Exception ignored) {
-            }
-            // Best-effort write-back: throttled inside, and
-            // silent when there is nothing to propose.
-            maybeSubmitProposals();
-        });
+        if (initialized()) {
+            executor().execute(new Runnable() { // from class: app.control.launcher.DictStore$$ExternalSyntheticLambda2
+                @Override // java.lang.Runnable
+                public final void run() {
+                    DictStore.lambda$onAppLaunch$0();
+                }
+            });
+        }
     }
 
-    /** Forces a background check now, invoking
-     *  {@code onDone} on the main thread when it settles
-     *  (success or failure). Safe to call uninitialized. */
-    public static void checkNow(Runnable onDone) {
+    static /* synthetic */ void lambda$onAppLaunch$0() {
+        try {
+            boolean z = System.currentTimeMillis() - Prefs.get(appContext).getLong(Prefs.KEY_DICT_LAST_CHECK, 0L) > 3600000;
+            if (!PowerSaver.isActive(appContext) && (z || !hasFull)) {
+                checkForUpdate();
+            }
+        } catch (Exception e) {
+        }
+        if (!PowerSaver.isActive(appContext)) {
+            maybeSubmitProposals();
+        }
+    }
+
+    public static void checkNow(final Runnable runnable) {
         if (!initialized()) {
-            postMain(onDone);
+            postMain(runnable);
+        } else {
+            executor().execute(new Runnable() { // from class: app.control.launcher.DictStore$$ExternalSyntheticLambda0
+                @Override // java.lang.Runnable
+                public final void run() {
+                    DictStore.lambda$checkNow$1(runnable);
+                }
+            });
+        }
+    }
+
+    static /* synthetic */ void lambda$checkNow$1(Runnable runnable) {
+        checkForUpdate();
+        postMain(runnable);
+    }
+
+    private static void postMain(Runnable runnable) {
+        if (runnable == null) {
             return;
         }
-        executor().execute(() -> {
-            checkForUpdate();
-            postMain(onDone);
-        });
-    }
-
-    private static void postMain(Runnable r) {
-        if (r == null) return;
         try {
-            new Handler(Looper.getMainLooper()).post(r);
+            new Handler(Looper.getMainLooper()).post(runnable);
         } catch (Exception e) {
             try {
-                r.run();
-            } catch (Exception ignored) {
+                runnable.run();
+            } catch (Exception e2) {
             }
         }
     }
 
-    /** One line for the Settings row: the version, the word
-     *  count, and the last-check status, honestly. "Proposed"
-     *  counts words this phone sent to the relay queue —
-     *  never "merged": merges happen off the phone, batched
-     *  hourly, and this phone cannot see them happen. */
     public static String statusLine() {
+        String str;
         try {
-            if (!initialized()) return "Using the built-in list";
-            if (building) return "Building…";
-            SharedPreferences p = Prefs.get(appContext);
-            String err = p.getString(Prefs.KEY_DICT_LAST_ERROR, null);
-            int proposed = p.getInt(Prefs.KEY_DICT_SUBMITTED_COUNT, 0);
-            String prop = proposed > 0
-                    ? " · " + group(proposed) + " proposed" : "";
+            if (!initialized()) {
+                return "Using the built-in list";
+            }
+            if (building) {
+                return "Building…";
+            }
+            SharedPreferences sharedPreferences = Prefs.get(appContext);
+            String string = sharedPreferences.getString(Prefs.KEY_DICT_LAST_ERROR, null);
+            int i = sharedPreferences.getInt(Prefs.KEY_DICT_SUBMITTED_COUNT, 0);
+            if (i > 0) {
+                str = " · " + group(i) + " proposed";
+            } else {
+                str = "";
+            }
             if (hasFull) {
-                long version = p.getLong(Prefs.KEY_DICT_VERSION, 0L);
-                long count = p.getLong(Prefs.KEY_DICT_COUNT, 0L);
-                int learned = WordDict.activeTable().learnedCount();
-                String s = "Ready — v" + version + " · "
-                        + group(count) + " words";
-                if (learned > 0) s += " · " + group(learned) + " learned";
-                s += prop;
-                if (err != null && !err.isEmpty()) s += " · last check failed";
-                return s;
+                long j = sharedPreferences.getLong(Prefs.KEY_DICT_VERSION, 0L);
+                long j2 = sharedPreferences.getLong(Prefs.KEY_DICT_COUNT, 0L);
+                int iLearnedCount = WordDict.activeTable().learnedCount();
+                String str2 = "Ready — v" + j + " · " + group(j2) + " words";
+                if (iLearnedCount > 0) {
+                    str2 = str2 + " · " + group(iLearnedCount) + " learned";
+                }
+                String str3 = str2 + str;
+                return (string == null || string.isEmpty()) ? str3 : str3 + " · last check failed";
             }
-            if (err != null && !err.isEmpty()) {
-                return "Check failed — using the built-in list" + prop;
+            if (string == null || string.isEmpty()) {
+                return !loaded ? "Building…" : "Using the built-in list" + str;
             }
-            if (!loaded) return "Building…";
-            return "Using the built-in list" + prop;
+            return "Check failed — using the built-in list" + str;
         } catch (Exception e) {
             return "Using the built-in list";
         }
     }
 
-    private static String group(long n) {
-        String s = Long.toString(n);
-        StringBuilder out = new StringBuilder();
-        int lead = s.length() % 3;
-        if (lead == 0) lead = 3;
-        out.append(s, 0, lead);
-        for (int i = lead; i < s.length(); i += 3) {
-            out.append(',').append(s, i, i + 3);
+    private static String group(long j) {
+        String string = Long.toString(j);
+        StringBuilder sb = new StringBuilder();
+        int length = string.length() % 3;
+        int i = length != 0 ? length : 3;
+        sb.append((CharSequence) string, 0, i);
+        while (i < string.length()) {
+            int i2 = i + 3;
+            sb.append(',').append((CharSequence) string, i, i2);
+            i = i2;
         }
-        return out.toString();
+        return sb.toString();
     }
 
-    // ---- encode / receive ----
-
-    /**
-     * Encodes a message for a scope (a peer or channel).
-     * New words in the text are learned first; the result
-     * always carries the wire form (v1.32 codes every
-     * message), the wire generation, and the teach block
-     * for words this scope has not been taught yet.
-     * Learned and taught state persist in the background.
-     * A null or invalid scope means no teaching: base
-     * codes only, the teach block dropped. Never throws;
-     * falls back to the plain codec when uninitialized or
-     * on any failure.
-     */
-    public static WordDict.Encoded encodeForScope(String scope, String text) {
-        if (text == null || text.isEmpty()) return null;
-        if (!initialized()) return fallbackEncode(text);
+    public static WordDict.Encoded encodeForScope(String str, String str2) {
+        if (str2 == null || str2.isEmpty()) {
+            return null;
+        }
+        if (!initialized()) {
+            return fallbackEncode(str2);
+        }
         try {
-            WordTable table = WordDict.activeTable();
-            if (table.learnFromText(text) > 0) {
-                persistLearnedAsync(table);
+            WordTable wordTableActiveTable = WordDict.activeTable();
+            if (wordTableActiveTable.learnFromText(str2) > 0) {
+                persistLearnedAsync(wordTableActiveTable);
                 queueSubmitTick();
             }
-            if (scope == null || scope.isEmpty() || !TaughtStore.validScope(scope)) {
-                return fallbackEncode(text);
+            if (str != null && !str.isEmpty() && TaughtStore.validScope(str)) {
+                WordDict.Encoded encodedEncodeScoped = WordDict.encodeScoped(str2, taughtStore.forScope(str));
+                if (encodedEncodeScoped == null) {
+                    return null;
+                }
+                if (!encodedEncodeScoped.newlyTaught.isEmpty()) {
+                    taughtStore.markTaught(str, encodedEncodeScoped.newlyTaught);
+                    persistTaughtAsync();
+                }
+                return encodedEncodeScoped;
             }
-            WordDict.Encoded e = WordDict.encodeScoped(text, taughtStore.forScope(scope));
-            if (e == null) return null;
-            if (!e.newlyTaught.isEmpty()) {
-                taughtStore.markTaught(scope, e.newlyTaught);
-                persistTaughtAsync();
-            }
-            return e;
-        } catch (Exception ex) {
-            return fallbackEncode(text);
+            return fallbackEncode(str2);
+        } catch (Exception e) {
+            return fallbackEncode(str2);
         }
     }
 
-    /** Base codes only, no teaching — the wire form and
-     *  the correct wire generation, or null for empty
-     *  input. */
-    private static WordDict.Encoded fallbackEncode(String text) {
+    private static WordDict.Encoded fallbackEncode(String str) {
         try {
-            WordDict.Encoded e = WordDict.encodeScoped(text, new HashSet<Integer>());
-            if (e == null) return null;
-            return new WordDict.Encoded(e.wire, e.version, "",
-                    new HashSet<Integer>());
-        } catch (Exception ex) {
+            WordDict.Encoded encodedEncodeScoped = WordDict.encodeScoped(str, new HashSet());
+            if (encodedEncodeScoped == null) {
+                return null;
+            }
+            return new WordDict.Encoded(encodedEncodeScoped.wire, encodedEncodeScoped.version, "", new HashSet());
+        } catch (Exception e) {
             return null;
         }
     }
 
-    /**
-     * Notes a received message: clean decodes teach the
-     * table their new words, and adopted teach-block codes
-     * mark the sender's scope taught (the sender knows them
-     * by construction). Noted messages — undecoded, newer,
-     * or corrupt — teach nothing. Never throws.
-     */
-    public static void noteReceived(String scope, WordDict.Result result) {
-        if (result == null || !initialized()) return;
+    public static void noteReceived(String str, WordDict.Result result) {
+        if (result == null || !initialized()) {
+            return;
+        }
         try {
             if (result.note == null && result.text != null && !result.text.isEmpty()) {
-                WordTable table = WordDict.activeTable();
-                if (table.learnFromText(result.text) > 0) {
-                    persistLearnedAsync(table);
+                WordTable wordTableActiveTable = WordDict.activeTable();
+                if (wordTableActiveTable.learnFromText(result.text) > 0) {
+                    persistLearnedAsync(wordTableActiveTable);
                     queueSubmitTick();
                 }
             }
-            if (scope != null && !scope.isEmpty() && TaughtStore.validScope(scope)
-                    && result.adopted != null && !result.adopted.isEmpty()) {
-                taughtStore.markTaught(scope, result.adopted);
+            if (str != null && !str.isEmpty() && TaughtStore.validScope(str) && result.adopted != null && !result.adopted.isEmpty()) {
+                taughtStore.markTaught(str, result.adopted);
                 persistTaughtAsync();
             }
-        } catch (Exception ignored) {
+        } catch (Exception e) {
         }
     }
 
-    // ---- local state ----
-
-    /** Loads the base blob, learned words, and taught sets.
-     *  Runs once, on the background thread. A blob that does
-     *  not parse, or does not match the recorded count, is
-     *  corruption: the built-in list stays active and a
-     *  rebuild is queued. */
-    private static void loadLocal() {
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX WARN: Code duplicated, block: B:27:0x007b  */
+    public static void loadLocal() {
+        WordTable wordTable;
+        DictFile.Parsed parsed;
         try {
-            Context c = appContext;
-            if (c == null) return;
-            byte[] taughtBytes = readFile(c, FILE_TAUGHT, SMALL_FILE_MAX_BYTES);
-            if (taughtBytes != null) {
-                taughtStore.load(new String(taughtBytes, StandardCharsets.UTF_8));
+            Context context = appContext;
+            if (context == null) {
+                return;
             }
-            byte[] submittedBytes = readFile(c, FILE_SUBMITTED, SMALL_FILE_MAX_BYTES);
-            if (submittedBytes != null) {
-                for (String line : new String(submittedBytes,
-                        StandardCharsets.UTF_8).split("\n")) {
-                    String w = line.trim();
-                    // Only well-shaped words: a corrupt line
-                    // never poisons the set, and a word that
-                    // could never be proposed is not worth
-                    // remembering as proposed.
-                    if (DictSubmit.submittable(w)) submitted.add(w);
-                }
+            byte[] file = readFile(context, FILE_TAUGHT, 2097152);
+            if (file != null) {
+                taughtStore.load(new String(file, StandardCharsets.UTF_8));
             }
-            byte[] blob = readFile(c, FILE_BASE, DictFile.MAX_BLOB_BYTES);
-            WordTable table = null;
-            if (blob != null) {
-                DictFile.Parsed parsed = DictFile.parse(blob);
-                if (parsed != null) {
-                    long metaCount = Prefs.get(c).getLong(Prefs.KEY_DICT_COUNT, -1L);
-                    if (metaCount == -1L || parsed.count() == metaCount) {
-                        table = new WordTable(parsed);
+            byte[] file2 = readFile(context, FILE_SUBMITTED, 2097152);
+            if (file2 != null) {
+                for (String str : new String(file2, StandardCharsets.UTF_8).split(StringUtils.LF)) {
+                    String strTrim = str.trim();
+                    if (DictSubmit.submittable(strTrim)) {
+                        submitted.add(strTrim);
                     }
                 }
             }
-            if (table != null) {
-                byte[] learnedBytes = readFile(c, FILE_LEARNED, SMALL_FILE_MAX_BYTES);
-                if (learnedBytes != null) {
-                    table.loadLearned(new String(learnedBytes, StandardCharsets.UTF_8));
+            byte[] file3 = readFile(context, FILE_BASE, 33554432);
+            if (file3 != null && (parsed = DictFile.parse(file3)) != null) {
+                long j = Prefs.get(context).getLong(Prefs.KEY_DICT_COUNT, -1L);
+                if (j == -1 || parsed.count() == j) {
+                    wordTable = new WordTable(parsed);
+                } else {
+                    wordTable = null;
                 }
-                WordDict.setActiveTable(table);
-                hasFull = true;
-            } else if (blob != null) {
-                executor().execute(DictStore::checkForUpdate);
+            } else {
+                wordTable = null;
             }
-        } catch (Exception ignored) {
+            if (wordTable != null) {
+                byte[] file4 = readFile(context, FILE_LEARNED, 2097152);
+                if (file4 != null) {
+                    wordTable.loadLearned(new String(file4, StandardCharsets.UTF_8));
+                }
+                WordDict.setActiveTable(wordTable);
+                hasFull = true;
+            } else if (file3 != null) {
+                executor().execute(new Runnable() { // from class: app.control.launcher.DictStore$$ExternalSyntheticLambda4
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        DictStore.checkForUpdate();
+                    }
+                });
+            }
+        } catch (Exception e) {
         } finally {
             loaded = true;
         }
     }
 
-    private static void persistLearnedAsync(WordTable table) {
-        String text;
+    private static void persistLearnedAsync(WordTable wordTable) {
         try {
-            text = table.serializeLearned();
+            persistAsync(FILE_LEARNED, wordTable.serializeLearned().getBytes(StandardCharsets.UTF_8));
         } catch (Exception e) {
-            return;
         }
-        persistAsync(FILE_LEARNED, text.getBytes(StandardCharsets.UTF_8));
     }
 
     private static void persistTaughtAsync() {
-        String text;
         try {
-            text = taughtStore.serialize();
+            persistAsync(FILE_TAUGHT, taughtStore.serialize().getBytes(StandardCharsets.UTF_8));
         } catch (Exception e) {
-            return;
         }
-        persistAsync(FILE_TAUGHT, text.getBytes(StandardCharsets.UTF_8));
     }
 
-    /** Queues a write-back tick on the executor. Cheap when
-     *  nothing is due: the throttle check inside is the only
-     *  work. Safe to call uninitialized. */
     private static void queueSubmitTick() {
-        if (!initialized()) return;
-        try {
-            executor().execute(DictStore::maybeSubmitProposals);
-        } catch (Exception ignored) {
+        if (initialized()) {
+            try {
+                executor().execute(new Runnable() { // from class: app.control.launcher.DictStore$$ExternalSyntheticLambda1
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        DictStore.maybeSubmitProposals();
+                    }
+                });
+            } catch (Exception e) {
+            }
         }
     }
 
     private static void persistSubmittedAsync() {
-        String text;
         try {
-            java.util.List<String> words = new java.util.ArrayList<>(submitted);
-            java.util.Collections.sort(words);
+            ArrayList arrayList = new ArrayList(submitted);
+            Collections.sort(arrayList);
             StringBuilder sb = new StringBuilder();
-            for (String w : words) sb.append(w).append('\n');
-            text = sb.toString();
+            Iterator it = arrayList.iterator();
+            while (it.hasNext()) {
+                sb.append((String) it.next()).append('\n');
+            }
+            persistAsync(FILE_SUBMITTED, sb.toString().getBytes(StandardCharsets.UTF_8));
         } catch (Exception e) {
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static void maybeSubmitProposals() {
+        Context context = appContext;
+        if (context == null || !loaded) {
             return;
         }
-        persistAsync(FILE_SUBMITTED, text.getBytes(StandardCharsets.UTF_8));
-    }
-
-    // ---- write-back (v1.30) ----
-
-    /**
-     * One proposal attempt, on the executor thread. Gates, in
-     * order: local state loaded, device registered with the
-     * relay, throttle window passed, unsubmitted words exist.
-     * The attempt timestamp is recorded BEFORE the call, so
-     * failures pace retries exactly like successes — at most
-     * one attempt per hour, whatever happens. On a 201 the
-     * whole batch is marked submitted (the server is
-     * all-or-nothing) and persisted; every failure is silent
-     * and retried at the next window. Never throws, never
-     * blocks sending or any UI: callers queue this, and the
-     * launch hook runs it after the dictionary check.
-     */
-    private static void maybeSubmitProposals() {
-        Context c = appContext;
-        if (c == null || !loaded) return;
         synchronized (LOCK) {
-            if (submitting) return;
+            if (submitting) {
+                return;
+            }
             submitting = true;
-        }
-        try {
-            SharedPreferences p = Prefs.get(c);
-            if (!p.getBoolean(Prefs.KEY_RELAY_REGISTERED, false)) return;
-            DictSubmit.Plan plan = DictSubmit.plan(
-                    WordDict.activeTable().learnedWordsByIndex(), submitted,
-                    System.currentTimeMillis(),
-                    p.getLong(Prefs.KEY_DICT_LAST_SUBMIT, 0L),
-                    DictSubmit.MAX_BATCH);
-            if (!plan.due) return;
-            p.edit().putLong(Prefs.KEY_DICT_LAST_SUBMIT,
-                    System.currentTimeMillis()).apply();
-            int accepted = RelayClient.core(c).proposeWords(plan.batch);
-            if (accepted <= 0) return;
-            submitted.addAll(plan.batch);
-            persistSubmittedAsync();
-            p.edit().putInt(Prefs.KEY_DICT_SUBMITTED_COUNT, submitted.size()).apply();
-        } catch (RelayCore.RelayException re) {
-            if ("unregistered_device".equals(re.code)) {
-                // The server no longer knows this key: let
-                // the normal registration flow re-register
-                // instead of failing every window.
+            try {
                 try {
-                    Prefs.get(c).edit()
-                            .putBoolean(Prefs.KEY_RELAY_REGISTERED, false).apply();
-                } catch (Exception ignored) {
+                    SharedPreferences sharedPreferences = Prefs.get(context);
+                    if (!sharedPreferences.getBoolean(Prefs.KEY_RELAY_REGISTERED, false)) {
+                        synchronized (LOCK) {
+                            submitting = false;
+                        }
+                        return;
+                    }
+                    DictSubmit.Plan plan = DictSubmit.plan(WordDict.activeTable().learnedWordsByIndex(), submitted, System.currentTimeMillis(), sharedPreferences.getLong(Prefs.KEY_DICT_LAST_SUBMIT, 0L), 100);
+                    if (!plan.due) {
+                        synchronized (LOCK) {
+                            submitting = false;
+                        }
+                        return;
+                    }
+                    sharedPreferences.edit().putLong(Prefs.KEY_DICT_LAST_SUBMIT, System.currentTimeMillis()).apply();
+                    if (RelayClient.core(context).proposeWords(plan.batch) <= 0) {
+                        synchronized (LOCK) {
+                            submitting = false;
+                        }
+                    } else {
+                        submitted.addAll(plan.batch);
+                        persistSubmittedAsync();
+                        sharedPreferences.edit().putInt(Prefs.KEY_DICT_SUBMITTED_COUNT, submitted.size()).apply();
+                        synchronized (LOCK) {
+                            submitting = false;
+                        }
+                    }
+                } catch (Throwable th) {
+                    synchronized (LOCK) {
+                        submitting = false;
+                        throw th;
+                    }
+                }
+            } catch (RelayCore.RelayException e) {
+                if ("unregistered_device".equals(e.code)) {
+                    try {
+                        Prefs.get(context).edit().putBoolean(Prefs.KEY_RELAY_REGISTERED, false).apply();
+                    } catch (Exception e2) {
+                    }
+                }
+                synchronized (LOCK) {
+                    submitting = false;
+                }
+            } catch (Exception e3) {
+                synchronized (LOCK) {
+                    submitting = false;
                 }
             }
-            // Every other refusal is silent; next window retries.
-        } catch (Exception ignored) {
-        } finally {
-            synchronized (LOCK) {
-                submitting = false;
-            }
         }
     }
 
-    private static void persistAsync(String name, byte[] bytes) {
-        Context c = appContext;
-        if (c == null) return;
-        executor().execute(() -> {
-            try {
-                writeAtomically(c, name, bytes);
-            } catch (Exception ignored) {
+    private static void persistAsync(final String str, final byte[] bArr) {
+        final Context context = appContext;
+        if (context == null) {
+            return;
+        }
+        executor().execute(new Runnable() { // from class: app.control.launcher.DictStore$$ExternalSyntheticLambda5
+            @Override // java.lang.Runnable
+            public final void run() {
+                try {
+                    DictStore.writeAtomically(context, str, bArr);
+                } catch (Exception ignored) {
+                }
             }
         });
     }
 
-    private static byte[] readFile(Context c, String name, int maxBytes) {
-        File f = new File(c.getFilesDir(), name);
-        if (!f.isFile() || f.length() > maxBytes) return null;
-        try (FileInputStream in = new FileInputStream(f);
-             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) >= 0) {
-                out.write(buf, 0, n);
-                if (out.size() > maxBytes) return null;
+    // M2: try-with-resources corrupted by jadx (close+throw in loop).
+    private static byte[] readFile(Context context, String str, int i) {
+        File file = new File(context.getFilesDir(), str);
+        if (!file.isFile() || file.length() > i) {
+            return null;
+        }
+        try (FileInputStream fileInputStream = new FileInputStream(file);
+             ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream()) {
+            byte[] bArr = new byte[8192];
+            int i2;
+            while ((i2 = fileInputStream.read(bArr)) >= 0) {
+                byteArrayOutputStream.write(bArr, 0, i2);
+                if (byteArrayOutputStream.size() > i) {
+                    return null;
+                }
             }
-            return out.toByteArray();
+            return byteArrayOutputStream.toByteArray();
         } catch (Exception e) {
             return null;
         }
     }
 
-    /** Temp file + rename, so a crash mid-write never
-     *  leaves a half-written file in place. */
-    private static void writeAtomically(Context c, String name, byte[] bytes) throws Exception {
-        File dir = c.getFilesDir();
-        File tmp = new File(dir, name + ".tmp");
-        File target = new File(dir, name);
-        try (FileOutputStream out = new FileOutputStream(tmp)) {
-            out.write(bytes);
-            out.getFD().sync();
-        }
-        if (!tmp.renameTo(target)) {
-            tmp.delete();
-            throw new Exception("Could not save the dictionary file.");
+    /* JADX INFO: Access modifiers changed from: private */
+    public static void writeAtomically(Context context, String str, byte[] bArr) throws Exception {
+        File filesDir = context.getFilesDir();
+        File file = new File(filesDir, str + ".tmp");
+        File file2 = new File(filesDir, str);
+        FileOutputStream fileOutputStream = new FileOutputStream(file);
+        try {
+            fileOutputStream.write(bArr);
+            fileOutputStream.getFD().sync();
+            fileOutputStream.close();
+            if (!file.renameTo(file2)) {
+                file.delete();
+                throw new Exception("Could not save the dictionary file.");
+            }
+        } catch (Throwable th) {
+            try {
+                fileOutputStream.close();
+            } catch (Throwable th2) {
+                th.addSuppressed(th2);
+            }
+            throw th;
         }
     }
 
-    // ---- background fetch ----
-
-    /** One fetch cycle, on the background thread.
-     *  Single-flight: concurrent callers collapse into the
-     *  run already in progress. Every failure records a
-     *  short reason and keeps the old file. */
-    private static void checkForUpdate() {
-        Context c = appContext;
-        if (c == null) return;
-        synchronized (LOCK) {
-            if (fetching) return;
-            fetching = true;
+    /* JADX INFO: Access modifiers changed from: private */
+    public static void checkForUpdate() {
+        Context context = appContext;
+        if (context == null) {
+            return;
         }
-        building = true;
-        try {
-            String stamp = "?t=" + System.currentTimeMillis();
-            byte[] manifestBytes = fetchBytes(VERSION_URL + stamp,
-                    MANIFEST_CONNECT_MS, MANIFEST_READ_MS, MANIFEST_MAX_BYTES);
-            JSONObject manifest = new JSONObject(
-                    new String(manifestBytes, StandardCharsets.UTF_8));
-            int version = manifest.getInt("version");
-            long count = manifest.getLong("count");
-            String sha = manifest.getString("sha256");
-            int format = manifest.optInt("format", 1);
-            if (version < 1 || count < 1 || count > DictFile.MAX_WORDS
-                    || sha == null || !sha.matches("[0-9a-f]{64}") || format != 1) {
-                throw new Exception("The dictionary list was not in the expected form.");
-            }
-            SharedPreferences p = Prefs.get(c);
-            long localVersion = p.getLong(Prefs.KEY_DICT_VERSION, 0L);
-            String localSha = p.getString(Prefs.KEY_DICT_SHA, null);
-            if (hasFull && version == localVersion && sha.equals(localSha)) {
-                markChecked(p, null);
+        synchronized (LOCK) {
+            if (fetching) {
                 return;
             }
-            byte[] dictBytes = fetchBytes(DICT_URL + stamp,
-                    DOWNLOAD_CONNECT_MS, DOWNLOAD_READ_MS, DICT_MAX_BYTES);
-            String actual = sha256Hex(dictBytes);
-            if (!actual.equals(sha)) {
-                throw new Exception("The dictionary download did not match its checksum.");
-            }
-            byte[] blob = DictFile.build(dictBytes);
-            if (blob == null) {
-                throw new Exception("The dictionary list could not be built.");
-            }
-            DictFile.Parsed parsed = DictFile.parse(blob);
-            if (parsed == null || parsed.count() != count) {
-                throw new Exception("The dictionary list had the wrong word count.");
-            }
-            writeAtomically(c, FILE_BASE, blob);
-            p.edit()
-                    .putLong(Prefs.KEY_DICT_VERSION, version)
-                    .putLong(Prefs.KEY_DICT_COUNT, count)
-                    .putString(Prefs.KEY_DICT_SHA, sha)
-                    .apply();
-            WordTable table = new WordTable(parsed);
-            WordTable.LearnedState snap = WordDict.activeTable().snapshotLearned();
-            table.restoreLearned(snap);
-            WordDict.setActiveTable(table);
-            hasFull = true;
-            markChecked(p, null);
-        } catch (Exception e) {
+            fetching = true;
+            building = true;
             try {
-                markChecked(Prefs.get(c), shortReason(e));
-            } catch (Exception ignored) {
-            }
-        } finally {
-            building = false;
-            synchronized (LOCK) {
-                fetching = false;
+                try {
+                    String str = "?t=" + System.currentTimeMillis();
+                    JSONObject jSONObject = new JSONObject(new String(fetchBytes(VERSION_URL + str, MANIFEST_CONNECT_MS, MANIFEST_READ_MS, 65536), StandardCharsets.UTF_8));
+                    int i = jSONObject.getInt("version");
+                    long j = jSONObject.getLong("count");
+                    String string = jSONObject.getString("sha256");
+                    int iOptInt = jSONObject.optInt("format", 1);
+                    if (i < 1 || j < 1 || j > 2000000 || string == null || !string.matches("[0-9a-f]{64}") || iOptInt != 1) {
+                        throw new Exception("The dictionary list was not in the expected form.");
+                    }
+                    SharedPreferences sharedPreferences = Prefs.get(context);
+                    long j2 = sharedPreferences.getLong(Prefs.KEY_DICT_VERSION, 0L);
+                    String string2 = sharedPreferences.getString(Prefs.KEY_DICT_SHA, null);
+                    if (hasFull && i == j2 && string.equals(string2)) {
+                        markChecked(sharedPreferences, null);
+                        building = false;
+                        synchronized (LOCK) {
+                            fetching = false;
+                        }
+                        return;
+                    }
+                    byte[] bArrFetchBytes = fetchBytes(DICT_URL + str, DOWNLOAD_CONNECT_MS, 60000, DICT_MAX_BYTES);
+                    if (!sha256Hex(bArrFetchBytes).equals(string)) {
+                        throw new Exception("The dictionary download did not match its checksum.");
+                    }
+                    byte[] bArrBuild = DictFile.build(bArrFetchBytes);
+                    if (bArrBuild == null) {
+                        throw new Exception("The dictionary list could not be built.");
+                    }
+                    DictFile.Parsed parsed = DictFile.parse(bArrBuild);
+                    if (parsed == null || parsed.count() != j) {
+                        throw new Exception("The dictionary list had the wrong word count.");
+                    }
+                    writeAtomically(context, FILE_BASE, bArrBuild);
+                    sharedPreferences.edit().putLong(Prefs.KEY_DICT_VERSION, i).putLong(Prefs.KEY_DICT_COUNT, j).putString(Prefs.KEY_DICT_SHA, string).apply();
+                    WordTable wordTable = new WordTable(parsed);
+                    wordTable.restoreLearned(WordDict.activeTable().snapshotLearned());
+                    WordDict.setActiveTable(wordTable);
+                    hasFull = true;
+                    markChecked(sharedPreferences, null);
+                    building = false;
+                    synchronized (LOCK) {
+                        fetching = false;
+                    }
+                } catch (Exception e) {
+                    try {
+                        markChecked(Prefs.get(context), shortReason(e));
+                    } catch (Exception e2) {
+                    }
+                    building = false;
+                    synchronized (LOCK) {
+                        fetching = false;
+                    }
+                }
+            } catch (Throwable th) {
+                building = false;
+                synchronized (LOCK) {
+                    fetching = false;
+                    throw th;
+                }
             }
         }
     }
 
-    private static void markChecked(SharedPreferences p, String error) {
-        p.edit()
-                .putLong(Prefs.KEY_DICT_LAST_CHECK, System.currentTimeMillis())
-                .putString(Prefs.KEY_DICT_LAST_ERROR, error)
-                .apply();
+    private static void markChecked(SharedPreferences sharedPreferences, String str) {
+        sharedPreferences.edit().putLong(Prefs.KEY_DICT_LAST_CHECK, System.currentTimeMillis()).putString(Prefs.KEY_DICT_LAST_ERROR, str).apply();
     }
 
-    private static String shortReason(Exception e) {
-        String m = e == null ? null : e.getMessage();
-        if (m == null || m.isEmpty()) return "Check failed";
-        if (m.length() > 80) m = m.substring(0, 80);
-        return m;
+    private static String shortReason(Exception exc) {
+        String message = exc == null ? null : exc.getMessage();
+        if (message == null || message.isEmpty()) {
+            return "Check failed";
+        }
+        return message.length() > 80 ? message.substring(0, 80) : message;
     }
 
-    /**
-     * Opens an HTTPS URL, following up to MAX_REDIRECTS
-     * redirects — each hop re-checked to be HTTPS (the
-     * UpdateManager pattern). The caller owns the returned
-     * connection and must disconnect it.
-     */
-    private static HttpsURLConnection openHttps(String url, int connectMs,
-                                                int readMs) throws Exception {
-        String current = url;
-        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
-            if (!current.startsWith("https://")) {
+    private static HttpsURLConnection openHttps(String str, int i, int i2) throws Exception {
+        for (int i3 = 0; i3 <= 5; i3++) {
+            if (!str.startsWith("https://")) {
                 throw new Exception("The dictionary address is not a secure (HTTPS) address.");
             }
-            URL u = new URL(current);
-            URLConnection raw = u.openConnection();
-            if (!(raw instanceof HttpsURLConnection)) {
+            URL url = new URL(str);
+            URLConnection uRLConnectionOpenConnection = url.openConnection();
+            if (!(uRLConnectionOpenConnection instanceof HttpsURLConnection)) {
                 throw new Exception("The dictionary address is not a secure (HTTPS) address.");
             }
-            HttpsURLConnection conn = (HttpsURLConnection) raw;
-            conn.setInstanceFollowRedirects(false);
-            conn.setConnectTimeout(connectMs);
-            conn.setReadTimeout(readMs);
-            conn.setRequestProperty("Accept", "*/*");
-            conn.connect();
-            int code = conn.getResponseCode();
-            if (code >= 200 && code < 300) return conn;
-            if (code == 301 || code == 302 || code == 303
-                    || code == 307 || code == 308) {
-                String loc = conn.getHeaderField("Location");
-                conn.disconnect();
-                if (loc == null || loc.isEmpty()) {
+            HttpsURLConnection httpsURLConnection = (HttpsURLConnection) uRLConnectionOpenConnection;
+            httpsURLConnection.setInstanceFollowRedirects(false);
+            httpsURLConnection.setConnectTimeout(i);
+            httpsURLConnection.setReadTimeout(i2);
+            httpsURLConnection.setRequestProperty("Accept", "*/*");
+            httpsURLConnection.connect();
+            int responseCode = httpsURLConnection.getResponseCode();
+            if (responseCode >= 200 && responseCode < 300) {
+                return httpsURLConnection;
+            }
+            if (responseCode == 301 || responseCode == 302 || responseCode == 303 || responseCode == 307 || responseCode == 308) {
+                String headerField = httpsURLConnection.getHeaderField("Location");
+                httpsURLConnection.disconnect();
+                if (headerField == null || headerField.isEmpty()) {
                     throw new Exception("The dictionary server redirected without an address.");
                 }
-                current = new URL(u, loc).toString();
-                continue;
+                str = new URL(url, headerField).toString();
+            } else {
+                httpsURLConnection.disconnect();
+                throw new Exception("The dictionary server answered HTTP " + responseCode + ".");
             }
-            conn.disconnect();
-            throw new Exception("The dictionary server answered HTTP " + code + ".");
         }
         throw new Exception("The dictionary server redirected too many times.");
     }
 
-    private static byte[] fetchBytes(String url, int connectMs, int readMs,
-                                     int maxBytes) throws Exception {
-        HttpsURLConnection conn = null;
+    private static byte[] fetchBytes(String str, int i, int i2, int i3) throws Exception {
+        // M2: restored try-with-resources/finally-disconnect; jadx rendered it as
+        // close+disconnect+throw-th inside the read loop with no return on error roads.
+        HttpsURLConnection httpsURLConnectionOpenHttps = openHttps(str, i, i2);
         try {
-            conn = openHttps(url, connectMs, readMs);
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            try (InputStream in = new BufferedInputStream(conn.getInputStream())) {
-                byte[] buf = new byte[8192];
-                int n;
-                while ((n = in.read(buf)) >= 0) {
-                    out.write(buf, 0, n);
-                    if (out.size() > maxBytes) {
+            ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
+            try (BufferedInputStream bufferedInputStream = new BufferedInputStream(httpsURLConnectionOpenHttps.getInputStream())) {
+                byte[] bArr = new byte[8192];
+                int i4;
+                while ((i4 = bufferedInputStream.read(bArr)) >= 0) {
+                    byteArrayOutputStream.write(bArr, 0, i4);
+                    if (byteArrayOutputStream.size() > i3) {
                         throw new Exception("The dictionary file was too large.");
                     }
                 }
             }
-            return out.toByteArray();
+            return byteArrayOutputStream.toByteArray();
         } finally {
-            if (conn != null) conn.disconnect();
+            httpsURLConnectionOpenHttps.disconnect();
         }
     }
 
-    private static String sha256Hex(byte[] bytes) throws Exception {
-        MessageDigest md = MessageDigest.getInstance("SHA-256");
-        byte[] d = md.digest(bytes);
-        char[] hex = "0123456789abcdef".toCharArray();
+    private static String sha256Hex(byte[] bArr) throws Exception {
+        byte[] bArrDigest = MessageDigest.getInstance("SHA-256").digest(bArr);
+        char[] charArray = "0123456789abcdef".toCharArray();
         StringBuilder sb = new StringBuilder(64);
-        for (byte b : d) {
-            sb.append(hex[(b >> 4) & 0xf]).append(hex[b & 0xf]);
+        for (byte b : bArrDigest) {
+            sb.append(charArray[(b >> 4) & 15]).append(charArray[b & 15]);
         }
         return sb.toString();
     }

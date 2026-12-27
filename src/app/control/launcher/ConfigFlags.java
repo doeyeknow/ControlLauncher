@@ -1,209 +1,165 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
+import java.util.TreeSet;
 
-/**
- * device_config flag shaping (v1.37). Pure Java — no Android
- * classes — so the harness exercises the exact shipping code.
- *
- * {@code cmd device_config list} answers in one of two shapes,
- * and the parser handles both without guessing:
- *
- *   - flag lines: {@code namespace/key=value} (the no-namespace
- *     list) or {@code key=value} (a list scoped to one
- *     namespace, which supplies the namespace);
- *   - bare namespace names, one per line (some builds list the
- *     namespaces first — the caller then fetches each namespace
- *     separately).
- *
- * Lines that match neither shape are skipped, never invented
- * into flags. A value may itself contain '=' (the first '='
- * splits) and may be empty. The same flag listed twice keeps
- * the last value seen.
- *
- * Grouping is the category rule Adam asked for: namespaces are
- * the categories, alphabetical; flags are alphabetical within
- * their category.
- */
 public final class ConfigFlags {
 
-    /** One flag: its category, key, and current raw value. */
     public static final class Flag {
-        public final String namespace;
         public final String key;
+        public final String namespace;
         public final String value;
 
-        Flag(String namespace, String key, String value) {
-            this.namespace = namespace;
-            this.key = key;
-            this.value = value;
+        Flag(String str, String str2, String str3) {
+            this.namespace = str;
+            this.key = str2;
+            this.value = str3;
         }
     }
 
-    /** One category: a namespace and its flags, sorted. */
     public static final class Group {
-        public final String namespace;
         public final List<Flag> flags;
+        public final String namespace;
 
-        Group(String namespace, List<Flag> flags) {
-            this.namespace = namespace;
-            this.flags = flags;
+        Group(String str, List<Flag> list) {
+            this.namespace = str;
+            this.flags = list;
         }
     }
 
-    /** What one list call produced: flags, namespace names, or
-     *  neither (unparseable output — the caller shows it raw). */
     public static final class ParseResult {
         public final List<Flag> flags;
-        /** Namespace names, in listed order, de-duplicated. */
         public final List<String> namespaces;
 
-        ParseResult(List<Flag> flags, List<String> namespaces) {
-            this.flags = flags;
-            this.namespaces = namespaces;
+        ParseResult(List<Flag> list, List<String> list2) {
+            this.flags = list;
+            this.namespaces = list2;
         }
 
-        /** True when at least one flag line parsed. */
         public boolean sawFlags() {
-            return !flags.isEmpty();
+            return !this.flags.isEmpty();
         }
 
-        /** True when the output carried namespace names and no
-         *  flags: the caller should fetch each namespace. */
         public boolean sawNamespacesOnly() {
-            return flags.isEmpty() && !namespaces.isEmpty();
+            return this.flags.isEmpty() && !this.namespaces.isEmpty();
         }
     }
 
-    private ConfigFlags() {}
+    private ConfigFlags() {
+    }
 
-    /**
-     * Parse one {@code device_config list} output.
-     * {@code defaultNamespace} is the namespace the call was
-     * scoped to (null/empty for the unscoped list): bare
-     * {@code key=value} lines take it as their namespace, and
-     * without one they are skipped.
-     */
-    public static ParseResult parse(String text, String defaultNamespace) {
-        Map<String, Flag> byId = new LinkedHashMap<>();
-        List<String> namespaces = new ArrayList<>();
-        if (text != null) {
-            for (String rawLine : text.split("\\n")) {
-                String line = rawLine.trim();
-                if (line.isEmpty()) continue;
-                int eq = line.indexOf('=');
-                if (eq > 0) {
-                    String left = line.substring(0, eq).trim();
-                    String value = line.substring(eq + 1);
-                    String namespace;
-                    String key;
-                    int slash = left.indexOf('/');
-                    if (slash > 0) {
-                        namespace = left.substring(0, slash).trim();
-                        key = left.substring(slash + 1).trim();
-                    } else if (defaultNamespace != null && !defaultNamespace.isEmpty()) {
-                        namespace = defaultNamespace;
-                        key = left;
-                    } else {
-                        continue;
+    public static ParseResult parse(String str, String str2) {
+        String strTrim = null; // M2: no namespace unless prefix or default supplies one
+        LinkedHashMap linkedHashMap = new LinkedHashMap();
+        ArrayList arrayList = new ArrayList();
+        if (str != null) {
+            for (String str3 : str.split("\\n")) {
+                String strTrim2 = str3.trim();
+                if (!strTrim2.isEmpty()) {
+                    int iIndexOf = strTrim2.indexOf(61);
+                    if (iIndexOf > 0) {
+                        String strTrim3 = strTrim2.substring(0, iIndexOf).trim();
+                        String strSubstring = strTrim2.substring(iIndexOf + 1);
+                        strTrim = null; // M2: namespace is per-line; do not carry previous line's over
+                        int iIndexOf2 = strTrim3.indexOf(47);
+                        if (iIndexOf2 > 0) {
+                            strTrim = strTrim3.substring(0, iIndexOf2).trim();
+                            strTrim3 = strTrim3.substring(iIndexOf2 + 1).trim();
+                        } else if (str2 != null && !str2.isEmpty()) {
+                            strTrim = str2;
+                        }
+                        if (BridgeOps.validNamespace(strTrim) && BridgeOps.validConfigKey(strTrim3)) {
+                            linkedHashMap.put(strTrim + SharePayload.PAGE_PATH + strTrim3, new Flag(strTrim, strTrim3, strSubstring));
+                        }
+                    } else if (BridgeOps.validNamespace(strTrim2) && !arrayList.contains(strTrim2)) {
+                        arrayList.add(strTrim2);
                     }
-                    if (!BridgeOps.validNamespace(namespace)) continue;
-                    if (!BridgeOps.validConfigKey(key)) continue;
-                    byId.put(namespace + "/" + key, new Flag(namespace, key, value));
-                } else if (BridgeOps.validNamespace(line)) {
-                    if (!namespaces.contains(line)) namespaces.add(line);
                 }
-                // Anything else is skipped, never guessed.
             }
         }
-        return new ParseResult(new ArrayList<>(byId.values()), namespaces);
+        return new ParseResult(new ArrayList(linkedHashMap.values()), arrayList);
     }
 
-    /** Group flags by namespace: categories alphabetical,
-     *  flags alphabetical within each category. */
-    public static List<Group> group(List<Flag> flags) {
-        Map<String, List<Flag>> byNamespace = new LinkedHashMap<>();
-        if (flags != null) {
-            for (Flag flag : flags) {
-                List<Flag> list = byNamespace.get(flag.namespace);
-                if (list == null) {
-                    list = new ArrayList<>();
-                    byNamespace.put(flag.namespace, list);
+    public static List<Group> group(List<Flag> list) {
+        LinkedHashMap linkedHashMap = new LinkedHashMap();
+        if (list != null) {
+            for (Flag flag : list) {
+                List arrayList = (List) linkedHashMap.get(flag.namespace);
+                if (arrayList == null) {
+                    arrayList = new ArrayList();
+                    linkedHashMap.put(flag.namespace, arrayList);
                 }
-                list.add(flag);
+                arrayList.add(flag);
             }
         }
-        List<String> names = new ArrayList<>(byNamespace.keySet());
-        Collections.sort(names);
-        List<Group> out = new ArrayList<>();
-        for (String name : names) {
-            List<Flag> list = byNamespace.get(name);
-            Collections.sort(list, new Comparator<Flag>() {
-                @Override
-                public int compare(Flag a, Flag b) {
-                    return a.key.compareTo(b.key);
+        ArrayList<String> arrayList2 = new ArrayList(linkedHashMap.keySet());
+        Collections.sort(arrayList2);
+        ArrayList arrayList3 = new ArrayList();
+        for (String str : arrayList2) {
+            List list2 = (List) linkedHashMap.get(str);
+            Collections.sort(list2, new Comparator<Flag>() { // from class: app.control.launcher.ConfigFlags.1
+                @Override // java.util.Comparator
+                public int compare(Flag flag2, Flag flag3) {
+                    return flag2.key.compareTo(flag3.key);
                 }
             });
-            out.add(new Group(name, list));
+            arrayList3.add(new Group(str, list2));
         }
-        return out;
+        return arrayList3;
     }
 
-    /** How many flags a grouped list holds in total. */
-    public static int totalFlags(List<Group> groups) {
-        int total = 0;
-        if (groups != null) {
-            for (Group group : groups) total += group.flags.size();
+    public static int totalFlags(List<Group> list) {
+        int size = 0;
+        if (list != null) {
+            Iterator<Group> it = list.iterator();
+            while (it.hasNext()) {
+                size += it.next().flags.size();
+            }
         }
-        return total;
+        return size;
     }
 
-    /** Display words for a flag's raw value: empty reads
-     *  "(empty)", never a blank row. */
-    public static String displayValue(String value) {
-        if (value == null) return "(not set)";
-        if (value.isEmpty()) return "(empty)";
-        return value;
+    public static String displayValue(String str) {
+        if (str == null) {
+            return "(not set)";
+        }
+        return str.isEmpty() ? "(empty)" : str;
     }
 
-    /** True when the value is exactly "true" or "false": the
-     *  only values that get a toggle switch (v1.38).
-     *  device_config values are strings, so anything else
-     *  keeps the long-press menu instead of a switch. */
-    public static boolean isBooleanValue(String value) {
-        return "true".equals(value) || "false".equals(value);
+    public static boolean isBooleanValue(String str) {
+        return "true".equals(str) || "false".equals(str);
     }
 
-    /** The flipped value for a boolean flag, or null when the
-     *  value is not exactly "true"/"false". The toggle reads
-     *  the flag fresh and flips what it finds. */
-    public static String toggleValue(String value) {
-        if ("true".equals(value)) return "false";
-        if ("false".equals(value)) return "true";
+    public static String toggleValue(String str) {
+        if ("true".equals(str)) {
+            return "false";
+        }
+        if ("false".equals(str)) {
+            return "true";
+        }
         return null;
     }
 
-    /** Every namespace a list call revealed — the namespaces
-     *  of its flag lines plus any bare namespace names —
-     *  sorted alphabetically, de-duplicated. Drives the
-     *  flags picker (v1.38). */
-    public static List<String> sortedNamespaces(ParseResult result) {
-        java.util.TreeSet<String> names = new java.util.TreeSet<>();
-        if (result != null) {
-            for (Flag flag : result.flags) {
+    public static List<String> sortedNamespaces(ParseResult parseResult) {
+        TreeSet treeSet = new TreeSet();
+        if (parseResult != null) {
+            for (Flag flag : parseResult.flags) {
                 if (flag.namespace != null && !flag.namespace.isEmpty()) {
-                    names.add(flag.namespace);
+                    treeSet.add(flag.namespace);
                 }
             }
-            for (String name : result.namespaces) {
-                if (name != null && !name.isEmpty()) names.add(name);
+            for (String str : parseResult.namespaces) {
+                if (str != null && !str.isEmpty()) {
+                    treeSet.add(str);
+                }
             }
         }
-        return new ArrayList<>(names);
+        return new ArrayList(treeSet);
     }
 }

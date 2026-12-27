@@ -1,14 +1,15 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ContentValues;
+import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
-import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -21,15 +22,17 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
 import android.provider.Settings;
+import android.text.TextUtils;
 import android.util.Base64;
 import android.util.DisplayMetrics;
-import android.view.Gravity;
+import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -37,1331 +40,1842 @@ import android.widget.PopupMenu;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.Spinner;
+import android.widget.SpinnerAdapter;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
-
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import org.apache.commons.compress.archivers.ArchiveStreamFactory;
+import org.apache.commons.compress.harmony.unpack200.bytecode.ConstantPoolEntry;
+import org.apache.commons.lang3.BooleanUtils;
+import org.apache.commons.lang3.StringUtils;
+import org.bouncycastle.i18n.ErrorBundle;
 
-/**
- * Governed bridge controls. Every button names one bridge operation;
- * every execution is confirmed first and audited through BridgeControl.
- *
- * v1.33 redesign: the screen is compact sections behind disclosures
- * instead of a wall of text — status, target, running processes,
- * and each control group opens with one tap, and nothing was
- * removed. The running-processes section lists live processes from
- * the bridge's PROCESSES op; long-pressing one offers Details,
- * Kill, and Disable/Enable through the same governed paths as the
- * buttons below (see ProcessRules for the shaping rules).
- *
- * v1.34: the processes section gains a filter control (All /
- * Can control / System) that separates the processes the user
- * can act on from system processes, using ProcessRules' group
- * classification. The filter only changes which rows are shown;
- * it never changes what a row can do.
- *
- * v1.35: the bridge expansion adds seven sections — Apps
- * (uninstall-for-user, removed apps, APK install, suspend,
- * trim caches), Display (window size/density/overscan with
- * originals + reset, the eight-key governed settings editor,
- * night mode), Input (fixed key menu, tap, swipe, type),
- * Capture (screenshot, screen recording), Power &amp;
- * scheduling (Doze, simulated battery, standby buckets, run
- * job), System config (device_config, Wi-Fi networks, users),
- * and Inspect (fixed-menu dumpsys, bugreport). Every write
- * confirms and audits, except input injections: confirming
- * every tap would make them unusable, and a confirm dialog
- * would show typed text on screen — so injections are the
- * deliberate exception, audit-logged, with the section copy
- * saying they act as the user's own touches. Reset actions
- * (display originals, battery reset, Doze unforce) need no
- * confirm: they restore the known-good state.
- *
- * v1.36: the Protected packages section holds the override
- * switch (default OFF, persisted, strong-confirmed to enable,
- * unlocked only on a CURRENT bridge). While it is on,
- * disable/enable is permitted on refuse-listed packages with a
- * per-action strong confirmation naming the consequence and the
- * recovery path; Control itself is never offered and stays
- * refused. The process menu hides Disable/Enable on protected
- * rows while the override is off and names the risk while it
- * is on. See ProtectedOverride for the decisions and wording.
- *
- * v1.37: the change journal (see ChangeJournal) and the
- * single-scroll layout — every group visible in one long page.
- *
- * v1.38 (REVERSAL of the v1.37 layout, on Adam's word): the one
- * long page had way too much scrolling, so Deep view is a hub
- * plus one page per group. The hub lists the groups as short
- * rows in the same order; tapping one opens only that group's
- * page; back returns to the hub. The Result card travels with
- * the page where a control ran. Bridge status and the Protected
- * packages state stay visible on the hub. Text rule, absolute:
- * no paragraphs of body text on any page — one short header
- * line per section plus the controls, and every longer
- * explanation lives ONLY behind that section's "?" modal
- * (scrollable, via the platform message area). The System
- * config flags UI gains a namespace picker (one namespace at a
- * time, alphabetical, last choice persisted) and toggle
- * switches on flags whose value is exactly "true"/"false";
- * other values keep the long-press menu. Navigation and
- * presentation only — controls, confirmations, refuse-lists,
- * audit, and journaling behave exactly as before.
- *
- * v1.39: the hub looks like the main Settings window — one
- * rounded card of icon rows (24dp PageGlyphs, title, chevron,
- * 56dp, dividers), same group order, tapping a row opens that
- * group's page. Above the rows, a status header: device meters
- * (memory, battery, storage, data, processing — all read
- * app-side, so they work with the bridge off; see
- * DeviceMeters/DeviceMeterReads), then the bridge status row,
- * the stale-restart row, and the Protected packages switch row.
- * The switch keeps its exact v1.36 behavior; it lives on the
- * hub now, and the Protected packages page keeps its status
- * line and "?" explanation. Group pages are otherwise
- * untouched, and the no-long-text rule stands. No protocol
- * change — no bridge restart needed after installing.
- */
 public class DeepControlActivity extends ThemedActivity {
-    /** Most process rows ever rendered at once; ps order is kept
-     *  and the status line says when the list was capped. */
+    private static final String APK_MIME = "application/vnd.android.package-archive";
     private static final int MAX_PROC_ROWS = 300;
-
-    /** Hub + pages (v1.38): the hub lists the groups as short
-     *  rows; each group opens its own page. Groups are built
-     *  once in onCreate and staged in {@link #pages}; showing
-     *  a page re-parents that group's card into the page
-     *  holder, so every control keeps its state. */
-    private ScrollView hubScroll;
-    private ScrollView pageScroll;
-    private LinearLayout pageHolder;
-    private TextView pageTitleView;
-    /** -1 while the hub is showing, else the page index. */
-    private int currentPage = -1;
-    /** One staged group card per addGroup call, in build
-     *  order — the hub rows and the pages share this list. */
-    private final List<LinearLayout> pageCards = new ArrayList<>();
-    private final List<String> pageTitles = new ArrayList<>();
-    /** The Result card travels with the page where a control
-     *  ran; it is the last group built. */
-    private LinearLayout resultCard;
-    /** The Protected packages switch row's summary on the hub:
-     *  On/Off, or the short gate reason while the bridge is not
-     *  current. */
-    private TextView hubProtectedLine;
-    /** The Bridge row's summary on the hub: the ping text,
-     *  including the shell UID — it wraps to two lines so the
-     *  UID is never cut off. */
+    private static final String[] METER_LABELS = {"Memory", "Battery", "Storage", "Data", "Processing"};
+    private static final int REQ_PICK_APK = 4101;
+    private EditText batteryLevelInput;
+    private TextView batteryStatus;
     private TextView bridgeStatus;
-    /** The stale-restart row container (divider + row), visible
-     *  only while the bridge reports old code. */
-    private LinearLayout staleRow;
-    /** Device meters (v1.39), in DeviceMeterReads order:
-     *  memory, battery, storage, data, processing. */
-    private static final String[] METER_LABELS =
-            {"Memory", "Battery", "Storage", "Data", "Processing"};
-    private ProgressBar[] meterBars;
-    private TextView[] meterNumbers;
-    /** The change journal (v1.37): one app-private file, never
-     *  part of the portable profile export. Loaded in onCreate. */
-    private ChangeJournal journal;
-    private EditText packageInput;
-    private TextView targetStatus;
+    private boolean bugreportPolling;
+    private TextView bugreportStatus;
+    private Button bugreportStopButton;
+    private EditText dcKeyInput;
+    private EditText dcNamespaceInput;
+    private EditText dcValueInput;
+    private TextView dcValueView;
     private EditText dnsInput;
-    private TextView output;
-    private TextView procStatus;
-    private LinearLayout procRows;
-    private boolean procLoading;
-    /** Set once the first auto-load has run; Refresh buttons
-     *  reload after that. */
-    private boolean initialLoadDone;
-    /** Last fetched process list, in ps order; null until the
-     *  first successful load. The filter renders from this —
-     *  switching groups never re-fetches. */
-    private List<ProcessRules.Row> procLoaded;
-    /** Current filter selection; null means All (the default).
-     *  Not persisted — the section always opens on All. */
-    private ProcessRules.Group procFilter;
+    private TextView dozeStatus;
+    private TextView dumpsysOutput;
     private Button filterAll;
     private Button filterControllable;
     private Button filterSystem;
-    private final Handler ui = new Handler(Looper.getMainLooper());
-
-    // ---- v1.36: protected-package override ----
-    /** The override section, switch, and status line. The
-     *  section header names the switch state (ON/OFF) so the
-     *  state is plain even while the section is collapsed. */
-    /** The override group header, which names the switch
-     *  state (ON/OFF) so it is plain at a glance. */
-    private TextView protectedHeader;
-    private Switch protectedSwitch;
-    private TextView protectedStatus;
-    /** Last bridge gate state from ping(), UNKNOWN until the
-     *  first ping completes. The override switch unlocks only
-     *  on CURRENT: a stale bridge refuses protected disables
-     *  anyway, and the switch must not promise otherwise. */
-    private BridgeGate.State lastBridgeState = BridgeGate.State.UNKNOWN;
-    /** True while the switch is being set programmatically,
-     *  so the listener does not re-run the toggle path. */
-    private boolean syncingProtectedSwitch;
-
-    // ---- v1.35: Apps section ----
-    private LinearLayout removedRows;
-    private TextView removedStatus;
-    private static final int REQ_PICK_APK = 4101;
-    private static final String APK_MIME = "application/vnd.android.package-archive";
-    /** Staged install state: the MediaStore entry the bridge
-     *  reads, the cache copy inspected before confirming, the
-     *  shell-visible staged path, and the package the APK
-     *  declares. All cleared after the attempt or on cancel. */
-    private Uri stagedApkUri;
-    private File stagedCacheFile;
-    private String stagedApkPath;
-    private String stagedApkPkg;
-
-    // ---- v1.35: Display section ----
-    private TextView wmStatus;
-    private TextView wmOriginals;
-    private Button wmResetButton;
-    /** Current-value lines for the settings editor, parallel
-     *  to BridgeOps.SETTINGS. */
-    private TextView[] settingValues;
-    /** Per-key Restore buttons, parallel to settingValues:
-     *  visible only while a recorded default exists. */
-    private Button[] settingRestoreButtons;
-    private TextView nightStatus;
-    /** Last good display state, for prefilling the set dialogs. */
-    private BridgeOps.WmState lastWmState;
-
-    // ---- v1.35: Input section ----
-    private TextView inputBounds;
-    private EditText tapXInput;
-    private EditText tapYInput;
-    private EditText swipeX1Input;
-    private EditText swipeY1Input;
-    private EditText swipeX2Input;
-    private EditText swipeY2Input;
-    private EditText swipeMsInput;
-    private EditText typeTextInput;
-
-    // ---- v1.35: Capture section ----
-    private TextView shotStatus;
-    private Button shotViewButton;
-    private Button shotShareButton;
-    /** The latest screenshot file (app-private); only the
-     *  latest is kept. */
-    private File lastScreenshot;
-    private TextView recordStatus;
-    private Button recordStopButton;
-    private boolean recordPolling;
-    private final Runnable recordPoller = this::pollRecordStatus;
-
-    // ---- v1.35: Power & scheduling section ----
-    private TextView dozeStatus;
-    private TextView batteryStatus;
-    private EditText batteryLevelInput;
-    private TextView standbyStatus;
-    private EditText jobIdInput;
-
-    // ---- v1.35: System config section ----
-    private EditText dcNamespaceInput;
-    private EditText dcKeyInput;
-    private EditText dcValueInput;
-    private TextView dcValueView;
-    /** Namespace picker (v1.38): one namespace at a time,
-     *  alphabetical; the last choice persists in Prefs. */
-    private Spinner flagNamespaceSpinner;
     private ArrayAdapter<String> flagNamespaceAdapter;
-    /** True while the picker is being populated, so the
-     *  selection callback does not reload mid-population. */
-    private boolean populatingNamespaces;
-    /** The namespace whose flags are currently listed. */
-    private String currentFlagNamespace = "";
-    /** Short honest note under the picker (caps only). */
+    private Spinner flagNamespaceSpinner;
     private TextView flagNote;
+    private TextView flagRaw;
     private LinearLayout flagRows;
     private TextView flagStatus;
-    private TextView flagRaw;
-    private Button resetFlagsButton;
-    private LinearLayout wifiRows;
-    private TextView wifiStatus;
-    private TextView wifiRaw;
-    private LinearLayout userRows;
-    private TextView userStatus;
-    private EditText userNameInput;
-
-    // ---- v1.37: Change history ----
     private LinearLayout historyRows;
     private TextView historyStatus;
+    private TextView hubProtectedLine;
+    private ScrollView hubScroll;
+    private boolean initialLoadDone;
+    private TextView inputBounds;
+    private EditText jobIdInput;
+    private ChangeJournal journal;
+    private File lastScreenshot;
+    private BridgeOps.WmState lastWmState;
+    private ProgressBar[] meterBars;
+    private TextView[] meterNumbers;
+    private TextView nightStatus;
+    private TextView output;
+    private EditText packageInput;
+    private LinearLayout pageHolder;
+    private ScrollView pageScroll;
+    private TextView pageTitleView;
+    private boolean populatingNamespaces;
+    private ProcessRules.Group procFilter;
+    private List<ProcessRules.Row> procLoaded;
+    private boolean procLoading;
+    private LinearLayout procRows;
+    private TextView procStatus;
+    private TextView protectedHeader;
+    private TextView protectedStatus;
+    private Switch protectedSwitch;
+    private boolean recordPolling;
+    private TextView recordStatus;
+    private Button recordStopButton;
+    private LinearLayout removedRows;
+    private TextView removedStatus;
+    private Button resetFlagsButton;
     private Button restoreAllButton;
-
-    // ---- v1.35: Inspect section ----
-    private TextView dumpsysOutput;
+    private LinearLayout resultCard;
+    private Button[] settingRestoreButtons;
+    private TextView[] settingValues;
+    private Button shotShareButton;
+    private TextView shotStatus;
+    private Button shotViewButton;
+    private String stagedApkPath;
+    private String stagedApkPkg;
+    private Uri stagedApkUri;
+    private File stagedCacheFile;
+    private List<String> stagedSetPaths;
+    private LinearLayout staleRow;
+    private TextView standbyStatus;
+    private EditText swipeMsInput;
+    private EditText swipeX1Input;
+    private EditText swipeX2Input;
+    private EditText swipeY1Input;
+    private EditText swipeY2Input;
+    private boolean syncingProtectedSwitch;
+    private boolean syncingTargetSwitch;
+    private EditText tapXInput;
+    private EditText tapYInput;
+    private Switch targetEnabledSwitch;
+    private TextView targetStatus;
+    private EditText typeTextInput;
+    private EditText userNameInput;
+    private LinearLayout userRows;
+    private TextView userStatus;
+    private TextView wifiRaw;
+    private LinearLayout wifiRows;
+    private TextView wifiStatus;
+    private TextView wmOriginals;
+    private Button wmResetButton;
+    private TextView wmStatus;
+    private int currentPage = -1;
+    private final List<LinearLayout> pageCards = new ArrayList();
+    private final List<String> pageTitles = new ArrayList();
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private BridgeGate.State lastBridgeState = BridgeGate.State.UNKNOWN;
+    private final List<Uri> stagedSetUris = new ArrayList();
+    private final List<File> stagedSetCache = new ArrayList();
+    private final Runnable recordPoller = new DeepControlActivity$$ExternalSyntheticLambda74(this);
+    private String currentFlagNamespace = "";
     private String dumpsysFull = "";
-    private TextView bugreportStatus;
-    private Button bugreportStopButton;
-    private boolean bugreportPolling;
-    private final Runnable bugreportPoller = this::pollBugreportStatus;
+    private final Runnable bugreportPoller = new DeepControlActivity$$ExternalSyntheticLambda17(this);
 
-    private interface BridgeCall {
+    /* JADX INFO: Access modifiers changed from: private */
+    interface BridgeCall {
         ShellBridgeClient.Response run();
     }
 
-    /** One group in the single scrolling view (v1.37): a card
-     *  with a short header line, an optional "?" button holding
-     *  the longer explanation, and the controls. Groups are
-     *  always visible — nothing hides behind a disclosure.
-     *  {@code headerOut}, when given, receives the header view
-     *  (the Protected packages header names the switch state).
-     *  Returns the body column the controls attach to. */
-    private LinearLayout addGroup(String title, String infoText) {
-        return addGroup(title, infoText, null);
+    /* JADX INFO: Access modifiers changed from: private */
+    interface ResultCallback {
+        void onResult(boolean z, String str, String str2);
     }
 
-    /** Builds one group card and STAGES it (v1.38): the card
-     *  is not attached to any parent here — the hub lists the
-     *  titles, and showing a page re-parents the card into the
-     *  page holder. Build order is hub order, and the Result
-     *  card (built last) travels with every page. */
-    private LinearLayout addGroup(String title, String infoText,
-                                  TextView[] headerOut) {
-        LinearLayout card = Ui.card(this);
-        int pad = Ui.dp(this, 12);
-        card.setPadding(pad, Ui.dp(this, 10), pad, Ui.dp(this, 10));
-        LinearLayout headerRow = Ui.row(this);
-        TextView header = Ui.text(this, title, 17, Ui.TEXT);
-        header.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
-        headerRow.addView(header);
-        if (headerOut != null && headerOut.length > 0) headerOut[0] = header;
-        if (infoText != null) {
-            TextView spacer = Ui.text(this, "", 15, Ui.TEXT);
-            spacer.setLayoutParams(new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            headerRow.addView(spacer);
-            Button info = Ui.smallButton(this, "?");
-            info.setOnClickListener(v -> showInfo(title, infoText));
-            headerRow.addView(info);
+    private LinearLayout addGroup(String str, String str2) {
+        return addGroup(str, str2, null);
+    }
+
+    private LinearLayout addGroup(final String str, final String str2, TextView[] textViewArr) {
+        LinearLayout linearLayoutCard = Ui.card(this);
+        int iDp = Ui.dp(this, 12.0f);
+        linearLayoutCard.setPadding(iDp, Ui.dp(this, 10.0f), iDp, Ui.dp(this, 10.0f));
+        LinearLayout linearLayoutRow = Ui.row(this);
+        TextView textViewText = Ui.text(this, str, 17.0f, Ui.TEXT);
+        textViewText.setTypeface(Typeface.create("sans-serif", 1));
+        linearLayoutRow.addView(textViewText);
+        if (textViewArr != null && textViewArr.length > 0) {
+            textViewArr[0] = textViewText;
         }
-        card.addView(headerRow);
-        LinearLayout body = Ui.column(this);
-        body.setBackgroundColor(Ui.SURFACE);
-        card.addView(body);
-        pageCards.add(card);
-        pageTitles.add(title);
-        return body;
+        if (str2 != null) {
+            TextView textViewText2 = Ui.text(this, "", 15.0f, Ui.TEXT);
+            textViewText2.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1.0f));
+            linearLayoutRow.addView(textViewText2);
+            Button buttonSmallButton = Ui.smallButton(this, "?");
+            buttonSmallButton.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda264
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    DeepControlActivity.this.lambda$addGroup$0(str, str2, view);
+                }
+            });
+            linearLayoutRow.addView(buttonSmallButton);
+        }
+        linearLayoutCard.addView(linearLayoutRow);
+        LinearLayout linearLayoutColumn = Ui.column(this);
+        linearLayoutColumn.setBackgroundColor(Ui.SURFACE);
+        linearLayoutCard.addView(linearLayoutColumn);
+        this.pageCards.add(linearLayoutCard);
+        this.pageTitles.add(str);
+        return linearLayoutColumn;
     }
 
-    /** The longer explanation for one group, behind its "?"
-     *  button. Browsing copy stays terse; nothing essential is
-     *  hidden — confirmations still name the action, target,
-     *  consequence, and recovery exactly as before. */
-    private void showInfo(String title, String infoText) {
-        new AlertDialog.Builder(this)
-                .setTitle(title)
-                .setMessage(infoText)
-                .setPositiveButton("Close", null)
-                .show();
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$addGroup$0(String str, String str2, View view) {
+        showInfo(str, str2);
     }
 
-    /** Scroll the current page so the Result card is visible.
-     *  Only confirmed actions scroll; rapid-fire injections do
-     *  not yank the view on every press. On the hub there is
-     *  nothing to scroll — the Result card lives on pages. */
+    private void showInfo(String str, String str2) {
+        Ui.dialogBuilder(this).setTitle(str).setMessage(str2).setPositiveButton("Close", (DialogInterface.OnClickListener) null).show();
+    }
+
     private void scrollToResult() {
-        if (currentPage < 0 || pageScroll == null || output == null) return;
-        pageScroll.post(() -> {
-            int[] loc = new int[2];
-            output.getLocationOnScreen(loc);
-            int[] scrollLoc = new int[2];
-            pageScroll.getLocationOnScreen(scrollLoc);
-            int y = pageScroll.getScrollY() + loc[1] - scrollLoc[1]
-                    - Ui.dp(this, 12);
-            pageScroll.smoothScrollTo(0, Math.max(0, y));
+        if (this.currentPage < 0 || this.pageScroll == null || this.output == null) {
+            return;
+        }
+        this.pageScroll.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda205
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$scrollToResult$1();
+            }
         });
     }
 
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        journal = new ChangeJournal(new File(getFilesDir(), ChangeJournal.FILE_NAME));
-        // Hub (v1.38): title, bridge status, and the group rows.
-        // Group cards are staged by addGroup and shown one page
-        // at a time; the hub itself is one screen of short rows.
-        hubScroll = new ScrollView(this);
-        hubScroll.setBackgroundColor(Ui.BG);
-        LinearLayout hubRoot = Ui.column(this);
-        int pad = Ui.dp(this, 18);
-        hubRoot.setPadding(pad, Ui.dp(this, 18), pad, Ui.dp(this, 24));
-        hubScroll.addView(hubRoot);
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$scrollToResult$1() {
+        int[] iArr = new int[2];
+        this.output.getLocationOnScreen(iArr);
+        int[] iArr2 = new int[2];
+        this.pageScroll.getLocationOnScreen(iArr2);
+        this.pageScroll.smoothScrollTo(0, Math.max(0, ((this.pageScroll.getScrollY() + iArr[1]) - iArr2[1]) - Ui.dp(this, 12.0f)));
+    }
 
-        LinearLayout titleRow = Ui.row(this);
-        titleRow.addView(Ui.screenTitle(this, "Deep controls"));
-        TextView titleSpacer = Ui.text(this, "", 15, Ui.TEXT);
-        titleSpacer.setLayoutParams(new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        titleRow.addView(titleSpacer);
-        Button aboutInfo = Ui.smallButton(this, "?");
-        aboutInfo.setOnClickListener(v -> showInfo("About these controls",
-                "These are governed writes, not a shell. Each one asks first, "
-                + "names its target, is checked against a refuse-list, and is "
-                + "written to the audit log. If the bridge is off, attempts are "
-                + "still audited and nothing changes. Protected system packages "
-                + "stay refused unless the Protected packages switch is on."));
-        titleRow.addView(aboutInfo);
-        hubRoot.addView(titleRow);
-
-        // ---- v1.39: meters header + status card, Settings style ----
-        hubRoot.addView(buildMetersCard(), Ui.wrap(0, 10, 0, 10, this));
-
-        LinearLayout statusCard = hubCard();
-        hubRoot.addView(statusCard, Ui.wrap(0, 0, 0, 10, this));
-        bridgeStatus = hubStatusRow(statusCard, PageGlyphs.ACTIVITY, "Bridge",
-                "Checking the bridge…");
-        addHubDivider(statusCard);
-        LinearLayout protectedHubRow = hubRowShell(PageGlyphs.SHIELD);
-        LinearLayout protectedHubTexts = hubRowTexts(protectedHubRow,
-                "Protected packages");
-        hubProtectedLine = Ui.text(this, "", 12, Ui.DIM);
-        hubProtectedLine.setSingleLine(true);
-        hubProtectedLine.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        protectedHubTexts.addView(hubProtectedLine);
-        protectedSwitch = new Switch(this);
-        protectedSwitch.setChecked(overrideOn());
-        protectedSwitch.setOnCheckedChangeListener((btn, on) -> {
-            if (syncingProtectedSwitch) return;
-            onProtectedToggle(on);
+    @Override // app.control.launcher.ThemedActivity, android.app.Activity
+    protected void onCreate(Bundle bundle) {
+        super.onCreate(bundle);
+        this.journal = new ChangeJournal(new File(getFilesDir(), ChangeJournal.FILE_NAME));
+        this.hubScroll = new ScrollView(this);
+        this.hubScroll.setBackgroundColor(Ui.BG);
+        LinearLayout linearLayoutColumn = Ui.column(this);
+        int iDp = Ui.dp(this, 18.0f);
+        linearLayoutColumn.setPadding(iDp, Ui.dp(this, 18.0f), iDp, Ui.dp(this, 24.0f));
+        this.hubScroll.addView(linearLayoutColumn);
+        LinearLayout linearLayoutRow = Ui.row(this);
+        linearLayoutRow.addView(Ui.screenTitle(this, "Deep controls"));
+        TextView textViewText = Ui.text(this, "", 15.0f, Ui.TEXT);
+        textViewText.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1.0f));
+        linearLayoutRow.addView(textViewText);
+        Button buttonSmallButton = Ui.smallButton(this, "?");
+        buttonSmallButton.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda93
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$2(view);
+            }
         });
-        protectedHubRow.addView(protectedSwitch);
-        statusCard.addView(protectedHubRow);
-
-        // The stale-restart row lives inside the status card and
-        // is visible only while the bridge reports old code; the
-        // divider travels with it so no stray divider shows.
-        staleRow = Ui.column(this);
-        staleRow.setBackgroundColor(Ui.SURFACE);
-        staleRow.setVisibility(View.GONE);
-        addHubDivider(staleRow);
-        LinearLayout restartRow = hubRowShell(PageGlyphs.SETTINGS);
-        LinearLayout restartTexts = hubRowTexts(restartRow, "Restart bridge");
-        TextView restartSummary = Ui.text(this,
-                "Restart it once to get the current version.", 12, Ui.DIM);
-        restartSummary.setSingleLine(true);
-        restartSummary.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        restartTexts.addView(restartSummary);
-        restartRow.addView(Ui.text(this, "›", 22, Ui.DIM));
-        restartRow.setOnClickListener(v -> restartStaleBridge());
-        staleRow.addView(restartRow);
-        statusCard.addView(staleRow);
-
-        // ---- v1.36: protected-package override ----
-        TextView[] protectedHeaderOut = new TextView[1];
-        LinearLayout protectedBody = addGroup("Protected packages",
-                "System-critical packages — System UI, Settings, Phone, "
-                + "Google Play services, and the rest of the refuse-list — "
-                + "are refused by default. This switch allows disable and "
-                + "enable on them, one strong confirmation per action. "
-                + "Force-stop, clear-data, uninstall, and suspend stay "
-                + "refused either way. Control itself can never be disabled.",
-                protectedHeaderOut);
-        protectedHeader = protectedHeaderOut[0];
-        // v1.39: the switch itself lives on the hub (the status
-        // card's switch row); this page keeps the status line,
-        // the header state, and the "?" explanation.
-        protectedBody.addView(Ui.body(this,
-                "The switch lives on the Deep controls hub."));
-        protectedStatus = Ui.body(this, "");
-        protectedBody.addView(protectedStatus);
+        linearLayoutRow.addView(buttonSmallButton);
+        linearLayoutColumn.addView(linearLayoutRow);
+        linearLayoutColumn.addView(buildMetersCard(), Ui.wrap(0, 10, 0, 10, this));
+        LinearLayout linearLayoutHubCard = hubCard();
+        linearLayoutColumn.addView(linearLayoutHubCard, Ui.wrap(0, 0, 0, 10, this));
+        this.bridgeStatus = hubStatusRow(linearLayoutHubCard, 5, "Bridge", "Checking the bridge…");
+        addHubDivider(linearLayoutHubCard);
+        LinearLayout linearLayoutHubRowShell = hubRowShell(10);
+        LinearLayout linearLayoutHubRowTexts = hubRowTexts(linearLayoutHubRowShell, "Protected packages");
+        this.hubProtectedLine = Ui.text(this, "", 12.0f, Ui.DIM);
+        this.hubProtectedLine.setSingleLine(true);
+        this.hubProtectedLine.setEllipsize(TextUtils.TruncateAt.END);
+        linearLayoutHubRowTexts.addView(this.hubProtectedLine);
+        this.protectedSwitch = new Switch(this);
+        this.protectedSwitch.setChecked(overrideOn());
+        this.protectedSwitch.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda104
+            @Override // android.widget.CompoundButton.OnCheckedChangeListener
+            public final void onCheckedChanged(CompoundButton compoundButton, boolean z) {
+                DeepControlActivity.this.lambda$onCreate$3(compoundButton, z);
+            }
+        });
+        linearLayoutHubRowShell.addView(this.protectedSwitch);
+        linearLayoutHubCard.addView(linearLayoutHubRowShell);
+        this.staleRow = Ui.column(this);
+        this.staleRow.setBackgroundColor(Ui.SURFACE);
+        this.staleRow.setVisibility(8);
+        addHubDivider(this.staleRow);
+        LinearLayout linearLayoutHubRowShell2 = hubRowShell(6);
+        LinearLayout linearLayoutHubRowTexts2 = hubRowTexts(linearLayoutHubRowShell2, "Restart bridge");
+        TextView textViewText2 = Ui.text(this, "Restart it once to get the current version.", 12.0f, Ui.DIM);
+        textViewText2.setSingleLine(true);
+        textViewText2.setEllipsize(TextUtils.TruncateAt.END);
+        linearLayoutHubRowTexts2.addView(textViewText2);
+        linearLayoutHubRowShell2.addView(Ui.text(this, "›", 22.0f, Ui.DIM));
+        linearLayoutHubRowShell2.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda115
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$4(view);
+            }
+        });
+        this.staleRow.addView(linearLayoutHubRowShell2);
+        linearLayoutHubCard.addView(this.staleRow);
+        TextView[] textViewArr = new TextView[1];
+        LinearLayout linearLayoutAddGroup = addGroup("Protected packages", "System-critical packages — System UI, Settings, Phone, Google Play services, and the rest of the refuse-list — are refused by default. This switch allows disable and enable on them, one strong confirmation per action. Force-stop, clear-data, uninstall, and suspend stay refused either way. Control itself can never be disabled.", textViewArr);
+        this.protectedHeader = textViewArr[0];
+        linearLayoutAddGroup.addView(Ui.body(this, "The switch lives on the Deep controls hub."));
+        this.protectedStatus = Ui.body(this, "");
+        linearLayoutAddGroup.addView(this.protectedStatus);
         refreshProtectedSwitch();
-
-        LinearLayout target = addGroup("Target app",
-                "The app the package-scoped controls act on. Pick a launchable "
-                + "app, or type a package name and use it.");
-        packageInput = Ui.input(this, "Package name, e.g. com.example.app");
-        target.addView(packageInput);
-        LinearLayout pickRow = Ui.row(this);
-        Button pick = Ui.smallButton(this, "Pick a launchable app");
-        pick.setOnClickListener(v -> pickApp());
-        pickRow.addView(pick);
-        Button inspect = Ui.smallButton(this, "Use typed package");
-        inspect.setOnClickListener(v -> refreshTarget());
-        pickRow.addView(inspect);
-        target.addView(pickRow);
-        targetStatus = Ui.body(this, "No target selected.");
-        target.addView(targetStatus);
-
-        LinearLayout procBody = addGroup("Running processes",
-                "Live processes from the bridge. Tap one for details; "
-                + "long-press for commands on it. The list loads on demand "
-                + "and on Refresh — it never polls. Kill force-stops the "
-                + "whole app: Android gives the shell user no per-process kill.");
-        LinearLayout filterRow = Ui.row(this);
-        filterAll = Ui.smallButton(this, "All");
-        filterAll.setOnClickListener(v -> setProcFilter(null));
-        filterRow.addView(filterAll);
-        filterControllable = Ui.smallButton(this, "Can control");
-        filterControllable.setOnClickListener(v -> setProcFilter(ProcessRules.Group.CONTROLLABLE));
-        filterRow.addView(filterControllable);
-        filterSystem = Ui.smallButton(this, "System");
-        filterSystem.setOnClickListener(v -> setProcFilter(ProcessRules.Group.SYSTEM));
-        filterRow.addView(filterSystem);
-        procBody.addView(filterRow);
+        LinearLayout linearLayoutAddGroup2 = addGroup("Target app", "The app the package-scoped controls act on. Pick a launchable app, or type a package name and use it.");
+        this.packageInput = Ui.input(this, "Package name, e.g. com.example.app");
+        linearLayoutAddGroup2.addView(this.packageInput);
+        LinearLayout linearLayoutRow2 = Ui.row(this);
+        Button buttonSmallButton2 = Ui.smallButton(this, "Pick a launchable app");
+        buttonSmallButton2.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda126
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$5(view);
+            }
+        });
+        linearLayoutRow2.addView(buttonSmallButton2);
+        Button buttonSmallButton3 = Ui.smallButton(this, "Use typed package");
+        buttonSmallButton3.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda137
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$6(view);
+            }
+        });
+        linearLayoutRow2.addView(buttonSmallButton3);
+        linearLayoutAddGroup2.addView(linearLayoutRow2);
+        this.targetStatus = Ui.body(this, "No target selected.");
+        linearLayoutAddGroup2.addView(this.targetStatus);
+        LinearLayout linearLayoutAddGroup3 = addGroup("Running processes", "Live processes from the bridge. Tap one for details; long-press for commands on it. The list loads on demand and on Refresh — it never polls. Kill force-stops the whole app: Android gives the shell user no per-process kill.");
+        LinearLayout linearLayoutRow3 = Ui.row(this);
+        this.filterAll = Ui.smallButton(this, "All");
+        this.filterAll.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda148
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$7(view);
+            }
+        });
+        linearLayoutRow3.addView(this.filterAll);
+        this.filterControllable = Ui.smallButton(this, "Can control");
+        this.filterControllable.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda159
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$8(view);
+            }
+        });
+        linearLayoutRow3.addView(this.filterControllable);
+        this.filterSystem = Ui.smallButton(this, "System");
+        this.filterSystem.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda166
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$9(view);
+            }
+        });
+        linearLayoutRow3.addView(this.filterSystem);
+        linearLayoutAddGroup3.addView(linearLayoutRow3);
         updateFilterButtons();
-        LinearLayout procRow = Ui.row(this);
-        Button procRefresh = Ui.smallButton(this, "Refresh");
-        procRefresh.setOnClickListener(v -> loadProcesses());
-        procRow.addView(procRefresh);
-        procStatus = Ui.body(this, "Not loaded yet.");
-        procRow.addView(procStatus);
-        procBody.addView(procRow);
-        procRows = Ui.column(this);
-        procRows.setBackgroundColor(Ui.SURFACE);
-        procBody.addView(procRows);
-
-        LinearLayout perms = addGroup("Permissions",
-                "Grant or revoke one permission for the target app, through "
-                + "the package manager. The current state is read first, so "
-                + "the change can be restored from Change history.");
-        LinearLayout permRow = Ui.row(this);
-        Button grant = Ui.smallButton(this, "Grant…");
-        grant.setOnClickListener(v -> choosePermission(true));
-        permRow.addView(grant);
-        Button revoke = Ui.smallButton(this, "Revoke…");
-        revoke.setOnClickListener(v -> choosePermission(false));
-        permRow.addView(revoke);
-        perms.addView(permRow);
-
-        LinearLayout appOps = addGroup("AppOps",
-                "AppOps is Android's per-capability policy layer: camera, mic, "
-                + "location, notifications, and more can be allowed, ignored, or denied.");
-        Button appOp = Ui.button(this, "Set an AppOp…", false);
-        appOp.setOnClickListener(v -> chooseAppOp());
-        appOps.addView(appOp, Ui.wrap(0, 6, 0, 0, this));
-
-        LinearLayout state = addGroup("App state",
-                "Force-stop ends the app now. Disable / enable is reversible "
-                + "and recorded in Change history. Clear data is destructive "
-                + "and cannot be undone.");
-        LinearLayout stateRow1 = Ui.row(this);
-        Button forceStop = Ui.smallButton(this, "Force-stop");
-        forceStop.setOnClickListener(v -> {
-            String pkg = targetPackage();
-            if (pkg == null) return;
-            confirm(false, "Force-stop " + targetName(pkg) + "?",
-                    "This stops the app now. It can be opened again normally.",
-                    "Force-stop",
-                    () -> BridgeControl.forceStop(this, BridgeControl.ORIGIN_UI, pkg));
+        LinearLayout linearLayoutRow4 = Ui.row(this);
+        Button buttonSmallButton4 = Ui.smallButton(this, "Refresh");
+        buttonSmallButton4.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda167
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$10(view);
+            }
         });
-        stateRow1.addView(forceStop);
-        Button toggleEnabled = Ui.smallButton(this, "Disable / enable…");
-        toggleEnabled.setOnClickListener(v -> toggleEnabled());
-        stateRow1.addView(toggleEnabled);
-        state.addView(stateRow1);
-        Button clear = Ui.button(this, "Clear app data…", false);
-        clear.setOnClickListener(v -> {
-            String pkg = targetPackage();
-            if (pkg == null) return;
-            confirmJournaled(true, "Clear all data for " + targetName(pkg) + "?",
-                    "DESTRUCTIVE: this deletes the app's accounts, settings, files, "
-                    + "and sign-ins stored on this phone. It cannot be undone.",
-                    "Clear data",
-                    cannotUndoDraft("CLEAR_APP_DATA", targetName(pkg),
-                            "Deleted app data cannot be restored.", pkg, null, null, null),
-                    () -> BridgeControl.clearAppData(this, BridgeControl.ORIGIN_UI, pkg));
+        linearLayoutRow4.addView(buttonSmallButton4);
+        this.procStatus = Ui.body(this, "Not loaded yet.");
+        linearLayoutRow4.addView(this.procStatus);
+        linearLayoutAddGroup3.addView(linearLayoutRow4);
+        this.procRows = Ui.column(this);
+        this.procRows.setBackgroundColor(Ui.SURFACE);
+        linearLayoutAddGroup3.addView(this.procRows);
+        LinearLayout linearLayoutAddGroup4 = addGroup("Permissions", "Grant or revoke one permission for the target app, through the package manager. The current state is read first, so the change can be restored from Change history.");
+        LinearLayout linearLayoutRow5 = Ui.row(this);
+        Button buttonSmallButton5 = Ui.smallButton(this, "Grant…");
+        buttonSmallButton5.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda168
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$11(view);
+            }
         });
-        state.addView(clear, Ui.wrap(0, 6, 0, 0, this));
-
-        LinearLayout bg = addGroup("Background policy",
-                "Restrict background data through Android's netpolicy, and "
-                + "Doze exemptions through the device-idle whitelist. The "
-                + "current policy cannot be read back, so these changes are "
-                + "recorded without a restore — use the opposite action here "
-                + "to undo one.");
-        LinearLayout bgRow = Ui.row(this);
-        Button restrict = Ui.smallButton(this, "Restrict background data");
-        restrict.setOnClickListener(v -> {
-            String pkg = targetPackage();
-            if (pkg == null) return;
-            confirmJournaled(false, "Restrict background data for " + targetName(pkg) + "?",
-                    "Android netpolicy will put this app's UID on the restrict-background blacklist.",
-                    "Restrict",
-                    cannotUndoDraft("SET_BACKGROUND_DATA", targetName(pkg),
-                            "The previous policy could not be read — to undo, use "
-                            + "Allow background data here.", pkg, null, null, null),
-                    () -> BridgeControl.setBackgroundData(this, BridgeControl.ORIGIN_UI, pkg, false));
+        linearLayoutRow5.addView(buttonSmallButton5);
+        Button buttonSmallButton6 = Ui.smallButton(this, "Revoke…");
+        buttonSmallButton6.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda94
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$12(view);
+            }
         });
-        bgRow.addView(restrict);
-        Button allow = Ui.smallButton(this, "Allow background data");
-        allow.setOnClickListener(v -> {
-            String pkg = targetPackage();
-            if (pkg == null) return;
-            confirmJournaled(false, "Allow background data for " + targetName(pkg) + "?",
-                    "Android netpolicy will remove this app's UID from the restrict-background blacklist.",
-                    "Allow",
-                    cannotUndoDraft("SET_BACKGROUND_DATA", targetName(pkg),
-                            "The previous policy could not be read — to undo, use "
-                            + "Restrict background data here.", pkg, null, null, null),
-                    () -> BridgeControl.setBackgroundData(this, BridgeControl.ORIGIN_UI, pkg, true));
+        linearLayoutRow5.addView(buttonSmallButton6);
+        linearLayoutAddGroup4.addView(linearLayoutRow5);
+        LinearLayout linearLayoutAddGroup5 = addGroup("AppOps", "AppOps is Android's per-capability policy layer: camera, mic, location, notifications, and more can be allowed, ignored, or denied.");
+        Button button = Ui.button(this, "Set an AppOp…", false);
+        button.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda95
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$13(view);
+            }
         });
-        bgRow.addView(allow);
-        bg.addView(bgRow);
-        LinearLayout idleRow = Ui.row(this);
-        Button idleAdd = Ui.smallButton(this, "Exempt from Doze");
-        idleAdd.setOnClickListener(v -> {
-            String pkg = targetPackage();
-            if (pkg == null) return;
-            confirmJournaled(false, "Exempt " + targetName(pkg) + " from Doze battery limits?",
-                    "The app is added to Android's device-idle whitelist.",
-                    "Exempt",
-                    cannotUndoDraft("SET_DEVICE_IDLE_WHITELIST", targetName(pkg),
-                            "The previous whitelist state could not be read — to undo, "
-                            + "use Remove Doze exemption here.", pkg, null, null, null),
-                    () -> BridgeControl.setDeviceIdleWhitelist(this, BridgeControl.ORIGIN_UI, pkg, true));
+        linearLayoutAddGroup5.addView(button, Ui.wrap(0, 6, 0, 0, this));
+        LinearLayout linearLayoutAddGroup6 = addGroup("App state", "Force-stop ends the app now. Disable / enable is reversible and recorded in Change history. Clear data is destructive and cannot be undone.");
+        LinearLayout linearLayoutRow6 = Ui.row(this);
+        Button buttonSmallButton7 = Ui.smallButton(this, "Force-stop");
+        buttonSmallButton7.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda96
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$15(view);
+            }
         });
-        idleRow.addView(idleAdd);
-        Button idleRemove = Ui.smallButton(this, "Remove Doze exemption");
-        idleRemove.setOnClickListener(v -> {
-            String pkg = targetPackage();
-            if (pkg == null) return;
-            confirmJournaled(false, "Remove the Doze exemption for " + targetName(pkg) + "?",
-                    "Normal Android battery optimization will apply again.",
-                    "Remove",
-                    cannotUndoDraft("SET_DEVICE_IDLE_WHITELIST", targetName(pkg),
-                            "The previous whitelist state could not be read — to undo, "
-                            + "use Exempt from Doze here.", pkg, null, null, null),
-                    () -> BridgeControl.setDeviceIdleWhitelist(this, BridgeControl.ORIGIN_UI, pkg, false));
+        linearLayoutRow6.addView(buttonSmallButton7);
+        Button buttonSmallButton8 = Ui.smallButton(this, "Disable / enable…");
+        buttonSmallButton8.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda97
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$16(view);
+            }
         });
-        idleRow.addView(idleRemove);
-        bg.addView(idleRow);
-
-        LinearLayout dns = addGroup("Private DNS",
-                "Writes Android's global Private DNS mode and hostname directly. "
-                + "The current mode is read first, so the change can be "
-                + "restored from Change history.");
-        dnsInput = Ui.input(this, "Filtering resolver hostname");
-        dnsInput.setText(BridgeControl.FILTER_DNS_HOSTNAME);
-        dns.addView(dnsInput);
-        LinearLayout dnsRow = Ui.row(this);
-        Button dnsSet = Ui.smallButton(this, "Set filtered DNS");
-        dnsSet.setOnClickListener(v -> {
-            String host = dnsInput.getText().toString().trim();
-            setPrivateDnsFlow("hostname", host, "Set Private DNS to " + host + "?",
-                    "The bridge writes Android's global Private DNS mode and hostname directly.",
-                    "Set DNS");
+        linearLayoutRow6.addView(buttonSmallButton8);
+        this.targetEnabledSwitch = new Switch(this);
+        this.targetEnabledSwitch.setContentDescription("Target app enabled");
+        this.targetEnabledSwitch.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda98
+            @Override // android.widget.CompoundButton.OnCheckedChangeListener
+            public final void onCheckedChanged(CompoundButton compoundButton, boolean z) {
+                DeepControlActivity.this.lambda$onCreate$17(compoundButton, z);
+            }
         });
-        dnsRow.addView(dnsSet);
-        Button dnsAuto = Ui.smallButton(this, "Automatic");
-        dnsAuto.setOnClickListener(v -> setPrivateDnsFlow("opportunistic", "",
-                "Set Private DNS to Automatic?",
-                "Android will use opportunistic Private DNS where the network offers it.",
-                "Set automatic"));
-        dnsRow.addView(dnsAuto);
-        Button dnsOff = Ui.smallButton(this, "Off");
-        dnsOff.setOnClickListener(v -> setPrivateDnsFlow("off", "",
-                "Turn Private DNS off?",
-                "Lookups return to the network's normal resolvers.",
-                "Turn off"));
-        dnsRow.addView(dnsOff);
-        dns.addView(dnsRow);
-
-        LinearLayout setting = addGroup("Launcher system setting",
-                "Screen timeout is also in the Display group's settings editor, which "
-                + "covers eight governed keys with fixed choices — font scale, animation "
-                + "speeds, brightness, auto-rotate, and this one. There is no arbitrary "
-                + "settings endpoint.");
-        Button timeout = Ui.button(this, "Set screen timeout…", false);
-        timeout.setOnClickListener(v -> chooseTimeout());
-        setting.addView(timeout, Ui.wrap(0, 6, 0, 0, this));
-
-        LinearLayout apps = addGroup("Apps",
-                "Uninstalling for user 0 removes the app for the owner only — its files stay "
-                + "on the phone, and Restore below brings it back. Suspending stops an app "
-                + "from running until it is unsuspended; some builds refuse it, and a "
-                + "refusal is reported with Android's own words. Trim caches frees up to "
-                + "1 GB of cached files; no app data is deleted and it cannot be undone.");
-        LinearLayout appRow1 = Ui.row(this);
-        Button uninstall = Ui.smallButton(this, "Uninstall for user 0…");
-        uninstall.setOnClickListener(v -> uninstallTarget());
-        appRow1.addView(uninstall);
-        Button suspend = Ui.smallButton(this, "Suspend…");
-        suspend.setOnClickListener(v -> suspendTarget(true));
-        appRow1.addView(suspend);
-        Button unsuspend = Ui.smallButton(this, "Unsuspend…");
-        unsuspend.setOnClickListener(v -> suspendTarget(false));
-        appRow1.addView(unsuspend);
-        apps.addView(appRow1);
-        LinearLayout appRow2 = Ui.row(this);
-        Button trim = Ui.smallButton(this, "Free 1 GB of caches…");
-        trim.setOnClickListener(v -> confirmJournaled(false, "Free up to 1 GB of app caches?",
-                "Android trims cached files across apps until 1 GB is free or nothing "
-                + "more can be trimmed. No app data is deleted.",
-                "Trim caches",
-                cannotUndoDraft("TRIM_CACHES", "Device caches",
-                        "Freed cache space cannot be restored.", null, null, null, null),
-                () -> BridgeControl.trimCaches(this, BridgeControl.ORIGIN_UI)));
-        appRow2.addView(trim);
-        Button installApk = Ui.smallButton(this, "Install an APK file…");
-        installApk.setOnClickListener(v -> pickApk());
-        appRow2.addView(installApk);
-        apps.addView(appRow2);
-        LinearLayout removedRow = Ui.row(this);
-        Button removedRefresh = Ui.smallButton(this, "Refresh removed apps");
-        removedRefresh.setOnClickListener(v -> loadRemoved());
-        removedRow.addView(removedRefresh);
-        removedStatus = Ui.body(this, "Not loaded yet.");
-        removedRow.addView(removedStatus);
-        apps.addView(removedRow);
-        removedRows = Ui.column(this);
-        removedRows.setBackgroundColor(Ui.SURFACE);
-        apps.addView(removedRows);
-
-        LinearLayout display = addGroup("Display",
-                "Window size, density, and overscan. The first time this screen loads, "
-                + "the phone's current values are recorded as the originals — Reset "
-                + "restores exactly those, in one tap. System settings — eight governed "
-                + "keys only, each with fixed choices. There is no free-form settings "
-                + "endpoint. Every change here is recorded in Change history.");
-        LinearLayout wmRow = Ui.row(this);
-        Button wmRefresh = Ui.smallButton(this, "Refresh");
-        wmRefresh.setOnClickListener(v -> loadDisplay());
-        wmRow.addView(wmRefresh);
-        wmResetButton = Ui.smallButton(this, "Reset to originals");
-        wmResetButton.setOnClickListener(v -> resetDisplay());
-        wmResetButton.setEnabled(false);
-        wmRow.addView(wmResetButton);
-        display.addView(wmRow);
-        wmStatus = Ui.body(this, "Not loaded yet.");
-        display.addView(wmStatus);
-        wmOriginals = Ui.body(this, "");
-        display.addView(wmOriginals);
-        LinearLayout wmSetRow = Ui.row(this);
-        Button setSize = Ui.smallButton(this, "Set size…");
-        setSize.setOnClickListener(v -> setWmSize());
-        wmSetRow.addView(setSize);
-        Button setDensity = Ui.smallButton(this, "Set density…");
-        setDensity.setOnClickListener(v -> setWmDensity());
-        wmSetRow.addView(setDensity);
-        Button setOverscan = Ui.smallButton(this, "Set overscan…");
-        setOverscan.setOnClickListener(v -> setWmOverscan());
-        wmSetRow.addView(setOverscan);
-        display.addView(wmSetRow);
-        settingValues = new TextView[BridgeOps.SETTINGS.length];
-        settingRestoreButtons = new Button[BridgeOps.SETTINGS.length];
+        linearLayoutRow6.addView(this.targetEnabledSwitch);
+        linearLayoutAddGroup6.addView(linearLayoutRow6);
+        Button button2 = Ui.button(this, "Clear app data…", false);
+        button2.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda99
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$19(view);
+            }
+        });
+        linearLayoutAddGroup6.addView(button2, Ui.wrap(0, 6, 0, 0, this));
+        LinearLayout linearLayoutAddGroup7 = addGroup("Background policy", "Restrict background data through Android's netpolicy, and Doze exemptions through the device-idle whitelist. The current policy cannot be read back, so these changes are recorded without a restore — use the opposite action here to undo one.");
+        LinearLayout linearLayoutRow7 = Ui.row(this);
+        Button buttonSmallButton9 = Ui.smallButton(this, "Restrict background data");
+        buttonSmallButton9.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda100
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$21(view);
+            }
+        });
+        linearLayoutRow7.addView(buttonSmallButton9);
+        Button buttonSmallButton10 = Ui.smallButton(this, "Allow background data");
+        buttonSmallButton10.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda101
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$23(view);
+            }
+        });
+        linearLayoutRow7.addView(buttonSmallButton10);
+        linearLayoutAddGroup7.addView(linearLayoutRow7);
+        LinearLayout linearLayoutRow8 = Ui.row(this);
+        Button buttonSmallButton11 = Ui.smallButton(this, "Exempt from Doze");
+        buttonSmallButton11.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda102
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$25(view);
+            }
+        });
+        linearLayoutRow8.addView(buttonSmallButton11);
+        Button buttonSmallButton12 = Ui.smallButton(this, "Remove Doze exemption");
+        buttonSmallButton12.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda103
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$27(view);
+            }
+        });
+        linearLayoutRow8.addView(buttonSmallButton12);
+        linearLayoutAddGroup7.addView(linearLayoutRow8);
+        LinearLayout linearLayoutAddGroup8 = addGroup("Private DNS", "Writes Android's global Private DNS mode and hostname directly. The current mode is read first, so the change can be restored from Change history.");
+        this.dnsInput = Ui.input(this, "Filtering resolver hostname");
+        this.dnsInput.setText(BridgeControl.FILTER_DNS_HOSTNAME);
+        linearLayoutAddGroup8.addView(this.dnsInput);
+        LinearLayout linearLayoutRow9 = Ui.row(this);
+        Button buttonSmallButton13 = Ui.smallButton(this, "Set filtered DNS");
+        buttonSmallButton13.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda105
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$28(view);
+            }
+        });
+        linearLayoutRow9.addView(buttonSmallButton13);
+        Button buttonSmallButton14 = Ui.smallButton(this, "Automatic");
+        buttonSmallButton14.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda106
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$29(view);
+            }
+        });
+        linearLayoutRow9.addView(buttonSmallButton14);
+        Button buttonSmallButton15 = Ui.smallButton(this, "Off");
+        buttonSmallButton15.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda107
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$30(view);
+            }
+        });
+        linearLayoutRow9.addView(buttonSmallButton15);
+        linearLayoutAddGroup8.addView(linearLayoutRow9);
+        LinearLayout linearLayoutAddGroup9 = addGroup("Launcher system setting", "Screen timeout is also in the Display group's settings editor, which covers eight governed keys with fixed choices — font scale, animation speeds, brightness, auto-rotate, and this one. There is no arbitrary settings endpoint.");
+        Button button3 = Ui.button(this, "Set screen timeout…", false);
+        button3.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda108
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$31(view);
+            }
+        });
+        linearLayoutAddGroup9.addView(button3, Ui.wrap(0, 6, 0, 0, this));
+        LinearLayout linearLayoutAddGroup10 = addGroup("Apps", "Uninstalling for user 0 removes the app for the owner only — its files stay on the phone, and Restore below brings it back. Suspending stops an app from running until it is unsuspended; some builds refuse it, and a refusal is reported with Android's own words. Trim caches frees up to 1 GB of cached files; no app data is deleted and it cannot be undone.");
+        LinearLayout linearLayoutRow10 = Ui.row(this);
+        Button buttonSmallButton16 = Ui.smallButton(this, "Uninstall for user 0…");
+        buttonSmallButton16.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda109
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$32(view);
+            }
+        });
+        linearLayoutRow10.addView(buttonSmallButton16);
+        Button buttonSmallButton17 = Ui.smallButton(this, "Suspend…");
+        buttonSmallButton17.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda110
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$33(view);
+            }
+        });
+        linearLayoutRow10.addView(buttonSmallButton17);
+        Button buttonSmallButton18 = Ui.smallButton(this, "Unsuspend…");
+        buttonSmallButton18.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda111
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$34(view);
+            }
+        });
+        linearLayoutRow10.addView(buttonSmallButton18);
+        linearLayoutAddGroup10.addView(linearLayoutRow10);
+        LinearLayout linearLayoutRow11 = Ui.row(this);
+        Button buttonSmallButton19 = Ui.smallButton(this, "Free 1 GB of caches…");
+        buttonSmallButton19.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda112
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$36(view);
+            }
+        });
+        linearLayoutRow11.addView(buttonSmallButton19);
+        Button buttonSmallButton20 = Ui.smallButton(this, "Install an APK file…");
+        buttonSmallButton20.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda113
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$37(view);
+            }
+        });
+        linearLayoutRow11.addView(buttonSmallButton20);
+        linearLayoutAddGroup10.addView(linearLayoutRow11);
+        LinearLayout linearLayoutRow12 = Ui.row(this);
+        Button buttonSmallButton21 = Ui.smallButton(this, "Refresh removed apps");
+        buttonSmallButton21.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda114
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$38(view);
+            }
+        });
+        linearLayoutRow12.addView(buttonSmallButton21);
+        this.removedStatus = Ui.body(this, "Not loaded yet.");
+        linearLayoutRow12.addView(this.removedStatus);
+        linearLayoutAddGroup10.addView(linearLayoutRow12);
+        this.removedRows = Ui.column(this);
+        this.removedRows.setBackgroundColor(Ui.SURFACE);
+        linearLayoutAddGroup10.addView(this.removedRows);
+        LinearLayout linearLayoutAddGroup11 = addGroup("Display", "Window size, density, and overscan. The first time this screen loads, the phone's current values are recorded as the originals — Reset restores exactly those, in one tap. System settings — eight governed keys only, each with fixed choices. There is no free-form settings endpoint. Every change here is recorded in Change history.");
+        LinearLayout linearLayoutRow13 = Ui.row(this);
+        Button buttonSmallButton22 = Ui.smallButton(this, "Refresh");
+        buttonSmallButton22.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda116
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$39(view);
+            }
+        });
+        linearLayoutRow13.addView(buttonSmallButton22);
+        this.wmResetButton = Ui.smallButton(this, "Reset to originals");
+        this.wmResetButton.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda117
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$40(view);
+            }
+        });
+        this.wmResetButton.setEnabled(false);
+        linearLayoutRow13.addView(this.wmResetButton);
+        linearLayoutAddGroup11.addView(linearLayoutRow13);
+        this.wmStatus = Ui.body(this, "Not loaded yet.");
+        linearLayoutAddGroup11.addView(this.wmStatus);
+        this.wmOriginals = Ui.body(this, "");
+        linearLayoutAddGroup11.addView(this.wmOriginals);
+        LinearLayout linearLayoutRow14 = Ui.row(this);
+        Button buttonSmallButton23 = Ui.smallButton(this, "Set size…");
+        buttonSmallButton23.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda118
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$41(view);
+            }
+        });
+        linearLayoutRow14.addView(buttonSmallButton23);
+        Button buttonSmallButton24 = Ui.smallButton(this, "Set density…");
+        buttonSmallButton24.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda119
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$42(view);
+            }
+        });
+        linearLayoutRow14.addView(buttonSmallButton24);
+        Button buttonSmallButton25 = Ui.smallButton(this, "Set overscan…");
+        buttonSmallButton25.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda120
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$43(view);
+            }
+        });
+        linearLayoutRow14.addView(buttonSmallButton25);
+        linearLayoutAddGroup11.addView(linearLayoutRow14);
+        this.settingValues = new TextView[BridgeOps.SETTINGS.length];
+        this.settingRestoreButtons = new Button[BridgeOps.SETTINGS.length];
         for (int i = 0; i < BridgeOps.SETTINGS.length; i++) {
-            final BridgeOps.SettingDef def = BridgeOps.SETTINGS[i];
-            LinearLayout sRow = Ui.row(this);
-            TextView label = Ui.body(this, def.label);
-            sRow.addView(label);
-            settingValues[i] = Ui.body(this, "…");
-            sRow.addView(settingValues[i]);
-            Button change = Ui.smallButton(this, "Change…");
-            change.setOnClickListener(v -> chooseSetting(def));
-            sRow.addView(change);
-            Button restore = Ui.smallButton(this, "Restore");
-            restore.setOnClickListener(v -> restoreSetting(def));
-            restore.setVisibility(View.GONE);
-            sRow.addView(restore);
-            settingRestoreButtons[i] = restore;
-            display.addView(sRow);
+            final BridgeOps.SettingDef settingDef = BridgeOps.SETTINGS[i];
+            LinearLayout linearLayoutRow15 = Ui.row(this);
+            linearLayoutRow15.addView(Ui.body(this, settingDef.label));
+            this.settingValues[i] = Ui.body(this, "…");
+            linearLayoutRow15.addView(this.settingValues[i]);
+            Button buttonSmallButton26 = Ui.smallButton(this, "Change…");
+            buttonSmallButton26.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda121
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    DeepControlActivity.this.lambda$onCreate$44(settingDef, view);
+                }
+            });
+            linearLayoutRow15.addView(buttonSmallButton26);
+            Button buttonSmallButton27 = Ui.smallButton(this, "Restore");
+            buttonSmallButton27.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda122
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    DeepControlActivity.this.lambda$onCreate$45(settingDef, view);
+                }
+            });
+            buttonSmallButton27.setVisibility(8);
+            linearLayoutRow15.addView(buttonSmallButton27);
+            this.settingRestoreButtons[i] = buttonSmallButton27;
+            linearLayoutAddGroup11.addView(linearLayoutRow15);
         }
-        LinearLayout nightRow = Ui.row(this);
-        nightStatus = Ui.body(this, "Night mode: not loaded yet.");
-        nightRow.addView(nightStatus);
-        display.addView(nightRow);
-        LinearLayout nightBtns = Ui.row(this);
-        Button nightDay = Ui.smallButton(this, "Day");
-        nightDay.setOnClickListener(v -> setNightMode("no"));
-        nightBtns.addView(nightDay);
-        Button nightNight = Ui.smallButton(this, "Night");
-        nightNight.setOnClickListener(v -> setNightMode("yes"));
-        nightBtns.addView(nightNight);
-        Button nightAuto = Ui.smallButton(this, "Automatic");
-        nightAuto.setOnClickListener(v -> setNightMode("auto"));
-        nightBtns.addView(nightAuto);
-        display.addView(nightBtns);
-
-        LinearLayout input = addGroup("Input",
-                "These act as your own touches and key presses, on whatever is on screen. "
-                + "There is no confirm per press — that would make them unusable — but every "
-                + "injection is written to the audit log. Typed text is never logged: only "
-                + "its length.");
-        LinearLayout keyRow = null;
-        for (int i = 0; i < BridgeOps.KEY_CODES.length; i++) {
-            if (i % 4 == 0) {
-                keyRow = Ui.row(this);
-                input.addView(keyRow);
+        LinearLayout linearLayoutRow16 = Ui.row(this);
+        this.nightStatus = Ui.body(this, "Night mode: not loaded yet.");
+        linearLayoutRow16.addView(this.nightStatus);
+        linearLayoutAddGroup11.addView(linearLayoutRow16);
+        LinearLayout linearLayoutRow17 = Ui.row(this);
+        Button buttonSmallButton28 = Ui.smallButton(this, "Day");
+        buttonSmallButton28.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda123
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$46(view);
             }
-            final int code = Integer.parseInt(BridgeOps.KEY_CODES[i][1]);
-            final String label = BridgeOps.KEY_CODES[i][0];
-            Button key = Ui.smallButton(this, label);
-            key.setOnClickListener(v -> sendKey(code, label));
-            keyRow.addView(key);
-        }
-        inputBounds = Ui.body(this, "");
-        input.addView(inputBounds);
-        LinearLayout tapRow = Ui.row(this);
-        tapXInput = Ui.input(this, "X");
-        tapXInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        tapRow.addView(tapXInput);
-        tapYInput = Ui.input(this, "Y");
-        tapYInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        tapRow.addView(tapYInput);
-        Button tapButton = Ui.smallButton(this, "Tap");
-        tapButton.setOnClickListener(v -> sendTap());
-        tapRow.addView(tapButton);
-        input.addView(tapRow);
-        LinearLayout swipeRow1 = Ui.row(this);
-        swipeX1Input = Ui.input(this, "From X");
-        swipeX1Input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        swipeRow1.addView(swipeX1Input);
-        swipeY1Input = Ui.input(this, "From Y");
-        swipeY1Input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        swipeRow1.addView(swipeY1Input);
-        swipeX2Input = Ui.input(this, "To X");
-        swipeX2Input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        swipeRow1.addView(swipeX2Input);
-        swipeY2Input = Ui.input(this, "To Y");
-        swipeY2Input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        swipeRow1.addView(swipeY2Input);
-        input.addView(swipeRow1);
-        LinearLayout swipeRow2 = Ui.row(this);
-        swipeMsInput = Ui.input(this, "Duration ms (100–5000)");
-        swipeMsInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        swipeMsInput.setText("300");
-        swipeRow2.addView(swipeMsInput);
-        Button swipeButton = Ui.smallButton(this, "Swipe");
-        swipeButton.setOnClickListener(v -> sendSwipe());
-        swipeRow2.addView(swipeButton);
-        input.addView(swipeRow2);
-        typeTextInput = Ui.input(this, "Text to type into the focused field");
-        input.addView(typeTextInput);
-        Button typeButton = Ui.button(this, "Type it", false);
-        typeButton.setOnClickListener(v -> sendText());
-        input.addView(typeButton, Ui.wrap(0, 6, 0, 0, this));
-
-        LinearLayout capture = addGroup("Capture",
-                "Screenshots stay in Control's private storage — only the latest is kept — "
-                + "and open or share from there. Recordings go to Movies, where the gallery "
-                + "shows them; that is how you get them back.");
-        Button shotButton = Ui.button(this, "Take a screenshot", false);
-        shotButton.setOnClickListener(v -> captureScreenshot());
-        capture.addView(shotButton, Ui.wrap(0, 6, 0, 0, this));
-        shotStatus = Ui.body(this, "No screenshot taken yet.");
-        capture.addView(shotStatus);
-        LinearLayout shotRow = Ui.row(this);
-        shotViewButton = Ui.smallButton(this, "View");
-        shotViewButton.setOnClickListener(v -> viewScreenshot());
-        shotViewButton.setEnabled(false);
-        shotRow.addView(shotViewButton);
-        shotShareButton = Ui.smallButton(this, "Share");
-        shotShareButton.setOnClickListener(v -> shareScreenshot());
-        shotShareButton.setEnabled(false);
-        shotRow.addView(shotShareButton);
-        capture.addView(shotRow);
-        LinearLayout recRow = Ui.row(this);
-        Button recStart = Ui.smallButton(this, "Record screen…");
-        recStart.setOnClickListener(v -> startRecording());
-        recRow.addView(recStart);
-        recordStopButton = Ui.smallButton(this, "Stop");
-        recordStopButton.setOnClickListener(v -> stopRecording());
-        recordStopButton.setEnabled(false);
-        recRow.addView(recordStopButton);
-        Button recCheck = Ui.smallButton(this, "Check status");
-        recCheck.setOnClickListener(v -> pollRecordStatus());
-        recRow.addView(recCheck);
-        capture.addView(recRow);
-        recordStatus = Ui.body(this, "No recording running.");
-        capture.addView(recordStatus);
-
-        LinearLayout power = addGroup("Power & scheduling",
-                "Doze and battery simulation are testing tools: they change what Android "
-                + "reports and when it sleeps. Reset returns everything to normal. "
-                + "Find job ids in Inspect → dumpsys → jobscheduler. The job runs "
-                + "immediately, ignoring its schedule and constraints.");
-        LinearLayout dozeRow = Ui.row(this);
-        Button dozeRefresh = Ui.smallButton(this, "Refresh state");
-        dozeRefresh.setOnClickListener(v -> loadPower());
-        dozeRow.addView(dozeRefresh);
-        dozeStatus = Ui.body(this, "Doze state: not loaded yet.");
-        dozeRow.addView(dozeStatus);
-        power.addView(dozeRow);
-        LinearLayout dozeBtns = Ui.row(this);
-        Button forceIdle = Ui.smallButton(this, "Force idle");
-        forceIdle.setOnClickListener(v -> dozeAction("force-idle"));
-        dozeBtns.addView(forceIdle);
-        Button forceInactive = Ui.smallButton(this, "Force inactive");
-        forceInactive.setOnClickListener(v -> dozeAction("force-inactive"));
-        dozeBtns.addView(forceInactive);
-        Button dozeStep = Ui.smallButton(this, "Step");
-        dozeStep.setOnClickListener(v -> dozeAction("step"));
-        dozeBtns.addView(dozeStep);
-        Button dozeUnforce = Ui.smallButton(this, "Return to normal");
-        dozeUnforce.setOnClickListener(v -> runCall("Doze: return to normal",
-                () -> BridgeControl.doze(this, BridgeControl.ORIGIN_UI, "unforce"),
-                this::loadPower));
-        dozeBtns.addView(dozeUnforce);
-        power.addView(dozeBtns);
-        batteryStatus = Ui.body(this, "Battery: not loaded yet.");
-        power.addView(batteryStatus);
-        LinearLayout battRow = Ui.row(this);
-        batteryLevelInput = Ui.input(this, "Level 0–100");
-        batteryLevelInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        battRow.addView(batteryLevelInput);
-        Button battSet = Ui.smallButton(this, "Simulate level");
-        battSet.setOnClickListener(v -> setBatteryLevel());
-        battRow.addView(battSet);
-        power.addView(battRow);
-        LinearLayout battRow2 = Ui.row(this);
-        Button battUnplug = Ui.smallButton(this, "Simulate unplug");
-        battUnplug.setOnClickListener(v -> batteryUnplugFlow());
-        battRow2.addView(battUnplug);
-        Button battReset = Ui.smallButton(this, "Reset battery");
-        battReset.setOnClickListener(v -> runCall("Battery: reset to real state",
-                () -> BridgeControl.batteryReset(this, BridgeControl.ORIGIN_UI),
-                this::loadPower));
-        battRow2.addView(battReset);
-        power.addView(battRow2);
-        standbyStatus = Ui.body(this, "Standby bucket: not loaded yet.");
-        power.addView(standbyStatus);
-        Button standbyButton = Ui.button(this, "Set standby bucket for the target app…", false);
-        standbyButton.setOnClickListener(v -> chooseStandbyBucket());
-        power.addView(standbyButton, Ui.wrap(0, 6, 0, 0, this));
-        jobIdInput = Ui.input(this, "Job id (a whole number)");
-        jobIdInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        power.addView(jobIdInput);
-        Button runJob = Ui.button(this, "Run the target app's job now…", false);
-        runJob.setOnClickListener(v -> runJob());
-        power.addView(runJob, Ui.wrap(0, 6, 0, 0, this));
-
-        LinearLayout sysconfig = addGroup("System config",
-                "System behavior flags (device_config), saved Wi-Fi networks, and users. "
-                + "The picker shows one flag namespace at a time; switches appear only "
-                + "on flags whose value is exactly true or false, and flipping one "
-                + "takes the same strong confirmation, journaling, and re-read "
-                + "verification as changing a value. Other flags show their value "
-                + "with the long-press menu (Change value / Reset to recorded "
-                + "default). Tap a flag to fill the form below with it. Flag writes "
-                + "are strong-confirmed and verified by re-reading. \"Defaults\" "
-                + "means the values recorded before this app first changed "
-                + "each flag; flags the app never changed are untouched, and flags "
-                + "changed outside the app can't be known. Saved Wi-Fi networks: "
-                + "forgetting one removes it from the phone; there is no add-network "
-                + "here — joining a network stays in Settings. Users: user 0 (the "
-                + "owner) and the currently-running user can never be removed.");
-        flagNamespaceSpinner = new Spinner(this);
-        flagNamespaceAdapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_spinner_dropdown_item, new ArrayList<String>());
-        flagNamespaceSpinner.setAdapter(flagNamespaceAdapter);
-        flagNamespaceSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                if (populatingNamespaces) return;
-                String selected = flagNamespaceAdapter.getItem(position);
-                if (selected == null || selected.equals(currentFlagNamespace)) return;
-                currentFlagNamespace = selected;
-                Prefs.get(DeepControlActivity.this).edit()
-                        .putString(Prefs.KEY_LAST_FLAG_NAMESPACE, selected).apply();
-                dcNamespaceInput.setText(selected);
-                loadFlags();
-            }
-
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {}
         });
-        sysconfig.addView(flagNamespaceSpinner);
-        flagNote = Ui.text(this, "", 13, Ui.DIM);
-        sysconfig.addView(flagNote);
-        dcNamespaceInput = Ui.input(this, "Namespace, e.g. activity_manager");
-        sysconfig.addView(dcNamespaceInput);
-        LinearLayout dcListRow = Ui.row(this);
-        Button dcList = Ui.smallButton(this, "List flags");
-        dcList.setOnClickListener(v -> loadFlagNamespaces());
-        dcListRow.addView(dcList);
-        resetFlagsButton = Ui.smallButton(this, "Reset all flags to defaults");
-        resetFlagsButton.setOnClickListener(v -> resetAllFlags());
-        dcListRow.addView(resetFlagsButton);
-        sysconfig.addView(dcListRow);
-        flagStatus = Ui.body(this, "No flags listed yet.");
-        sysconfig.addView(flagStatus);
-        flagRows = Ui.column(this);
-        flagRows.setBackgroundColor(Ui.SURFACE);
-        sysconfig.addView(flagRows);
-        flagRaw = Ui.body(this, "");
-        flagRaw.setTypeface(Typeface.MONOSPACE);
-        flagRaw.setTextIsSelectable(true);
-        sysconfig.addView(flagRaw);
-        dcKeyInput = Ui.input(this, "Flag key");
-        sysconfig.addView(dcKeyInput);
-        LinearLayout dcGetRow = Ui.row(this);
-        Button dcGet = Ui.smallButton(this, "Read flag");
-        dcGet.setOnClickListener(v -> readDeviceConfig());
-        dcGetRow.addView(dcGet);
-        dcValueView = Ui.body(this, "");
-        dcGetRow.addView(dcValueView);
-        sysconfig.addView(dcGetRow);
-        dcValueInput = Ui.input(this, "New value (blank clears the flag)");
-        sysconfig.addView(dcValueInput);
-        Button dcPut = Ui.button(this, "Set flag…", false);
-        dcPut.setOnClickListener(v -> setDeviceConfig());
-        sysconfig.addView(dcPut, Ui.wrap(0, 6, 0, 0, this));
-        LinearLayout wifiRow = Ui.row(this);
-        Button wifiRefresh = Ui.smallButton(this, "Refresh networks");
-        wifiRefresh.setOnClickListener(v -> loadWifi());
-        wifiRow.addView(wifiRefresh);
-        wifiStatus = Ui.body(this, "Not loaded yet.");
-        wifiRow.addView(wifiStatus);
-        sysconfig.addView(wifiRow);
-        wifiRows = Ui.column(this);
-        wifiRows.setBackgroundColor(Ui.SURFACE);
-        sysconfig.addView(wifiRows);
-        wifiRaw = Ui.body(this, "");
-        wifiRaw.setTypeface(Typeface.MONOSPACE);
-        wifiRaw.setTextIsSelectable(true);
-        sysconfig.addView(wifiRaw);
-        LinearLayout userRow = Ui.row(this);
-        Button userRefresh = Ui.smallButton(this, "Refresh users");
-        userRefresh.setOnClickListener(v -> loadUsers());
-        userRow.addView(userRefresh);
-        userStatus = Ui.body(this, "Not loaded yet.");
-        userRow.addView(userStatus);
-        sysconfig.addView(userRow);
-        userRows = Ui.column(this);
-        userRows.setBackgroundColor(Ui.SURFACE);
-        sysconfig.addView(userRows);
-        userNameInput = Ui.input(this, "New user name");
-        sysconfig.addView(userNameInput);
-        Button userCreate = Ui.button(this, "Create user…", false);
-        userCreate.setOnClickListener(v -> createUser());
-        sysconfig.addView(userCreate, Ui.wrap(0, 6, 0, 0, this));
+        linearLayoutRow17.addView(buttonSmallButton28);
+        Button buttonSmallButton29 = Ui.smallButton(this, "Night");
+        buttonSmallButton29.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda124
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$47(view);
+            }
+        });
+        linearLayoutRow17.addView(buttonSmallButton29);
+        Button buttonSmallButton30 = Ui.smallButton(this, "Automatic");
+        buttonSmallButton30.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda125
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$48(view);
+            }
+        });
+        linearLayoutRow17.addView(buttonSmallButton30);
+        linearLayoutAddGroup11.addView(linearLayoutRow17);
+        LinearLayout linearLayoutAddGroup12 = addGroup("Input", "These act as your own touches and key presses, on whatever is on screen. There is no confirm per press — that would make them unusable — but every injection is written to the audit log. Typed text is never logged: only its length.");
+        LinearLayout linearLayoutRow18 = null;
+        for (int i2 = 0; i2 < BridgeOps.KEY_CODES.length; i2++) {
+            if (i2 % 4 == 0) {
+                linearLayoutRow18 = Ui.row(this);
+                linearLayoutAddGroup12.addView(linearLayoutRow18);
+            }
+            final int i3 = Integer.parseInt(BridgeOps.KEY_CODES[i2][1]);
+            final String str = BridgeOps.KEY_CODES[i2][0];
+            Button buttonSmallButton31 = Ui.smallButton(this, str);
+            buttonSmallButton31.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda127
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    DeepControlActivity.this.lambda$onCreate$49(i3, str, view);
+                }
+            });
+            linearLayoutRow18.addView(buttonSmallButton31);
+        }
+        this.inputBounds = Ui.body(this, "");
+        linearLayoutAddGroup12.addView(this.inputBounds);
+        LinearLayout linearLayoutRow19 = Ui.row(this);
+        this.tapXInput = Ui.input(this, "X");
+        this.tapXInput.setInputType(2);
+        linearLayoutRow19.addView(this.tapXInput);
+        this.tapYInput = Ui.input(this, "Y");
+        this.tapYInput.setInputType(2);
+        linearLayoutRow19.addView(this.tapYInput);
+        Button buttonSmallButton32 = Ui.smallButton(this, "Tap");
+        buttonSmallButton32.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda128
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$50(view);
+            }
+        });
+        linearLayoutRow19.addView(buttonSmallButton32);
+        linearLayoutAddGroup12.addView(linearLayoutRow19);
+        LinearLayout linearLayoutRow20 = Ui.row(this);
+        this.swipeX1Input = Ui.input(this, "From X");
+        this.swipeX1Input.setInputType(2);
+        linearLayoutRow20.addView(this.swipeX1Input);
+        this.swipeY1Input = Ui.input(this, "From Y");
+        this.swipeY1Input.setInputType(2);
+        linearLayoutRow20.addView(this.swipeY1Input);
+        this.swipeX2Input = Ui.input(this, "To X");
+        this.swipeX2Input.setInputType(2);
+        linearLayoutRow20.addView(this.swipeX2Input);
+        this.swipeY2Input = Ui.input(this, "To Y");
+        this.swipeY2Input.setInputType(2);
+        linearLayoutRow20.addView(this.swipeY2Input);
+        linearLayoutAddGroup12.addView(linearLayoutRow20);
+        LinearLayout linearLayoutRow21 = Ui.row(this);
+        this.swipeMsInput = Ui.input(this, "Duration ms (100–5000)");
+        this.swipeMsInput.setInputType(2);
+        this.swipeMsInput.setText("300");
+        linearLayoutRow21.addView(this.swipeMsInput);
+        Button buttonSmallButton33 = Ui.smallButton(this, "Swipe");
+        buttonSmallButton33.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda129
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$51(view);
+            }
+        });
+        linearLayoutRow21.addView(buttonSmallButton33);
+        linearLayoutAddGroup12.addView(linearLayoutRow21);
+        this.typeTextInput = Ui.input(this, "Text to type into the focused field");
+        linearLayoutAddGroup12.addView(this.typeTextInput);
+        Button button4 = Ui.button(this, "Type it", false);
+        button4.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda130
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$52(view);
+            }
+        });
+        linearLayoutAddGroup12.addView(button4, Ui.wrap(0, 6, 0, 0, this));
+        LinearLayout linearLayoutAddGroup13 = addGroup("Capture", "Screenshots stay in Control's private storage — only the latest is kept — and open or share from there. Recordings go to Movies, where the gallery shows them; that is how you get them back.");
+        Button button5 = Ui.button(this, "Take a screenshot", false);
+        button5.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda131
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$53(view);
+            }
+        });
+        linearLayoutAddGroup13.addView(button5, Ui.wrap(0, 6, 0, 0, this));
+        this.shotStatus = Ui.body(this, "No screenshot taken yet.");
+        linearLayoutAddGroup13.addView(this.shotStatus);
+        LinearLayout linearLayoutRow22 = Ui.row(this);
+        this.shotViewButton = Ui.smallButton(this, "View");
+        this.shotViewButton.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda132
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$54(view);
+            }
+        });
+        this.shotViewButton.setEnabled(false);
+        linearLayoutRow22.addView(this.shotViewButton);
+        this.shotShareButton = Ui.smallButton(this, "Share");
+        this.shotShareButton.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda133
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$55(view);
+            }
+        });
+        this.shotShareButton.setEnabled(false);
+        linearLayoutRow22.addView(this.shotShareButton);
+        linearLayoutAddGroup13.addView(linearLayoutRow22);
+        LinearLayout linearLayoutRow23 = Ui.row(this);
+        Button buttonSmallButton34 = Ui.smallButton(this, "Record screen…");
+        buttonSmallButton34.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda134
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$56(view);
+            }
+        });
+        linearLayoutRow23.addView(buttonSmallButton34);
+        this.recordStopButton = Ui.smallButton(this, "Stop");
+        this.recordStopButton.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda135
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$57(view);
+            }
+        });
+        this.recordStopButton.setEnabled(false);
+        linearLayoutRow23.addView(this.recordStopButton);
+        Button buttonSmallButton35 = Ui.smallButton(this, "Check status");
+        buttonSmallButton35.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda136
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$58(view);
+            }
+        });
+        linearLayoutRow23.addView(buttonSmallButton35);
+        linearLayoutAddGroup13.addView(linearLayoutRow23);
+        this.recordStatus = Ui.body(this, "No recording running.");
+        linearLayoutAddGroup13.addView(this.recordStatus);
+        LinearLayout linearLayoutAddGroup14 = addGroup("Power & scheduling", "Doze and battery simulation are testing tools: they change what Android reports and when it sleeps. Reset returns everything to normal. Find job ids in Inspect → dumpsys → jobscheduler. The job runs immediately, ignoring its schedule and constraints.");
+        LinearLayout linearLayoutRow24 = Ui.row(this);
+        Button buttonSmallButton36 = Ui.smallButton(this, "Refresh state");
+        buttonSmallButton36.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda138
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$59(view);
+            }
+        });
+        linearLayoutRow24.addView(buttonSmallButton36);
+        this.dozeStatus = Ui.body(this, "Doze state: not loaded yet.");
+        linearLayoutRow24.addView(this.dozeStatus);
+        linearLayoutAddGroup14.addView(linearLayoutRow24);
+        LinearLayout linearLayoutRow25 = Ui.row(this);
+        Button buttonSmallButton37 = Ui.smallButton(this, "Force idle");
+        buttonSmallButton37.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda139
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$60(view);
+            }
+        });
+        linearLayoutRow25.addView(buttonSmallButton37);
+        Button buttonSmallButton38 = Ui.smallButton(this, "Force inactive");
+        buttonSmallButton38.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda140
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$61(view);
+            }
+        });
+        linearLayoutRow25.addView(buttonSmallButton38);
+        Button buttonSmallButton39 = Ui.smallButton(this, "Step");
+        buttonSmallButton39.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda141
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$62(view);
+            }
+        });
+        linearLayoutRow25.addView(buttonSmallButton39);
+        Button buttonSmallButton40 = Ui.smallButton(this, "Return to normal");
+        buttonSmallButton40.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda142
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$64(view);
+            }
+        });
+        linearLayoutRow25.addView(buttonSmallButton40);
+        linearLayoutAddGroup14.addView(linearLayoutRow25);
+        this.batteryStatus = Ui.body(this, "Battery: not loaded yet.");
+        linearLayoutAddGroup14.addView(this.batteryStatus);
+        LinearLayout linearLayoutRow26 = Ui.row(this);
+        this.batteryLevelInput = Ui.input(this, "Level 0–100");
+        this.batteryLevelInput.setInputType(2);
+        linearLayoutRow26.addView(this.batteryLevelInput);
+        Button buttonSmallButton41 = Ui.smallButton(this, "Simulate level");
+        buttonSmallButton41.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda143
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$65(view);
+            }
+        });
+        linearLayoutRow26.addView(buttonSmallButton41);
+        linearLayoutAddGroup14.addView(linearLayoutRow26);
+        LinearLayout linearLayoutRow27 = Ui.row(this);
+        Button buttonSmallButton42 = Ui.smallButton(this, "Simulate unplug");
+        buttonSmallButton42.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda144
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$66(view);
+            }
+        });
+        linearLayoutRow27.addView(buttonSmallButton42);
+        Button buttonSmallButton43 = Ui.smallButton(this, "Reset battery");
+        buttonSmallButton43.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda145
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$68(view);
+            }
+        });
+        linearLayoutRow27.addView(buttonSmallButton43);
+        linearLayoutAddGroup14.addView(linearLayoutRow27);
+        this.standbyStatus = Ui.body(this, "Standby bucket: not loaded yet.");
+        linearLayoutAddGroup14.addView(this.standbyStatus);
+        Button button6 = Ui.button(this, "Set standby bucket for the target app…", false);
+        button6.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda146
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$69(view);
+            }
+        });
+        linearLayoutAddGroup14.addView(button6, Ui.wrap(0, 6, 0, 0, this));
+        this.jobIdInput = Ui.input(this, "Job id (a whole number)");
+        this.jobIdInput.setInputType(2);
+        linearLayoutAddGroup14.addView(this.jobIdInput);
+        Button button7 = Ui.button(this, "Run the target app's job now…", false);
+        button7.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda147
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$70(view);
+            }
+        });
+        linearLayoutAddGroup14.addView(button7, Ui.wrap(0, 6, 0, 0, this));
+        LinearLayout linearLayoutAddGroup15 = addGroup("System config", "System behavior flags (device_config), saved Wi-Fi networks, and users. The picker shows one flag namespace at a time; switches appear only on flags whose value is exactly true or false, and flipping one takes the same strong confirmation, journaling, and re-read verification as changing a value. Other flags show their value with the long-press menu (Change value / Reset to recorded default). Tap a flag to fill the form below with it. Flag writes are strong-confirmed and verified by re-reading. \"Defaults\" means the values recorded before this app first changed each flag; flags the app never changed are untouched, and flags changed outside the app can't be known. Saved Wi-Fi networks: forgetting one removes it from the phone; there is no add-network here — joining a network stays in Settings. Users: user 0 (the owner) and the currently-running user can never be removed.");
+        this.flagNamespaceSpinner = new Spinner(this);
+        this.flagNamespaceAdapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, new ArrayList());
+        this.flagNamespaceSpinner.setAdapter((SpinnerAdapter) this.flagNamespaceAdapter);
+        this.flagNamespaceSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() { // from class: app.control.launcher.DeepControlActivity.1
+            @Override // android.widget.AdapterView.OnItemSelectedListener
+            public void onItemSelected(AdapterView<?> adapterView, View view, int i4, long j) {
+                String str2;
+                if (DeepControlActivity.this.populatingNamespaces || (str2 = (String) DeepControlActivity.this.flagNamespaceAdapter.getItem(i4)) == null || str2.equals(DeepControlActivity.this.currentFlagNamespace)) {
+                    return;
+                }
+                DeepControlActivity.this.currentFlagNamespace = str2;
+                Prefs.get(DeepControlActivity.this).edit().putString(Prefs.KEY_LAST_FLAG_NAMESPACE, str2).apply();
+                DeepControlActivity.this.dcNamespaceInput.setText(str2);
+                DeepControlActivity.this.loadFlags();
+            }
 
-        LinearLayout inspectSection = addGroup("Inspect",
-                "Fixed reads from Android's service dumps, plus a full bugreport. "
-                + "Dumpsys is a fixed menu — never the whole dump, which is far too large "
-                + "for the screen. Bugreport takes minutes and produces a large file. "
-                + "The bridge writes it to Downloads, where the Files app shows it, and "
-                + "reports the exact path.");
-        Button dumpsysButton = Ui.button(this, "Run dumpsys…", false);
-        dumpsysButton.setOnClickListener(v -> chooseDumpsys());
-        inspectSection.addView(dumpsysButton, Ui.wrap(0, 6, 0, 0, this));
-        dumpsysOutput = Ui.body(this, "No dump yet.");
-        dumpsysOutput.setTypeface(Typeface.MONOSPACE);
-        dumpsysOutput.setTextIsSelectable(true);
-        inspectSection.addView(dumpsysOutput);
-        LinearLayout dumpsysRow = Ui.row(this);
-        Button dumpsysCopy = Ui.smallButton(this, "Copy");
-        dumpsysCopy.setOnClickListener(v -> copyDumpsys());
-        dumpsysRow.addView(dumpsysCopy);
-        Button dumpsysShare = Ui.smallButton(this, "Share");
-        dumpsysShare.setOnClickListener(v -> shareDumpsys());
-        dumpsysRow.addView(dumpsysShare);
-        inspectSection.addView(dumpsysRow);
-        LinearLayout bugRow = Ui.row(this);
-        Button bugStart = Ui.smallButton(this, "Start bugreport");
-        bugStart.setOnClickListener(v -> startBugreport());
-        bugRow.addView(bugStart);
-        bugreportStopButton = Ui.smallButton(this, "Stop");
-        bugreportStopButton.setOnClickListener(v -> stopBugreport());
-        bugreportStopButton.setEnabled(false);
-        bugRow.addView(bugreportStopButton);
-        Button bugCheck = Ui.smallButton(this, "Check status");
-        bugCheck.setOnClickListener(v -> pollBugreportStatus());
-        bugRow.addView(bugCheck);
-        inspectSection.addView(bugRow);
-        bugreportStatus = Ui.body(this, "No bugreport running.");
-        inspectSection.addView(bugreportStatus);
-
-        // ---- v1.37: change history ----
-        LinearLayout history = addGroup("Change history",
-                "Every persistent change this screen makes is recorded here before it is "
-                + "applied, with the value that was there before. Restore writes that "
-                + "value back through the same governed control. Entries that cannot be "
-                + "undone say so plainly. The history lives only on this phone — it is "
-                + "never part of the portable profile export.");
-        LinearLayout historyRow = Ui.row(this);
-        restoreAllButton = Ui.smallButton(this, "Restore all changes");
-        restoreAllButton.setOnClickListener(v -> restoreAllChanges());
-        historyRow.addView(restoreAllButton);
-        historyStatus = Ui.body(this, "");
-        historyRow.addView(historyStatus);
-        history.addView(historyRow);
-        historyRows = Ui.column(this);
-        historyRows.setBackgroundColor(Ui.SURFACE);
-        history.addView(historyRows);
+            @Override // android.widget.AdapterView.OnItemSelectedListener
+            public void onNothingSelected(AdapterView<?> adapterView) {
+            }
+        });
+        linearLayoutAddGroup15.addView(this.flagNamespaceSpinner);
+        this.flagNote = Ui.text(this, "", 13.0f, Ui.DIM);
+        linearLayoutAddGroup15.addView(this.flagNote);
+        this.dcNamespaceInput = Ui.input(this, "Namespace, e.g. activity_manager");
+        linearLayoutAddGroup15.addView(this.dcNamespaceInput);
+        LinearLayout linearLayoutRow28 = Ui.row(this);
+        Button buttonSmallButton44 = Ui.smallButton(this, "List flags");
+        buttonSmallButton44.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda149
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$71(view);
+            }
+        });
+        linearLayoutRow28.addView(buttonSmallButton44);
+        this.resetFlagsButton = Ui.smallButton(this, "Reset all flags to defaults");
+        this.resetFlagsButton.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda150
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$72(view);
+            }
+        });
+        linearLayoutRow28.addView(this.resetFlagsButton);
+        linearLayoutAddGroup15.addView(linearLayoutRow28);
+        this.flagStatus = Ui.body(this, "No flags listed yet.");
+        linearLayoutAddGroup15.addView(this.flagStatus);
+        this.flagRows = Ui.column(this);
+        this.flagRows.setBackgroundColor(Ui.SURFACE);
+        linearLayoutAddGroup15.addView(this.flagRows);
+        this.flagRaw = Ui.body(this, "");
+        this.flagRaw.setTypeface(Typeface.MONOSPACE);
+        this.flagRaw.setTextIsSelectable(true);
+        linearLayoutAddGroup15.addView(this.flagRaw);
+        this.dcKeyInput = Ui.input(this, "Flag key");
+        linearLayoutAddGroup15.addView(this.dcKeyInput);
+        LinearLayout linearLayoutRow29 = Ui.row(this);
+        Button buttonSmallButton45 = Ui.smallButton(this, "Read flag");
+        buttonSmallButton45.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda151
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$73(view);
+            }
+        });
+        linearLayoutRow29.addView(buttonSmallButton45);
+        this.dcValueView = Ui.body(this, "");
+        linearLayoutRow29.addView(this.dcValueView);
+        linearLayoutAddGroup15.addView(linearLayoutRow29);
+        this.dcValueInput = Ui.input(this, "New value (blank clears the flag)");
+        linearLayoutAddGroup15.addView(this.dcValueInput);
+        Button button8 = Ui.button(this, "Set flag…", false);
+        button8.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda152
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$74(view);
+            }
+        });
+        linearLayoutAddGroup15.addView(button8, Ui.wrap(0, 6, 0, 0, this));
+        LinearLayout linearLayoutRow30 = Ui.row(this);
+        Button buttonSmallButton46 = Ui.smallButton(this, "Refresh networks");
+        buttonSmallButton46.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda153
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$75(view);
+            }
+        });
+        linearLayoutRow30.addView(buttonSmallButton46);
+        this.wifiStatus = Ui.body(this, "Not loaded yet.");
+        linearLayoutRow30.addView(this.wifiStatus);
+        linearLayoutAddGroup15.addView(linearLayoutRow30);
+        this.wifiRows = Ui.column(this);
+        this.wifiRows.setBackgroundColor(Ui.SURFACE);
+        linearLayoutAddGroup15.addView(this.wifiRows);
+        this.wifiRaw = Ui.body(this, "");
+        this.wifiRaw.setTypeface(Typeface.MONOSPACE);
+        this.wifiRaw.setTextIsSelectable(true);
+        linearLayoutAddGroup15.addView(this.wifiRaw);
+        LinearLayout linearLayoutRow31 = Ui.row(this);
+        Button buttonSmallButton47 = Ui.smallButton(this, "Refresh users");
+        buttonSmallButton47.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda154
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$76(view);
+            }
+        });
+        linearLayoutRow31.addView(buttonSmallButton47);
+        this.userStatus = Ui.body(this, "Not loaded yet.");
+        linearLayoutRow31.addView(this.userStatus);
+        linearLayoutAddGroup15.addView(linearLayoutRow31);
+        this.userRows = Ui.column(this);
+        this.userRows.setBackgroundColor(Ui.SURFACE);
+        linearLayoutAddGroup15.addView(this.userRows);
+        this.userNameInput = Ui.input(this, "New user name");
+        linearLayoutAddGroup15.addView(this.userNameInput);
+        Button button9 = Ui.button(this, "Create user…", false);
+        button9.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda155
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$77(view);
+            }
+        });
+        linearLayoutAddGroup15.addView(button9, Ui.wrap(0, 6, 0, 0, this));
+        LinearLayout linearLayoutAddGroup16 = addGroup("Inspect", "Fixed reads from Android's service dumps, plus a full bugreport. Dumpsys is a fixed menu — never the whole dump, which is far too large for the screen. Bugreport takes minutes and produces a large file. The bridge writes it to Downloads, where the Files app shows it, and reports the exact path.");
+        Button button10 = Ui.button(this, "Run dumpsys…", false);
+        button10.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda156
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$78(view);
+            }
+        });
+        linearLayoutAddGroup16.addView(button10, Ui.wrap(0, 6, 0, 0, this));
+        this.dumpsysOutput = Ui.body(this, "No dump yet.");
+        this.dumpsysOutput.setTypeface(Typeface.MONOSPACE);
+        this.dumpsysOutput.setTextIsSelectable(true);
+        linearLayoutAddGroup16.addView(this.dumpsysOutput);
+        LinearLayout linearLayoutRow32 = Ui.row(this);
+        Button buttonSmallButton48 = Ui.smallButton(this, "Copy");
+        buttonSmallButton48.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda157
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$79(view);
+            }
+        });
+        linearLayoutRow32.addView(buttonSmallButton48);
+        Button buttonSmallButton49 = Ui.smallButton(this, "Share");
+        buttonSmallButton49.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda158
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$80(view);
+            }
+        });
+        linearLayoutRow32.addView(buttonSmallButton49);
+        linearLayoutAddGroup16.addView(linearLayoutRow32);
+        LinearLayout linearLayoutRow33 = Ui.row(this);
+        Button buttonSmallButton50 = Ui.smallButton(this, "Start bugreport");
+        buttonSmallButton50.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda160
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$81(view);
+            }
+        });
+        linearLayoutRow33.addView(buttonSmallButton50);
+        this.bugreportStopButton = Ui.smallButton(this, "Stop");
+        this.bugreportStopButton.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda161
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$82(view);
+            }
+        });
+        this.bugreportStopButton.setEnabled(false);
+        linearLayoutRow33.addView(this.bugreportStopButton);
+        Button buttonSmallButton51 = Ui.smallButton(this, "Check status");
+        buttonSmallButton51.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda162
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$83(view);
+            }
+        });
+        linearLayoutRow33.addView(buttonSmallButton51);
+        linearLayoutAddGroup16.addView(linearLayoutRow33);
+        this.bugreportStatus = Ui.body(this, "No bugreport running.");
+        linearLayoutAddGroup16.addView(this.bugreportStatus);
+        LinearLayout linearLayoutAddGroup17 = addGroup("Change history", "Every persistent change this screen makes is recorded here before it is applied, with the value that was there before. Restore writes that value back through the same governed control. Entries that cannot be undone say so plainly. The history lives only on this phone — it is never part of the portable profile export.");
+        LinearLayout linearLayoutRow34 = Ui.row(this);
+        this.restoreAllButton = Ui.smallButton(this, "Restore all changes");
+        this.restoreAllButton.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda163
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$84(view);
+            }
+        });
+        linearLayoutRow34.addView(this.restoreAllButton);
+        this.historyStatus = Ui.body(this, "");
+        linearLayoutRow34.addView(this.historyStatus);
+        linearLayoutAddGroup17.addView(linearLayoutRow34);
+        this.historyRows = Ui.column(this);
+        this.historyRows.setBackgroundColor(Ui.SURFACE);
+        linearLayoutAddGroup17.addView(this.historyRows);
         refreshHistory();
-
-        LinearLayout resultGroup = addGroup("Result", null);
-        output = Ui.body(this, "No control has been run yet.");
-        resultGroup.addView(output);
-
-        // The Result card is the last group built; it travels
-        // with every page (see showPage).
-        resultCard = pageCards.get(pageCards.size() - 1);
-
-        // Hub rows (v1.39): one rounded card of Settings-style
-        // rows — icon, title, chevron — same group order. The
-        // rows carry no summary line: the titles are the
-        // controls' names, and live state belongs on the status
-        // card above, not as repeated prose.
-        LinearLayout groupsCard = hubCard();
-        hubRoot.addView(groupsCard);
-        for (int i = 0; i < pageTitles.size(); i++) {
-            final int index = i;
-            if (i > 0) addHubDivider(groupsCard);
-            LinearLayout row = hubRowShell(DeepHub.glyphForGroup(i));
-            TextView label = Ui.text(this, pageTitles.get(i), 15, Ui.TEXT);
-            label.setLayoutParams(new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            label.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 8), 0);
-            row.addView(label);
-            row.addView(Ui.text(this, "›", 22, Ui.DIM));
-            row.setOnClickListener(v -> showPage(index));
-            groupsCard.addView(row);
+        LinearLayout linearLayoutAddGroup18 = addGroup("Result", null);
+        this.output = Ui.body(this, "No control has been run yet.");
+        linearLayoutAddGroup18.addView(this.output);
+        this.resultCard = this.pageCards.get(this.pageCards.size() - 1);
+        LinearLayout linearLayoutHubCard2 = hubCard();
+        linearLayoutColumn.addView(linearLayoutHubCard2);
+        for (int i4 = 0; i4 < this.pageTitles.size(); i4++) {
+            final int pageIndex = i4; // M2: per-iteration copy for the click listener (jadx made the loop var final)
+            if (i4 > 0) {
+                addHubDivider(linearLayoutHubCard2);
+            }
+            LinearLayout linearLayoutHubRowShell3 = hubRowShell(DeepHub.glyphForGroup(i4));
+            TextView textViewText3 = Ui.text(this, this.pageTitles.get(i4), 15.0f, Ui.TEXT);
+            textViewText3.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1.0f));
+            textViewText3.setPadding(Ui.dp(this, 14.0f), 0, Ui.dp(this, 8.0f), 0);
+            linearLayoutHubRowShell3.addView(textViewText3);
+            linearLayoutHubRowShell3.addView(Ui.text(this, "›", 22.0f, Ui.DIM));
+            linearLayoutHubRowShell3.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda164
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    DeepControlActivity.this.lambda$onCreate$85(pageIndex, view);
+                }
+            });
+            linearLayoutHubCard2.addView(linearLayoutHubRowShell3);
         }
-
-        // The page container: a back row plus a holder that
-        // takes one group card (plus the Result card) at a time.
-        pageScroll = new ScrollView(this);
-        pageScroll.setBackgroundColor(Ui.BG);
-        LinearLayout pageRoot = Ui.column(this);
-        pageRoot.setPadding(pad, Ui.dp(this, 18), pad, Ui.dp(this, 24));
-        pageScroll.addView(pageRoot);
-        LinearLayout backRow = Ui.row(this);
-        Button back = Ui.smallButton(this, "‹ Deep controls");
-        back.setOnClickListener(v -> showHub());
-        backRow.addView(back);
-        pageTitleView = Ui.text(this, "", 17, Ui.TEXT);
-        pageTitleView.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
-        backRow.addView(pageTitleView);
-        pageRoot.addView(backRow, Ui.wrap(0, 0, 0, 10, this));
-        pageHolder = Ui.column(this);
-        pageRoot.addView(pageHolder);
-
+        this.pageScroll = new ScrollView(this);
+        this.pageScroll.setBackgroundColor(Ui.BG);
+        LinearLayout linearLayoutColumn2 = Ui.column(this);
+        linearLayoutColumn2.setPadding(iDp, Ui.dp(this, 18.0f), iDp, Ui.dp(this, 24.0f));
+        this.pageScroll.addView(linearLayoutColumn2);
+        LinearLayout linearLayoutRow35 = Ui.row(this);
+        Button buttonSmallButton52 = Ui.smallButton(this, "‹ Deep controls");
+        buttonSmallButton52.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda165
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$onCreate$86(view);
+            }
+        });
+        linearLayoutRow35.addView(buttonSmallButton52);
+        this.pageTitleView = Ui.text(this, "", 17.0f, Ui.TEXT);
+        this.pageTitleView.setTypeface(Typeface.create("sans-serif", 1));
+        linearLayoutRow35.addView(this.pageTitleView);
+        linearLayoutColumn2.addView(linearLayoutRow35, Ui.wrap(0, 0, 0, 10, this));
+        this.pageHolder = Ui.column(this);
+        linearLayoutColumn2.addView(this.pageHolder);
         refreshProtectedSwitch();
-        setContentView(hubScroll);
+        setContentView(this.hubScroll);
     }
 
-    /** Show the hub (v1.38). The group cards keep their state
-     *  while detached; the hub rows are always in place. */
-    private void showHub() {
-        currentPage = -1;
-        setContentView(hubScroll);
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$2(View view) {
+        showInfo("About these controls", "These are governed writes, not a shell. Each one asks first, names its target, is checked against a refuse-list, and is written to the audit log. If the bridge is off, attempts are still audited and nothing changes. Protected system packages stay refused unless the Protected packages switch is on.");
     }
 
-    /** Show one group's page (v1.38): the group's card plus
-     *  the Result card, so the result of a run is visible on
-     *  the page where the control ran. The Result page shows
-     *  its own card once. */
-    private void showPage(int index) {
-        currentPage = index;
-        pageTitleView.setText(pageTitles.get(index));
-        pageHolder.removeAllViews();
-        LinearLayout card = pageCards.get(index);
-        detach(card);
-        pageHolder.addView(card, Ui.wrap(0, 0, 0, 10, this));
-        if (card != resultCard) {
-            detach(resultCard);
-            pageHolder.addView(resultCard, Ui.wrap(0, 0, 0, 10, this));
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$3(CompoundButton compoundButton, boolean z) {
+        if (this.syncingProtectedSwitch) {
+            return;
         }
-        pageScroll.scrollTo(0, 0);
-        setContentView(pageScroll);
+        onProtectedToggle(z);
     }
 
-    // ---- v1.39: Settings-style hub rows + meters ----
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$4(View view) {
+        restartStaleBridge();
+    }
 
-    /** A Settings group card: rounded surface, 1px line. */
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$5(View view) {
+        pickApp();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$6(View view) {
+        refreshTarget();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$7(View view) {
+        setProcFilter(null);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$8(View view) {
+        setProcFilter(ProcessRules.Group.CONTROLLABLE);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$9(View view) {
+        setProcFilter(ProcessRules.Group.SYSTEM);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$10(View view) {
+        loadProcesses();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$11(View view) {
+        choosePermission(true);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$12(View view) {
+        choosePermission(false);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$13(View view) {
+        chooseAppOp();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$15(View view) {
+        final String strTargetPackage = targetPackage();
+        if (strTargetPackage == null) {
+            return;
+        }
+        confirm(false, "Force-stop " + targetName(strTargetPackage) + "?", "This stops the app now. It can be opened again normally.", "Force-stop", new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda194
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$onCreate$14(strTargetPackage);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$onCreate$14(String str) {
+        return BridgeControl.forceStop(this, BridgeControl.ORIGIN_UI, str);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$16(View view) {
+        toggleEnabled();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$17(CompoundButton compoundButton, boolean z) {
+        if (this.syncingTargetSwitch) {
+            return;
+        }
+        String strTargetPackage = targetPackage();
+        syncTargetSwitch();
+        if (strTargetPackage != null) {
+            enableDisableFlow(strTargetPackage, z, null);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$19(View view) {
+        final String strTargetPackage = targetPackage();
+        if (strTargetPackage == null) {
+            return;
+        }
+        confirmJournaled(true, "Clear all data for " + targetName(strTargetPackage) + "?", "DESTRUCTIVE: this deletes the app's accounts, settings, files, and sign-ins stored on this phone. It cannot be undone.", "Clear data", cannotUndoDraft("CLEAR_APP_DATA", targetName(strTargetPackage), "Deleted app data cannot be restored.", strTargetPackage, null, null, null), new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda232
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$onCreate$18(strTargetPackage);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$onCreate$18(String str) {
+        return BridgeControl.clearAppData(this, BridgeControl.ORIGIN_UI, str);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$21(View view) {
+        final String strTargetPackage = targetPackage();
+        if (strTargetPackage == null) {
+            return;
+        }
+        confirmJournaled(false, "Restrict background data for " + targetName(strTargetPackage) + "?", "Android netpolicy will put this app's UID on the restrict-background blacklist.", "Restrict", cannotUndoDraft("SET_BACKGROUND_DATA", targetName(strTargetPackage), "The previous policy could not be read — to undo, use Allow background data here.", strTargetPackage, null, null, null), new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda263
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$onCreate$20(strTargetPackage);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$onCreate$20(String str) {
+        return BridgeControl.setBackgroundData(this, BridgeControl.ORIGIN_UI, str, false);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$23(View view) {
+        final String strTargetPackage = targetPackage();
+        if (strTargetPackage == null) {
+            return;
+        }
+        confirmJournaled(false, "Allow background data for " + targetName(strTargetPackage) + "?", "Android netpolicy will remove this app's UID from the restrict-background blacklist.", "Allow", cannotUndoDraft("SET_BACKGROUND_DATA", targetName(strTargetPackage), "The previous policy could not be read — to undo, use Restrict background data here.", strTargetPackage, null, null, null), new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda27
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$onCreate$22(strTargetPackage);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$onCreate$22(String str) {
+        return BridgeControl.setBackgroundData(this, BridgeControl.ORIGIN_UI, str, true);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$25(View view) {
+        final String strTargetPackage = targetPackage();
+        if (strTargetPackage == null) {
+            return;
+        }
+        confirmJournaled(false, "Exempt " + targetName(strTargetPackage) + " from Doze battery limits?", "The app is added to Android's device-idle whitelist.", "Exempt", cannotUndoDraft("SET_DEVICE_IDLE_WHITELIST", targetName(strTargetPackage), "The previous whitelist state could not be read — to undo, use Remove Doze exemption here.", strTargetPackage, null, null, null), new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda57
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$onCreate$24(strTargetPackage);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$onCreate$24(String str) {
+        return BridgeControl.setDeviceIdleWhitelist(this, BridgeControl.ORIGIN_UI, str, true);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$27(View view) {
+        final String strTargetPackage = targetPackage();
+        if (strTargetPackage == null) {
+            return;
+        }
+        confirmJournaled(false, "Remove the Doze exemption for " + targetName(strTargetPackage) + "?", "Normal Android battery optimization will apply again.", "Remove", cannotUndoDraft("SET_DEVICE_IDLE_WHITELIST", targetName(strTargetPackage), "The previous whitelist state could not be read — to undo, use Exempt from Doze here.", strTargetPackage, null, null, null), new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda170
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$onCreate$26(strTargetPackage);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$onCreate$26(String str) {
+        return BridgeControl.setDeviceIdleWhitelist(this, BridgeControl.ORIGIN_UI, str, false);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$28(View view) {
+        String strTrim = this.dnsInput.getText().toString().trim();
+        setPrivateDnsFlow("hostname", strTrim, "Set Private DNS to " + strTrim + "?", "The bridge writes Android's global Private DNS mode and hostname directly.", "Set DNS");
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$29(View view) {
+        setPrivateDnsFlow("opportunistic", "", "Set Private DNS to Automatic?", "Android will use opportunistic Private DNS where the network offers it.", "Set automatic");
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$30(View view) {
+        setPrivateDnsFlow("off", "", "Turn Private DNS off?", "Lookups return to the network's normal resolvers.", "Turn off");
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$31(View view) {
+        chooseTimeout();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$32(View view) {
+        uninstallTarget();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$33(View view) {
+        suspendTarget(true);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$34(View view) {
+        suspendTarget(false);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$36(View view) {
+        confirmJournaled(false, "Free up to 1 GB of app caches?", "Android trims cached files across apps until 1 GB is free or nothing more can be trimmed. No app data is deleted.", "Trim caches", cannotUndoDraft("TRIM_CACHES", "Device caches", "Freed cache space cannot be restored.", null, null, null, null), new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda71
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$onCreate$35();
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$onCreate$35() {
+        return BridgeControl.trimCaches(this, BridgeControl.ORIGIN_UI);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$37(View view) {
+        pickApk();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$38(View view) {
+        loadRemoved();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$39(View view) {
+        loadDisplay();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$40(View view) {
+        resetDisplay();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$41(View view) {
+        setWmSize();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$42(View view) {
+        setWmDensity();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$43(View view) {
+        setWmOverscan();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$44(BridgeOps.SettingDef settingDef, View view) {
+        chooseSetting(settingDef);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$45(BridgeOps.SettingDef settingDef, View view) {
+        restoreSetting(settingDef);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$46(View view) {
+        setNightMode(BooleanUtils.NO);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$47(View view) {
+        setNightMode(BooleanUtils.YES);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$48(View view) {
+        setNightMode("auto");
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$49(int i, String str, View view) {
+        sendKey(i, str);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$50(View view) {
+        sendTap();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$51(View view) {
+        sendSwipe();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$52(View view) {
+        sendText();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$53(View view) {
+        captureScreenshot();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$54(View view) {
+        viewScreenshot();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$55(View view) {
+        shareScreenshot();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$56(View view) {
+        startRecording();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$57(View view) {
+        stopRecording();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$58(View view) {
+        pollRecordStatus();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$59(View view) {
+        loadPower();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$60(View view) {
+        dozeAction("force-idle");
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$61(View view) {
+        dozeAction("force-inactive");
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$62(View view) {
+        dozeAction("step");
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$64(View view) {
+        lambda$confirm$204("Doze: return to normal", new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda46
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$onCreate$63();
+            }
+        }, new DeepControlActivity$$ExternalSyntheticLambda19(this));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$onCreate$63() {
+        return BridgeControl.doze(this, BridgeControl.ORIGIN_UI, "unforce");
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$65(View view) {
+        setBatteryLevel();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$66(View view) {
+        batteryUnplugFlow();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$68(View view) {
+        lambda$confirm$204("Battery: reset to real state", new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda239
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$onCreate$67();
+            }
+        }, new DeepControlActivity$$ExternalSyntheticLambda19(this));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$onCreate$67() {
+        return BridgeControl.batteryReset(this, BridgeControl.ORIGIN_UI);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$69(View view) {
+        chooseStandbyBucket();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$70(View view) {
+        runJob();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$71(View view) {
+        loadFlagNamespaces();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$72(View view) {
+        resetAllFlags();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$73(View view) {
+        readDeviceConfig();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$74(View view) {
+        setDeviceConfig();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$75(View view) {
+        loadWifi();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$76(View view) {
+        loadUsers();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$77(View view) {
+        createUser();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$78(View view) {
+        chooseDumpsys();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$79(View view) {
+        copyDumpsys();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$80(View view) {
+        shareDumpsys();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$81(View view) {
+        startBugreport();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$82(View view) {
+        stopBugreport();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$83(View view) {
+        pollBugreportStatus();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$84(View view) {
+        restoreAllChanges();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$85(int i, View view) {
+        showPage(i);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$86(View view) {
+        showHub();
+    }
+
+    private void showHub() {
+        this.currentPage = -1;
+        setContentView(this.hubScroll);
+    }
+
+    private void showPage(int i) {
+        this.currentPage = i;
+        this.pageTitleView.setText(this.pageTitles.get(i));
+        this.pageHolder.removeAllViews();
+        LinearLayout linearLayout = this.pageCards.get(i);
+        detach(linearLayout);
+        this.pageHolder.addView(linearLayout, Ui.wrap(0, 0, 0, 10, this));
+        if (linearLayout != this.resultCard) {
+            detach(this.resultCard);
+            this.pageHolder.addView(this.resultCard, Ui.wrap(0, 0, 0, 10, this));
+        }
+        this.pageScroll.scrollTo(0, 0);
+        setContentView(this.pageScroll);
+    }
+
     private LinearLayout hubCard() {
-        LinearLayout card = Ui.column(this);
-        card.setBackground(Ui.roundedStroke(this, Ui.SURFACE, 16, Ui.LINE));
-        return card;
+        LinearLayout linearLayoutColumn = Ui.column(this);
+        linearLayoutColumn.setBackground(Ui.roundedStroke(this, Ui.SURFACE, 16.0f, Ui.LINE));
+        return linearLayoutColumn;
     }
 
-    /** A 24dp glyph icon, drawn exactly the way SettingsActivity
-     *  draws its row icons (same size, color, stroke). */
-    private ImageView glyphIcon(int glyph) {
-        int sz = Ui.dp(this, 24);
-        Bitmap bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888);
-        Canvas canvas = new Canvas(bmp);
-        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private ImageView glyphIcon(int i) {
+        int iDp = Ui.dp(this, 24.0f);
+        Bitmap bitmapCreateBitmap = Bitmap.createBitmap(iDp, iDp, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bitmapCreateBitmap);
+        Paint paint = new Paint(1);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setColor(Ui.DIM);
-        paint.setStrokeWidth(sz * 0.09f);
-        PageGlyphs.draw(canvas, glyph, sz / 2f, sz / 2f, sz * 0.92f, paint);
-        ImageView iv = new ImageView(this);
-        iv.setImageBitmap(bmp);
-        return iv;
+        float f = iDp;
+        paint.setStrokeWidth(0.09f * f);
+        float f2 = f / 2.0f;
+        PageGlyphs.draw(canvas, i, f2, f2, f * 0.92f, paint);
+        ImageView imageView = new ImageView(this);
+        imageView.setImageBitmap(bitmapCreateBitmap);
+        return imageView;
     }
 
-    /** One hub row shell: 56dp, glyph, Settings padding. The
-     *  caller adds the texts and the trailing control. */
-    private LinearLayout hubRowShell(int glyph) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(Ui.dp(this, 56));
-        row.setPadding(Ui.dp(this, 14), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6));
-        row.addView(glyphIcon(glyph), new LinearLayout.LayoutParams(
-                Ui.dp(this, 24), Ui.dp(this, 24)));
-        return row;
+    private LinearLayout hubRowShell(int i) {
+        LinearLayout linearLayout = new LinearLayout(this);
+        linearLayout.setOrientation(0);
+        linearLayout.setGravity(16);
+        linearLayout.setMinimumHeight(Ui.dp(this, 56.0f));
+        linearLayout.setPadding(Ui.dp(this, 14.0f), Ui.dp(this, 6.0f), Ui.dp(this, 10.0f), Ui.dp(this, 6.0f));
+        linearLayout.addView(glyphIcon(i), new LinearLayout.LayoutParams(Ui.dp(this, 24.0f), Ui.dp(this, 24.0f)));
+        return linearLayout;
     }
 
-    /** The title column of a hub row; the caller adds a summary
-     *  line beneath the title when the row carries live state. */
-    private LinearLayout hubRowTexts(LinearLayout row, String title) {
-        LinearLayout texts = Ui.column(this);
-        texts.setBackgroundColor(Ui.SURFACE);
-        texts.addView(Ui.text(this, title, 15, Ui.TEXT));
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tlp.setMargins(Ui.dp(this, 14), 0, Ui.dp(this, 8), 0);
-        row.addView(texts, tlp);
-        return texts;
+    private LinearLayout hubRowTexts(LinearLayout linearLayout, String str) {
+        LinearLayout linearLayoutColumn = Ui.column(this);
+        linearLayoutColumn.setBackgroundColor(Ui.SURFACE);
+        linearLayoutColumn.addView(Ui.text(this, str, 15.0f, Ui.TEXT));
+        LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(0, -2, 1.0f);
+        layoutParams.setMargins(Ui.dp(this, 14.0f), 0, Ui.dp(this, 8.0f), 0);
+        linearLayout.addView(linearLayoutColumn, layoutParams);
+        return linearLayoutColumn;
     }
 
-    /** A status row: icon + title + a summary line carrying live
-     *  state, no chevron, not clickable. The summary wraps to
-     *  two lines so the bridge's shell UID is never cut off.
-     *  Returns the summary view. */
-    private TextView hubStatusRow(LinearLayout card, int glyph, String title,
-                                  String initial) {
-        LinearLayout row = hubRowShell(glyph);
-        LinearLayout texts = hubRowTexts(row, title);
-        TextView summary = Ui.text(this, initial, 12, Ui.DIM);
-        summary.setMaxLines(2);
-        summary.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        texts.addView(summary);
-        card.addView(row);
-        return summary;
+    private TextView hubStatusRow(LinearLayout linearLayout, int i, String str, String str2) {
+        LinearLayout linearLayoutHubRowShell = hubRowShell(i);
+        LinearLayout linearLayoutHubRowTexts = hubRowTexts(linearLayoutHubRowShell, str);
+        TextView textViewText = Ui.text(this, str2, 12.0f, Ui.DIM);
+        textViewText.setMaxLines(2);
+        textViewText.setEllipsize(TextUtils.TruncateAt.END);
+        linearLayoutHubRowTexts.addView(textViewText);
+        linearLayout.addView(linearLayoutHubRowShell);
+        return textViewText;
     }
 
-    /** The divider between hub rows, indented past the icon
-     *  exactly like Settings. */
-    private void addHubDivider(LinearLayout card) {
-        View d = new View(this);
-        d.setBackgroundColor(Ui.LINE);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 1);
-        lp.setMargins(Ui.dp(this, 52), 0, Ui.dp(this, 12), 0);
-        card.addView(d, lp);
+    private void addHubDivider(LinearLayout linearLayout) {
+        View view = new View(this);
+        view.setBackgroundColor(Ui.LINE);
+        LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(-1, 1);
+        layoutParams.setMargins(Ui.dp(this, 52.0f), 0, Ui.dp(this, 12.0f), 0);
+        linearLayout.addView(view, layoutParams);
     }
 
-    /** The meters card: one bar + numbers per meter, refreshed
-     *  on resume and on Refresh. All reads are app-side, so the
-     *  meters work with the bridge off. */
     private LinearLayout buildMetersCard() {
-        LinearLayout card = hubCard();
-        int pad = Ui.dp(this, 14);
-        card.setPadding(pad, Ui.dp(this, 10), pad, Ui.dp(this, 12));
-        LinearLayout header = Ui.row(this);
-        TextView title = Ui.text(this, "Status", 17, Ui.TEXT);
-        title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
-        header.addView(title);
-        TextView spacer = Ui.text(this, "", 15, Ui.TEXT);
-        spacer.setLayoutParams(new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        header.addView(spacer);
-        Button refresh = Ui.smallButton(this, "Refresh");
-        refresh.setOnClickListener(v -> refreshMeters());
-        header.addView(refresh);
-        card.addView(header);
-        meterBars = new ProgressBar[METER_LABELS.length];
-        meterNumbers = new TextView[METER_LABELS.length];
+        LinearLayout linearLayoutHubCard = hubCard();
+        int iDp = Ui.dp(this, 14.0f);
+        linearLayoutHubCard.setPadding(iDp, Ui.dp(this, 10.0f), iDp, Ui.dp(this, 12.0f));
+        LinearLayout linearLayoutRow = Ui.row(this);
+        TextView textViewText = Ui.text(this, "Status", 17.0f, Ui.TEXT);
+        textViewText.setTypeface(Typeface.create("sans-serif", 1));
+        linearLayoutRow.addView(textViewText);
+        TextView textViewText2 = Ui.text(this, "", 15.0f, Ui.TEXT);
+        textViewText2.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1.0f));
+        linearLayoutRow.addView(textViewText2);
+        Button buttonSmallButton = Ui.smallButton(this, "Refresh");
+        buttonSmallButton.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda84
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$buildMetersCard$87(view);
+            }
+        });
+        linearLayoutRow.addView(buttonSmallButton);
+        linearLayoutHubCard.addView(linearLayoutRow);
+        this.meterBars = new ProgressBar[METER_LABELS.length];
+        this.meterNumbers = new TextView[METER_LABELS.length];
         for (int i = 0; i < METER_LABELS.length; i++) {
-            LinearLayout labelRow = Ui.row(this);
-            labelRow.addView(Ui.text(this, METER_LABELS[i], 14, Ui.TEXT));
-            TextView nums = Ui.text(this, "…", 13, Ui.DIM);
-            Ui.mono(nums);
-            nums.setGravity(Gravity.END);
-            nums.setLayoutParams(new LinearLayout.LayoutParams(0,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            labelRow.addView(nums);
-            card.addView(labelRow, Ui.wrap(0, 8, 0, 2, this));
-            ProgressBar bar = new ProgressBar(this, null,
-                    android.R.attr.progressBarStyleHorizontal);
-            bar.setMax(1000);
-            bar.setProgress(0);
-            bar.setProgressTintList(ColorStateList.valueOf(Ui.ACCENT));
-            bar.setProgressBackgroundTintList(ColorStateList.valueOf(Ui.LINE));
-            card.addView(bar, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 6)));
-            meterBars[i] = bar;
-            meterNumbers[i] = nums;
+            LinearLayout linearLayoutRow2 = Ui.row(this);
+            linearLayoutRow2.addView(Ui.text(this, METER_LABELS[i], 14.0f, Ui.TEXT));
+            TextView textViewText3 = Ui.text(this, "…", 13.0f, Ui.DIM);
+            Ui.mono(textViewText3);
+            textViewText3.setGravity(8388613);
+            textViewText3.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1.0f));
+            linearLayoutRow2.addView(textViewText3);
+            linearLayoutHubCard.addView(linearLayoutRow2, Ui.wrap(0, 8, 0, 2, this));
+            ProgressBar progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+            progressBar.setMax(1000);
+            progressBar.setProgress(0);
+            progressBar.setProgressTintList(ColorStateList.valueOf(Ui.ACCENT));
+            progressBar.setProgressBackgroundTintList(ColorStateList.valueOf(Ui.LINE));
+            linearLayoutHubCard.addView(progressBar, new LinearLayout.LayoutParams(-1, Ui.dp(this, 6.0f)));
+            this.meterBars[i] = progressBar;
+            this.meterNumbers[i] = textViewText3;
         }
-        return card;
+        return linearLayoutHubCard;
     }
 
-    /** Read every meter off the UI thread (the CPU read sleeps
-     *  between samples) and bind the results. */
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$buildMetersCard$87(View view) {
+        refreshMeters();
+    }
+
     private void refreshMeters() {
-        new Thread(() -> {
-            DeviceMeters.Reading[] readings = new DeviceMeters.Reading[] {
-                    DeviceMeterReads.readMemory(this),
-                    DeviceMeterReads.readBattery(this),
-                    DeviceMeterReads.readStorage(),
-                    DeviceMeterReads.readData(),
-                    DeviceMeterReads.readCpu(),
-            };
-            ui.post(() -> bindMeters(readings));
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda2
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$refreshMeters$89();
+            }
         }, "deep-meters").start();
     }
 
-    private void bindMeters(DeviceMeters.Reading[] readings) {
-        if (meterBars == null || meterNumbers == null) return;
-        for (int i = 0; i < METER_LABELS.length && i < readings.length; i++) {
-            DeviceMeters.Reading r = readings[i];
-            if (r == null) r = DeviceMeters.Reading.unavailable();
-            meterNumbers[i].setText(r.numbers);
-            ProgressBar bar = meterBars[i];
-            if (!r.available || Double.isNaN(r.fraction)) {
-                bar.setProgress(0);
-            } else {
-                double f = Math.max(0.0, Math.min(1.0, r.fraction));
-                bar.setProgress((int) Math.round(f * 1000));
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$refreshMeters$89() {
+        final DeviceMeters.Reading[] readingArr = {DeviceMeterReads.readMemory(this), DeviceMeterReads.readBattery(this), DeviceMeterReads.readStorage(), DeviceMeterReads.readData(), DeviceMeterReads.readCpu()};
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda15
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$refreshMeters$88(readingArr);
             }
-            bar.setProgressTintList(
-                    ColorStateList.valueOf(r.warn ? Ui.SIGNAL : Ui.ACCENT));
-        }
+        });
     }
 
-    /** Detach a view from whatever parent holds it, if any —
-     *  cards move between the page holder and nowhere (the hub
-     *  holds no cards), so this never orphans a control. */
-    private static void detach(View view) {
-        ViewGroup parent = (ViewGroup) view.getParent();
-        if (parent != null) parent.removeView(view);
-    }
-
-    @Override
-    public void onBackPressed() {
-        if (currentPage >= 0) {
-            showHub();
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX INFO: renamed from: bindMeters, reason: merged with bridge method [inline-methods] */
+    public void lambda$refreshMeters$88(DeviceMeters.Reading[] readingArr) {
+        if (this.meterBars == null || this.meterNumbers == null) {
             return;
         }
-        super.onBackPressed();
+        for (int i = 0; i < METER_LABELS.length && i < readingArr.length; i++) {
+            DeviceMeters.Reading readingUnavailable = readingArr[i];
+            if (readingUnavailable == null) {
+                readingUnavailable = DeviceMeters.Reading.unavailable();
+            }
+            this.meterNumbers[i].setText(readingUnavailable.numbers);
+            ProgressBar progressBar = this.meterBars[i];
+            if (!readingUnavailable.available || Double.isNaN(readingUnavailable.fraction)) {
+                progressBar.setProgress(0);
+            } else {
+                progressBar.setProgress((int) Math.round(Math.max(0.0d, Math.min(1.0d, readingUnavailable.fraction)) * 1000.0d));
+            }
+            progressBar.setProgressTintList(ColorStateList.valueOf(readingUnavailable.warn ? Ui.SIGNAL : Ui.ACCENT));
+        }
     }
 
-    @Override
+    private static void detach(View view) {
+        ViewGroup viewGroup = (ViewGroup) view.getParent();
+        if (viewGroup != null) {
+            viewGroup.removeView(view);
+        }
+    }
+
+    @Override // android.app.Activity
+    public void onBackPressed() {
+        if (this.currentPage >= 0) {
+            showHub();
+        } else {
+            super.onBackPressed();
+        }
+    }
+
+    @Override // app.control.launcher.ThemedActivity, android.app.Activity
     protected void onResume() {
         super.onResume();
         ping();
         refreshMeters();
         refreshTarget();
         refreshInputBounds();
-        // v1.38: the hub + pages load every group's data once
-        // on the first resume; Refresh buttons reload after
-        // that. The flags picker loads its namespaces and the
-        // first (or last-picked) namespace's flags here too.
-        if (!initialLoadDone) {
-            initialLoadDone = true;
+        if (!this.initialLoadDone) {
+            this.initialLoadDone = true;
             loadProcesses();
             loadRemoved();
             loadDisplay();
@@ -1372,1432 +1886,2223 @@ public class DeepControlActivity extends ThemedActivity {
         }
     }
 
-    @Override
+    @Override // app.control.launcher.ThemedActivity, android.app.Activity
     protected void onPause() {
-        // Status polling ends when the screen leaves: the
-        // recording/bugreport keeps running bridge-side, and
-        // Check status (or a fresh start) resumes the display.
-        recordPolling = false;
-        bugreportPolling = false;
-        ui.removeCallbacks(recordPoller);
-        ui.removeCallbacks(bugreportPoller);
+        this.recordPolling = false;
+        this.bugreportPolling = false;
+        this.ui.removeCallbacks(this.recordPoller);
+        this.ui.removeCallbacks(this.bugreportPoller);
         super.onPause();
     }
 
-    @Override
+    @Override // android.app.Activity
     protected void onDestroy() {
-        recordPolling = false;
-        bugreportPolling = false;
-        ui.removeCallbacks(recordPoller);
-        ui.removeCallbacks(bugreportPoller);
+        this.recordPolling = false;
+        this.bugreportPolling = false;
+        this.ui.removeCallbacks(this.recordPoller);
+        this.ui.removeCallbacks(this.bugreportPoller);
         discardStagedApk();
         super.onDestroy();
     }
 
-    private void ping() {
-        new Thread(() -> {
-            ShellBridgeClient.Response r = ShellBridgeClient.ping(this);
-            ui.post(() -> {
-                BridgeGate.State state = BridgeGate.classify(r.ok, r.bridgeVersion);
-                lastBridgeState = state;
-                refreshProtectedSwitch();
-                if (state == BridgeGate.State.CURRENT) {
-                    bridgeStatus.setText("Bridge on — shell UID " + r.bridgeUid
-                            + ", governed allowlist "
-                            + BridgeGate.versionName(r.bridgeVersion) + ".");
-                    staleRow.setVisibility(View.GONE);
-                } else if (state == BridgeGate.State.STALE) {
-                    bridgeStatus.setText("Bridge is running old code ("
-                            + BridgeGate.versionName(r.bridgeVersion) + ").");
-                    staleRow.setVisibility(View.VISIBLE);
-                } else {
-                    bridgeStatus.setText(
-                            "Deep view is off — restart after each reboot.");
-                    staleRow.setVisibility(View.GONE);
-                }
-            });
+    /* JADX INFO: Access modifiers changed from: private */
+    public void ping() {
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda20
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$ping$91();
+            }
         }, "control-ping").start();
     }
 
-    /** One-tap stale restart (v1.15.1 pattern): the running
-     *  bridge survives APK upgrades, so after an update it
-     *  answers PING while running old code. restartStaleBridge
-     *  stops the old bridge first — the plain restart would
-     *  no-op on it — and leaves a current bridge alone. */
-    private void restartStaleBridge() {
-        bridgeStatus.setText("Restarting the bridge…");
-        staleRow.setVisibility(View.GONE);
-        AdbStarter.restartStaleBridge(this, new AdbStarter.Callback() {
-            @Override public void onStatus(String line) {
-                ui.post(() -> bridgeStatus.setText(line));
-            }
-
-            @Override public void onDone(boolean up, String summary) {
-                ui.post(() -> {
-                    bridgeStatus.setText(summary);
-                    ping();
-                    refreshTarget();
-                });
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$ping$91() {
+        final ShellBridgeClient.Response responsePing = ShellBridgeClient.ping(this);
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda234
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$ping$90(responsePing);
             }
         });
     }
 
-    private void pickApp() {
-        List<InstalledApps.Entry> apps = InstalledApps.all(this);
-        String[] labels = new String[apps.size()];
-        for (int i = 0; i < apps.size(); i++) labels[i] = apps.get(i).label + " · " + apps.get(i).pkg;
-        new AlertDialog.Builder(this)
-                .setTitle("Choose target app")
-                .setItems(labels, (d, which) -> {
-                    packageInput.setText(apps.get(which).pkg);
-                    refreshTarget();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$ping$90(ShellBridgeClient.Response response) {
+        BridgeGate.State stateClassify = BridgeGate.classify(response.ok, response.bridgeVersion);
+        this.lastBridgeState = stateClassify;
+        refreshProtectedSwitch();
+        if (stateClassify == BridgeGate.State.CURRENT) {
+            this.bridgeStatus.setText("Bridge on — shell UID " + response.bridgeUid + ", governed allowlist " + BridgeGate.versionName(response.bridgeVersion) + ".");
+            this.staleRow.setVisibility(8);
+            return;
+        }
+        if (stateClassify == BridgeGate.State.STALE) {
+            this.bridgeStatus.setText("Bridge is running old code (" + BridgeGate.versionName(response.bridgeVersion) + ").");
+            this.staleRow.setVisibility(0);
+            return;
+        }
+        this.bridgeStatus.setText("Deep view is off — restart after each reboot.");
+        this.staleRow.setVisibility(8);
     }
 
-    // ---- v1.36: protected-package override ----
+    private void restartStaleBridge() {
+        this.bridgeStatus.setText("Restarting the bridge…");
+        this.staleRow.setVisibility(8);
+        AdbStarter.restartStaleBridge(this, new AnonymousClass2());
+    }
+
+    /* JADX INFO: renamed from: app.control.launcher.DeepControlActivity$2, reason: invalid class name */
+    class AnonymousClass2 implements AdbStarter.Callback {
+        AnonymousClass2() {
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onStatus$0(String str) {
+            DeepControlActivity.this.bridgeStatus.setText(str);
+        }
+
+        @Override // app.control.launcher.AdbStarter.Callback
+        public void onStatus(final String str) {
+            DeepControlActivity.this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$2$$ExternalSyntheticLambda0
+                @Override // java.lang.Runnable
+                public final void run() {
+                    AnonymousClass2.this.lambda$onStatus$0(str);
+                }
+            });
+        }
+
+        @Override // app.control.launcher.AdbStarter.Callback
+        public void onDone(boolean z, final String str) {
+            DeepControlActivity.this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$2$$ExternalSyntheticLambda1
+                @Override // java.lang.Runnable
+                public final void run() {
+                    AnonymousClass2.this.lambda$onDone$1(str);
+                }
+            });
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onDone$1(String str) {
+            DeepControlActivity.this.bridgeStatus.setText(str);
+            DeepControlActivity.this.ping();
+            DeepControlActivity.this.refreshTarget();
+        }
+    }
+
+    private void pickApp() {
+        final List<InstalledApps.Entry> listAll = InstalledApps.all(this);
+        String[] strArr = new String[listAll.size()];
+        for (int i = 0; i < listAll.size(); i++) {
+            strArr[i] = listAll.get(i).label + " · " + listAll.get(i).pkg;
+        }
+        Ui.dialogBuilder(this).setTitle("Choose target app").setItems(strArr, new DialogInterface.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda56
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i2) {
+                DeepControlActivity.this.lambda$pickApp$92(listAll, dialogInterface, i2);
+            }
+        }).setNegativeButton("Cancel", (DialogInterface.OnClickListener) null).show();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$pickApp$92(List list, DialogInterface dialogInterface, int i) {
+        this.packageInput.setText(((InstalledApps.Entry) list.get(i)).pkg);
+        refreshTarget();
+    }
 
     private boolean overrideOn() {
         return Prefs.get(this).getBoolean(Prefs.KEY_PROTECTED_OVERRIDE, false);
     }
 
-    /** Header, switch, and status for the override section,
-     *  from the persisted pref and the last ping. The switch
-     *  unlocks only on a CURRENT bridge: a stale bridge
-     *  refuses protected disables anyway, and the switch must
-     *  not promise otherwise. */
     private void refreshProtectedSwitch() {
-        if (protectedHeader == null || protectedSwitch == null
-                || protectedStatus == null) return;
-        boolean on = overrideOn();
-        protectedHeader.setText("Protected packages — " + (on ? "ON" : "OFF"));
-        syncingProtectedSwitch = true;
-        protectedSwitch.setChecked(on);
-        syncingProtectedSwitch = false;
-        boolean current = lastBridgeState == BridgeGate.State.CURRENT;
-        protectedSwitch.setEnabled(current);
-        String hubLine;
-        if (lastBridgeState == BridgeGate.State.STALE) {
-            protectedStatus.setText("Needs the current bridge (v"
-                    + BridgeGate.HOLD_WATCH_VERSION + ").");
-            hubLine = "Needs the current bridge";
-        } else if (lastBridgeState == BridgeGate.State.NOT_RUNNING) {
-            protectedStatus.setText("Needs the bridge running.");
-            hubLine = "Needs the bridge running";
-        } else if (lastBridgeState == BridgeGate.State.UNKNOWN) {
-            protectedStatus.setText("Checking the bridge…");
-            hubLine = "Checking the bridge…";
-        } else {
-            protectedStatus.setText(on ? ProtectedOverride.switchOnText()
-                    : ProtectedOverride.switchOffText());
-            hubLine = on ? "On" : "Off";
+        String str;
+        if (this.protectedHeader == null || this.protectedSwitch == null || this.protectedStatus == null) {
+            return;
         }
-        if (hubProtectedLine != null) hubProtectedLine.setText(hubLine);
+        boolean zOverrideOn = overrideOn();
+        this.protectedHeader.setText("Protected packages — " + (zOverrideOn ? "ON" : "OFF"));
+        boolean z = true;
+        this.syncingProtectedSwitch = true;
+        this.protectedSwitch.setChecked(zOverrideOn);
+        this.syncingProtectedSwitch = false;
+        if (this.lastBridgeState != BridgeGate.State.CURRENT) {
+            z = false;
+        }
+        this.protectedSwitch.setEnabled(z);
+        if (this.lastBridgeState == BridgeGate.State.STALE) {
+            this.protectedStatus.setText("Needs the current bridge (v20).");
+            str = "Needs the current bridge";
+        } else if (this.lastBridgeState == BridgeGate.State.NOT_RUNNING) {
+            this.protectedStatus.setText("Needs the bridge running.");
+            str = "Needs the bridge running";
+        } else if (this.lastBridgeState == BridgeGate.State.UNKNOWN) {
+            this.protectedStatus.setText("Checking the bridge…");
+            str = "Checking the bridge…";
+        } else {
+            this.protectedStatus.setText(zOverrideOn ? ProtectedOverride.switchOnText() : ProtectedOverride.switchOffText());
+            str = zOverrideOn ? "On" : "Off";
+        }
+        if (this.hubProtectedLine != null) {
+            this.hubProtectedLine.setText(str);
+        }
     }
 
-    private void onProtectedToggle(boolean on) {
-        if (!on) {
-            // Turning protection back on is the safe direction:
-            // no confirmation, but the flip is still audited.
+    private void onProtectedToggle(boolean z) {
+        if (!z) {
             Prefs.get(this).edit().putBoolean(Prefs.KEY_PROTECTED_OVERRIDE, false).apply();
             BridgeControl.logOverrideToggle(this, BridgeControl.ORIGIN_UI, false);
             refreshProtectedSwitch();
-            return;
+        } else {
+            this.syncingProtectedSwitch = true;
+            this.protectedSwitch.setChecked(false);
+            this.syncingProtectedSwitch = false;
+            strongConfirm(ProtectedOverride.switchConfirmTitle(), ProtectedOverride.switchConfirmBody(), "Allow protected disables", new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda199
+                @Override // java.lang.Runnable
+                public final void run() {
+                    DeepControlActivity.this.lambda$onProtectedToggle$93();
+                }
+            });
         }
-        // Turning the override ON needs the strong confirmation.
-        // The switch is reverted until the user holds to confirm;
-        // a cancelled dialog leaves the switch (and the pref) off.
-        syncingProtectedSwitch = true;
-        protectedSwitch.setChecked(false);
-        syncingProtectedSwitch = false;
-        strongConfirm(ProtectedOverride.switchConfirmTitle(),
-                ProtectedOverride.switchConfirmBody(),
-                "Allow protected disables",
-                () -> {
-                    Prefs.get(this).edit()
-                            .putBoolean(Prefs.KEY_PROTECTED_OVERRIDE, true).apply();
-                    BridgeControl.logOverrideToggle(this, BridgeControl.ORIGIN_UI, true);
-                    refreshProtectedSwitch();
-                });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onProtectedToggle$93() {
+        Prefs.get(this).edit().putBoolean(Prefs.KEY_PROTECTED_OVERRIDE, true).apply();
+        BridgeControl.logOverrideToggle(this, BridgeControl.ORIGIN_UI, true);
+        refreshProtectedSwitch();
     }
 
     private String targetPackage() {
-        String pkg = packageInput.getText().toString().trim();
-        if (pkg.isEmpty()) {
-            Toast.makeText(this, "Choose or type a target package first.",
-                    Toast.LENGTH_LONG).show();
+        String strTrim = this.packageInput.getText().toString().trim();
+        if (strTrim.isEmpty()) {
+            Toast.makeText(this, "Choose or type a target package first.", 1).show();
             return null;
         }
-        return pkg;
+        return strTrim;
     }
 
-    private String targetName(String pkg) {
-        return InstalledApps.label(this, pkg) + " (" + pkg + ")";
+    private String targetName(String str) {
+        return InstalledApps.label(this, str) + " (" + str + ")";
     }
 
-    private void refreshTarget() {
-        String pkg = packageInput.getText().toString().trim();
-        if (pkg.isEmpty()) {
-            targetStatus.setText("No target selected.");
+    /* JADX WARN: Code duplicated, block: B:17:0x003b A[Catch: Exception -> 0x0046, TRY_LEAVE, TryCatch #0 {Exception -> 0x0046, blocks: (B:11:0x001f, B:13:0x0025, B:16:0x002c, B:17:0x003b), top: B:24:0x001f }] */
+    private void syncTargetSwitch() {
+        if (this.targetEnabledSwitch == null) {
+            return;
+        }
+        String strTrim = this.packageInput == null ? null : this.packageInput.getText().toString().trim();
+        this.syncingTargetSwitch = true;
+        if (strTrim == null) {
+            this.targetEnabledSwitch.setChecked(true);
+            this.targetEnabledSwitch.setEnabled(false);
+        } else {
+            try {
+                if (strTrim.isEmpty() || ProtectedOverride.isOwnPackage(strTrim)) {
+                    this.targetEnabledSwitch.setChecked(true);
+                    this.targetEnabledSwitch.setEnabled(false);
+                } else {
+                    this.targetEnabledSwitch.setChecked(packageEnabled(strTrim));
+                    this.targetEnabledSwitch.setEnabled(true);
+                }
+            } catch (Exception e) {
+                this.targetEnabledSwitch.setChecked(true);
+                this.targetEnabledSwitch.setEnabled(false);
+            }
+        }
+        this.syncingTargetSwitch = false;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void refreshTarget() {
+        syncTargetSwitch();
+        String strTrim = this.packageInput.getText().toString().trim();
+        if (strTrim.isEmpty()) {
+            this.targetStatus.setText("No target selected.");
             return;
         }
         try {
-            ApplicationInfo info = getPackageManager().getApplicationInfo(pkg, 0);
-            boolean enabled = packageEnabled(pkg);
-            targetStatus.setText(targetName(pkg) + "\n"
-                    + ((info.flags & ApplicationInfo.FLAG_SYSTEM) != 0 ? "System app" : "User app")
-                    + " · currently " + (enabled ? "enabled" : "disabled")
-                    + (BridgeControl.REFUSE_ALL.contains(pkg)
-                    ? "\nProtected by the bridge refuse-list." : ""));
+            ApplicationInfo applicationInfo = getPackageManager().getApplicationInfo(strTrim, 0);
+            boolean zPackageEnabled = packageEnabled(strTrim);
+            this.targetStatus.setText(targetName(strTrim) + StringUtils.LF + ((applicationInfo.flags & 1) != 0 ? "System app" : "User app") + " · currently " + (zPackageEnabled ? "enabled" : "disabled") + (BridgeControl.REFUSE_ALL.contains(strTrim) ? "\nProtected by the bridge refuse-list." : ""));
         } catch (Exception e) {
-            targetStatus.setText("That package is not installed on this phone.");
+            this.targetStatus.setText("That package is not installed on this phone.");
         }
     }
 
-    /** True unless Android reports the package disabled in any
-     *  form (system-disabled, user-disabled, or disabled until
-     *  used). Throws when the package is not installed. */
-    private boolean packageEnabled(String pkg) throws Exception {
-        int setting = getPackageManager().getApplicationEnabledSetting(pkg);
-        return setting != PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-                && setting != PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER
-                && setting != PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED;
+    private boolean packageEnabled(String str) throws Exception {
+        int applicationEnabledSetting = getPackageManager().getApplicationEnabledSetting(str);
+        return (applicationEnabledSetting == 2 || applicationEnabledSetting == 3 || applicationEnabledSetting == 4) ? false : true;
     }
 
-    private boolean isSystemApp(String pkg) {
+    private boolean isSystemApp(String str) {
         try {
-            ApplicationInfo info = getPackageManager().getApplicationInfo(pkg, 0);
-            return (info.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
+            return (getPackageManager().getApplicationInfo(str, 0).flags & 1) != 0;
         } catch (Exception e) {
             return false;
         }
     }
 
-    private void choosePermission(boolean grant) {
-        String pkg = targetPackage();
-        if (pkg == null) return;
-        new AlertDialog.Builder(this)
-                .setTitle((grant ? "Grant" : "Revoke") + " which permission?")
-                .setItems(BridgeControl.PERMISSION_LABELS, (d, which) -> {
-                    String permission = BridgeControl.PERMISSIONS[which];
-                    String label = BridgeControl.PERMISSION_LABELS[which];
-                    String previous;
-                    try {
-                        previous = getPackageManager().checkPermission(permission, pkg)
-                                == PackageManager.PERMISSION_GRANTED
-                                ? "granted" : "denied";
-                    } catch (Exception e) {
-                        previous = null;
-                    }
-                    Draft draft = draft(grant ? "GRANT_PERMISSION" : "REVOKE_PERMISSION",
-                            targetName(pkg), previous, grant ? "granted" : "denied",
-                            pkg, null, null, permission);
-                    confirmJournaled(false, (grant ? "Grant " : "Revoke ") + label + (grant ? " to " : " from ")
-                                    + targetName(pkg) + "?",
-                            "The bridge will ask Android's package manager to "
-                                    + (grant ? "grant" : "revoke") + " " + permission + ".",
-                            grant ? "Grant" : "Revoke", draft,
-                            () -> grant
-                                    ? BridgeControl.grantPermission(this, BridgeControl.ORIGIN_UI, pkg, permission)
-                                    : BridgeControl.revokePermission(this, BridgeControl.ORIGIN_UI, pkg, permission));
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+    private void choosePermission(final boolean z) {
+        final String strTargetPackage = targetPackage();
+        if (strTargetPackage == null) {
+            return;
+        }
+        Ui.dialogBuilder(this).setTitle((z ? "Grant" : "Revoke") + " which permission?").setItems(BridgeControl.PERMISSION_LABELS, new DialogInterface.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda52
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i) {
+                DeepControlActivity.this.lambda$choosePermission$95(strTargetPackage, z, dialogInterface, i);
+            }
+        }).setNegativeButton("Cancel", (DialogInterface.OnClickListener) null).show();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$choosePermission$95(final String str, final boolean z, DialogInterface dialogInterface, int i) {
+        String str2;
+        final String str3 = BridgeControl.PERMISSIONS[i];
+        String str4 = BridgeControl.PERMISSION_LABELS[i];
+        try {
+            str2 = getPackageManager().checkPermission(str3, str) == 0 ? "granted" : "denied";
+        } catch (Exception e) {
+            str2 = null;
+        }
+        confirmJournaled(false, (z ? "Grant " : "Revoke ") + str4 + (z ? " to " : " from ") + targetName(str) + "?", "The bridge will ask Android's package manager to " + (z ? "grant" : "revoke") + StringUtils.SPACE + str3 + ".", z ? "Grant" : "Revoke", draft(z ? "GRANT_PERMISSION" : "REVOKE_PERMISSION", targetName(str), str2, z ? "granted" : "denied", str, null, null, str3), new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda34
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$choosePermission$94(z, str, str3);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$choosePermission$94(boolean z, String str, String str2) {
+        if (z) {
+            return BridgeControl.grantPermission(this, BridgeControl.ORIGIN_UI, str, str2);
+        }
+        return BridgeControl.revokePermission(this, BridgeControl.ORIGIN_UI, str, str2);
     }
 
     private void chooseAppOp() {
-        String pkg = targetPackage();
-        if (pkg == null) return;
-        new AlertDialog.Builder(this)
-                .setTitle("Set which AppOp for " + targetName(pkg) + "?")
-                .setItems(BridgeControl.APP_OP_LABELS, (d, opWhich) -> {
-                    String op = BridgeControl.APP_OPS[opWhich];
-                    new AlertDialog.Builder(this)
-                            .setTitle("Mode for " + BridgeControl.APP_OP_LABELS[opWhich])
-                            .setItems(BridgeControl.APP_OP_MODES, (d2, modeWhich) -> {
-                                String mode = BridgeControl.APP_OP_MODES[modeWhich];
-                                new Thread(() -> {
-                                    ShellBridgeClient.Response r =
-                                            ShellBridgeClient.appOps(this, pkg);
-                                    final String previous = r.ok
-                                            ? BridgeOps.parseAppOpMode(r.text, op) : null;
-                                    ui.post(() -> {
-                                        Draft draft = draft("SET_APP_OP", targetName(pkg),
-                                                previous, mode, pkg, null, null, op);
-                                        confirmJournaled(false, "Set " + BridgeControl.APP_OP_LABELS[opWhich]
-                                                        + " to " + mode + " for " + targetName(pkg) + "?",
-                                                "The bridge writes this one AppOp policy only.",
-                                                "Set AppOp", draft,
-                                                () -> BridgeControl.setAppOp(this,
-                                                        BridgeControl.ORIGIN_UI, pkg, op, mode));
-                                    });
-                                }, "bridge-appops").start();
-                            })
-                            .setNegativeButton("Cancel", null)
-                            .show();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+        final String strTargetPackage = targetPackage();
+        if (strTargetPackage == null) {
+            return;
+        }
+        Ui.dialogBuilder(this).setTitle("Set which AppOp for " + targetName(strTargetPackage) + "?").setItems(BridgeControl.APP_OP_LABELS, new DialogInterface.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda64
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i) {
+                DeepControlActivity.this.lambda$chooseAppOp$100(strTargetPackage, dialogInterface, i);
+            }
+        }).setNegativeButton("Cancel", (DialogInterface.OnClickListener) null).show();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$chooseAppOp$100(final String str, DialogInterface dialogInterface, final int i) {
+        final String str2 = BridgeControl.APP_OPS[i];
+        Ui.dialogBuilder(this).setTitle("Mode for " + BridgeControl.APP_OP_LABELS[i]).setItems(BridgeControl.APP_OP_MODES, new DialogInterface.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda4
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface2, int i2) {
+                DeepControlActivity.this.lambda$chooseAppOp$99(str, str2, i, dialogInterface2, i2);
+            }
+        }).setNegativeButton("Cancel", (DialogInterface.OnClickListener) null).show();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$chooseAppOp$99(final String str, final String str2, final int i, DialogInterface dialogInterface, int i2) {
+        final String str3 = BridgeControl.APP_OP_MODES[i2];
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda228
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$chooseAppOp$98(str, str2, str3, i);
+            }
+        }, "bridge-appops").start();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$chooseAppOp$98(final String str, final String str2, final String str3, final int i) {
+        ShellBridgeClient.Response responseAppOps = ShellBridgeClient.appOps(this, str);
+        final String appOpMode = responseAppOps.ok ? BridgeOps.parseAppOpMode(responseAppOps.text, str2) : null;
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda226
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$chooseAppOp$97(str, appOpMode, str3, str2, i);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$chooseAppOp$97(final String str, String str2, final String str3, final String str4, int i) {
+        confirmJournaled(false, "Set " + BridgeControl.APP_OP_LABELS[i] + " to " + str3 + " for " + targetName(str) + "?", "The bridge writes this one AppOp policy only.", "Set AppOp", draft("SET_APP_OP", targetName(str), str2, str3, str, null, null, str4), new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda192
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$chooseAppOp$96(str, str4, str3);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$chooseAppOp$96(String str, String str2, String str3) {
+        return BridgeControl.setAppOp(this, BridgeControl.ORIGIN_UI, str, str2, str3);
     }
 
     private void toggleEnabled() {
-        String pkg = targetPackage();
-        if (pkg == null) return;
-        toggleEnabledFor(pkg);
+        String strTargetPackage = targetPackage();
+        if (strTargetPackage == null) {
+            return;
+        }
+        toggleEnabledFor(strTargetPackage);
     }
 
-    /** Disable/enable for one package, shared by the App state
-     *  button and the process long-press menu. Disabling a
-     *  system app (or a refuse-listed destructive target) needs
-     *  the strong press-and-hold confirmation.
-     *
-     *  v1.36, protected packages: Control itself is never
-     *  offered a confirmation — the attempt goes straight to
-     *  BridgeControl, which refuses it with the lockout reason
-     *  and audits the refusal. A protected package with the
-     *  override off confirms with the coming refusal named
-     *  (the killProcess pattern) and the bridge refuses. A
-     *  protected package with the override on takes the strong
-     *  confirmation naming the exact consequence and the
-     *  recovery path.
-     *
-     *  v1.37: the flow takes the target state explicitly so a
-     *  history restore reuses the exact governed path. A
-     *  forward change journals; a restore marks the entry
-     *  restored and appends nothing. */
-    private void toggleEnabledFor(String pkg) {
+    private void toggleEnabledFor(String str) {
         try {
-            boolean currentlyEnabled = packageEnabled(pkg);
-            enableDisableFlow(pkg, !currentlyEnabled, null);
+            enableDisableFlow(str, !packageEnabled(str), null);
         } catch (Exception e) {
-            Toast.makeText(this, "That package is not installed.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "That package is not installed.", 1).show();
         }
     }
 
-    private void enableDisableFlow(String pkg, boolean targetEnabled,
-                                   ChangeJournal.Entry restoreEntry) {
+    private void enableDisableFlow(final String str, final boolean z, ChangeJournal.Entry entry) {
+        boolean z2;
+        String str2;
+        String strDisableConfirmBody;
         try {
-            boolean currentlyEnabled = packageEnabled(pkg);
-            String title = (targetEnabled ? "Enable " : "Disable ")
-                    + targetName(pkg) + "?";
-            if (ProtectedOverride.isOwnPackage(pkg)) {
-                runCall(title, () -> BridgeControl.setAppEnabled(
-                        this, BridgeControl.ORIGIN_UI, pkg, targetEnabled));
+            boolean zPackageEnabled = packageEnabled(str);
+            String str3 = (z ? "Enable " : "Disable ") + targetName(str) + "?";
+            if (ProtectedOverride.isOwnPackage(str)) {
+                runCall(str3, new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda90
+                    @Override // app.control.launcher.DeepControlActivity.BridgeCall
+                    public final ShellBridgeClient.Response run() {
+                        return DeepControlActivity.this.lambda$enableDisableFlow$101(str, z);
+                    }
+                });
                 return;
             }
-            boolean protectedPkg = ProtectedOverride.isProtected(pkg);
-            boolean override = protectedPkg && overrideOn();
-            boolean strong = !targetEnabled
-                    && (isSystemApp(pkg)
-                    || BridgeControl.REFUSE_DESTRUCTIVE.contains(pkg));
-            String body;
-            if (protectedPkg && override) {
-                strong = true;
-                body = targetEnabled
-                        ? ProtectedOverride.enableConfirmBody(pkg)
-                        : ProtectedOverride.disableConfirmBody(pkg);
-            } else if (protectedPkg) {
-                body = "The bridge will refuse this — "
-                        + ProcessRules.refuseReason(pkg)
-                        + " Turn on the Protected packages switch to allow "
-                        + "disabling protected packages.\n\n"
-                        + (targetEnabled
-                                ? "The app becomes available to open and run again."
-                                : "The app is disabled: it cannot run until re-enabled. "
-                                + "Its data is not deleted.");
-            } else {
-                body = targetEnabled
-                        ? "The app becomes available to open and run again."
-                        : "The app is disabled: it cannot run until re-enabled. "
-                        + "Its data is not deleted.";
+            boolean zIsProtected = ProtectedOverride.isProtected(str);
+            boolean z3 = false;
+            boolean z4 = zIsProtected && overrideOn();
+            if (!z && (isSystemApp(str) || BridgeControl.REFUSE_DESTRUCTIVE.contains(str))) {
+                z3 = true;
             }
-            BridgeCall call = () -> BridgeControl.setAppEnabled(
-                    this, BridgeControl.ORIGIN_UI, pkg, targetEnabled);
-            if (restoreEntry != null) {
-                confirmRestore(strong, title, body,
-                        targetEnabled ? "Enable" : "Disable",
-                        restoreEntry, call, null);
+            if (zIsProtected && z4) {
+                if (z) {
+                    strDisableConfirmBody = ProtectedOverride.enableConfirmBody(str);
+                } else {
+                    strDisableConfirmBody = ProtectedOverride.disableConfirmBody(str);
+                }
+                str2 = strDisableConfirmBody;
+                z2 = true;
             } else {
-                Draft draft = draft("SET_APP_ENABLED", targetName(pkg),
-                        String.valueOf(currentlyEnabled), String.valueOf(targetEnabled),
-                        pkg, null, null, null);
-                confirmJournaled(strong, title, body,
-                        targetEnabled ? "Enable" : "Disable", draft, call);
+                String str4 = "The app becomes available to open and run again.";
+                if (zIsProtected) {
+                    String strRefuseReason = ProcessRules.refuseReason(str);
+                    if (!z) {
+                        str4 = "The app is disabled: it cannot run until re-enabled. Its data is not deleted.";
+                    }
+                    str2 = "The bridge will refuse this — " + strRefuseReason + " Turn on the Protected packages switch to allow disabling protected packages.\n\n" + str4;
+                    z2 = z3;
+                } else {
+                    if (!z) {
+                        str4 = "The app is disabled: it cannot run until re-enabled. Its data is not deleted.";
+                    }
+                    z2 = z3;
+                    str2 = str4;
+                }
+            }
+            BridgeCall bridgeCall = new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda91
+                @Override // app.control.launcher.DeepControlActivity.BridgeCall
+                public final ShellBridgeClient.Response run() {
+                    return DeepControlActivity.this.lambda$enableDisableFlow$102(str, z);
+                }
+            };
+            if (entry != null) {
+                confirmRestore(z2, str3, str2, z ? "Enable" : "Disable", entry, bridgeCall, null);
+            } else {
+                confirmJournaled(z2, str3, str2, z ? "Enable" : "Disable", draft(ProtectedOverride.OVERRIDE_OP, targetName(str), String.valueOf(zPackageEnabled), String.valueOf(z), str, null, null, null), bridgeCall);
             }
         } catch (Exception e) {
-            Toast.makeText(this, "That package is not installed.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "That package is not installed.", 1).show();
         }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$enableDisableFlow$101(String str, boolean z) {
+        return BridgeControl.setAppEnabled(this, BridgeControl.ORIGIN_UI, str, z);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$enableDisableFlow$102(String str, boolean z) {
+        return BridgeControl.setAppEnabled(this, BridgeControl.ORIGIN_UI, str, z);
     }
 
     private void chooseTimeout() {
-        String[] labels = {"30 seconds", "1 minute", "2 minutes", "5 minutes", "10 minutes", "30 minutes"};
-        String[] values = {"30000", "60000", "120000", "300000", "600000", "1800000"};
-        new AlertDialog.Builder(this)
-                .setTitle("Screen timeout")
-                .setItems(labels, (d, which) -> {
-                    String value = values[which];
-                    new Thread(() -> {
-                        ShellBridgeClient.Response r = ShellBridgeClient.settingGet(
-                                this, "system", "screen_off_timeout");
-                        final String readBack = r.ok ? r.text.trim() : null;
-                        ui.post(() -> {
-                            String previous = readBack == null || "null".equals(readBack)
-                                    ? null : readBack;
-                            String reason = readBack == null
-                                    ? "The previous value could not be read."
-                                    : "The setting was not set before this app changed it — "
-                                    + "restoring it would need a delete the bridge does not offer.";
-                            Draft draft = draft("SET_LAUNCHER_SETTING", "Screen timeout",
-                                    previous, value, reason,
-                                    null, "system", "screen_off_timeout", null);
-                            confirmJournaled(false,
-                                    "Set the screen timeout to " + labels[which] + "?",
-                                    "This is the one named system setting exposed on this screen.",
-                                    "Set timeout", draft,
-                                    () -> BridgeControl.setLauncherSetting(this, BridgeControl.ORIGIN_UI,
-                                            "screen_off_timeout", value));
-                        });
-                    }, "bridge-setting-read").start();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+        final String[] strArr = {"30 seconds", "1 minute", "2 minutes", "5 minutes", "10 minutes", "30 minutes"};
+        final String[] strArr2 = {"30000", "60000", "120000", "300000", "600000", "1800000"};
+        Ui.dialogBuilder(this).setTitle("Screen timeout").setItems(strArr, new DialogInterface.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda10
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i) {
+                DeepControlActivity.this.lambda$chooseTimeout$106(strArr2, strArr, dialogInterface, i);
+            }
+        }).setNegativeButton("Cancel", (DialogInterface.OnClickListener) null).show();
     }
 
-    // ---- v1.35: Apps ----
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$chooseTimeout$106(String[] strArr, final String[] strArr2, DialogInterface dialogInterface, final int i) {
+        final String str = strArr[i];
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda31
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$chooseTimeout$105(str, strArr2, i);
+            }
+        }, "bridge-setting-read").start();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$chooseTimeout$105(final String str, final String[] strArr, final int i) {
+        ShellBridgeClient.Response response = ShellBridgeClient.settingGet(this, "system", "screen_off_timeout");
+        final String strTrim = response.ok ? response.text.trim() : null;
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda200
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$chooseTimeout$104(strTrim, str, strArr, i);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$chooseTimeout$104(String str, final String str2, String[] strArr, int i) {
+        String str3;
+        String str4 = (str == null || "null".equals(str)) ? null : str;
+        if (str == null) {
+            str3 = "The previous value could not be read.";
+        } else {
+            str3 = "The setting was not set before this app changed it — restoring it would need a delete the bridge does not offer.";
+        }
+        confirmJournaled(false, "Set the screen timeout to " + strArr[i] + "?", "This is the one named system setting exposed on this screen.", "Set timeout", draft(ChangeJournal.OP_LAUNCHER_SETTING, "Screen timeout", str4, str2, str3, null, "system", "screen_off_timeout", null), new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda72
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$chooseTimeout$103(str2);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$chooseTimeout$103(String str) {
+        return BridgeControl.setLauncherSetting(this, BridgeControl.ORIGIN_UI, "screen_off_timeout", str);
+    }
 
     private void uninstallTarget() {
-        String pkg = targetPackage();
-        if (pkg == null) return;
-        boolean strong = isSystemApp(pkg)
-                || BridgeControl.REFUSE_DESTRUCTIVE.contains(pkg);
-        Draft draft = draft("UNINSTALL_USER", targetName(pkg),
-                "installed", "removed", pkg, null, null, null);
-        confirmJournaled(strong, "Uninstall " + targetName(pkg) + " for user 0?",
-                "This removes the app for the owner user only. Its files stay on the phone, "
-                + "and Restore (below) brings it back. The app's data for user 0 is removed.",
-                "Uninstall", draft,
-                () -> BridgeControl.uninstallUser(this, BridgeControl.ORIGIN_UI, pkg),
-                this::loadRemoved);
-    }
-
-    private void suspendTarget(boolean suspend) {
-        String pkg = targetPackage();
-        if (pkg == null) return;
-        // No read op reports whether an app is suspended, so
-        // the before-value is unknown and the entry is
-        // unrestorable — the copy points at the manual inverse.
-        Draft draft = draft(suspend ? "SUSPEND_APP" : "UNSUSPEND_APP",
-                targetName(pkg), null, suspend ? "suspended" : "unsuspended",
-                "Whether the app was suspended before could not be read — "
-                + "use Suspend / Unsuspend here to change it.",
-                pkg, null, null, null);
-        confirmJournaled(false, (suspend ? "Suspend " : "Unsuspend ") + targetName(pkg) + "?",
-                suspend
-                        ? "A suspended app cannot run until it is unsuspended. Some builds "
-                        + "refuse suspending — a refusal is reported with Android's own words."
-                        : "The app can run again.",
-                suspend ? "Suspend" : "Unsuspend", draft,
-                () -> BridgeControl.suspendApp(this, BridgeControl.ORIGIN_UI, pkg, suspend));
-    }
-
-    /** The removed-apps list: packages present on the device
-     *  but uninstalled for user 0, each with a Restore action.
-     *  Loads on demand, never polls. */
-    private void loadRemoved() {
-        removedStatus.setText("Loading…");
-        removedRows.removeAllViews();
-        new Thread(() -> {
-            ShellBridgeClient.Response r = ShellBridgeClient.listRemoved(this);
-            List<String> removed = new ArrayList<>();
-            String error = null;
-            if (!r.ok) {
-                error = r.error;
-            } else if (!r.text.trim().isEmpty()) {
-                for (String line : r.text.split("\\n")) {
-                    String pkg = line.trim();
-                    if (!pkg.isEmpty()) removed.add(pkg);
-                }
+        final String strTargetPackage = targetPackage();
+        if (strTargetPackage == null) {
+            return;
+        }
+        confirmJournaled(isSystemApp(strTargetPackage) || BridgeControl.REFUSE_DESTRUCTIVE.contains(strTargetPackage), "Uninstall " + targetName(strTargetPackage) + " for user 0?", "This removes the app for the owner user only. Its files stay on the phone, and Restore (below) brings it back. The app's data for user 0 is removed.", "Uninstall", draft("UNINSTALL_USER", targetName(strTargetPackage), "installed", "removed", strTargetPackage, null, null, null), new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda12
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$uninstallTarget$107(strTargetPackage);
             }
-            final List<String> done = removed;
-            final String err = error;
-            ui.post(() -> {
-                if (err != null) {
-                    removedStatus.setText("Removed apps are unavailable.\n" + err);
-                    return;
-                }
-                if (done.isEmpty()) {
-                    removedStatus.setText("No apps are removed for user 0.");
-                    return;
-                }
-                removedStatus.setText(done.size() + " removed app"
-                        + (done.size() == 1 ? "" : "s") + " — Restore brings one back.");
-                for (String pkg : done) removedRows.addView(removedRowView(pkg));
-            });
+        }, new DeepControlActivity$$ExternalSyntheticLambda13(this));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$uninstallTarget$107(String str) {
+        return BridgeControl.uninstallUser(this, BridgeControl.ORIGIN_UI, str);
+    }
+
+    private void suspendTarget(final boolean z) {
+        String str;
+        final String strTargetPackage = targetPackage();
+        if (strTargetPackage == null) {
+            return;
+        }
+        Draft draft = draft(z ? "SUSPEND_APP" : "UNSUSPEND_APP", targetName(strTargetPackage), null, z ? "suspended" : "unsuspended", "Whether the app was suspended before could not be read — use Suspend / Unsuspend here to change it.", strTargetPackage, null, null, null);
+        String str2 = (z ? "Suspend " : "Unsuspend ") + targetName(strTargetPackage) + "?";
+        if (z) {
+            str = "A suspended app cannot run until it is unsuspended. Some builds refuse suspending — a refusal is reported with Android's own words.";
+        } else {
+            str = "The app can run again.";
+        }
+        confirmJournaled(false, str2, str, z ? "Suspend" : "Unsuspend", draft, new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda219
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$suspendTarget$108(strTargetPackage, z);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$suspendTarget$108(String str, boolean z) {
+        return BridgeControl.suspendApp(this, BridgeControl.ORIGIN_UI, str, z);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void loadRemoved() {
+        this.removedStatus.setText("Loading…");
+        this.removedRows.removeAllViews();
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda89
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$loadRemoved$110();
+            }
         }, "bridge-removed").start();
     }
 
-    private View removedRowView(String pkg) {
-        LinearLayout row = Ui.row(this);
-        TextView label = Ui.text(this, InstalledApps.label(this, pkg) + "\n" + pkg, 14, Ui.TEXT);
-        label.setTypeface(Typeface.MONOSPACE);
-        row.addView(label);
-        Button restore = Ui.smallButton(this, "Restore");
-        restore.setOnClickListener(v -> confirm(false, "Restore " + pkg + " for user 0?",
-                "The app becomes available to open and run again.",
-                "Restore",
-                () -> BridgeControl.installExisting(this, BridgeControl.ORIGIN_UI, pkg),
-                this::loadRemoved));
-        row.addView(restore);
-        return row;
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadRemoved$110() {
+        final String str;
+        ShellBridgeClient.Response responseListRemoved = ShellBridgeClient.listRemoved(this);
+        final ArrayList arrayList = new ArrayList();
+        if (!responseListRemoved.ok) {
+            str = responseListRemoved.error;
+        } else {
+            if (!responseListRemoved.text.trim().isEmpty()) {
+                for (String str2 : responseListRemoved.text.split("\\n")) {
+                    String strTrim = str2.trim();
+                    if (!strTrim.isEmpty()) {
+                        arrayList.add(strTrim);
+                    }
+                }
+            }
+            str = null;
+        }
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda198
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$loadRemoved$109(str, arrayList);
+            }
+        });
     }
 
-    // ---- v1.35: APK install ----
-
-    /** Pick an APK with the system file picker. Nothing is
-     *  downloaded and no URL is involved: the user picks a
-     *  file already on the phone. */
-    private void pickApk() {
-        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        pick.addCategory(Intent.CATEGORY_OPENABLE);
-        pick.setType(APK_MIME);
-        try {
-            startActivityForResult(pick, REQ_PICK_APK);
-        } catch (Exception e) {
-            Toast.makeText(this, "No file picker is available on this phone.",
-                    Toast.LENGTH_LONG).show();
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadRemoved$109(String str, List list) {
+        if (str != null) {
+            this.removedStatus.setText("Removed apps are unavailable.\n" + str);
+            return;
+        }
+        if (list.isEmpty()) {
+            this.removedStatus.setText("No apps are removed for user 0.");
+            return;
+        }
+        this.removedStatus.setText(list.size() + " removed app" + (list.size() == 1 ? "" : "s") + " — Restore brings one back.");
+        Iterator it = list.iterator();
+        while (it.hasNext()) {
+            this.removedRows.addView(removedRowView((String) it.next()));
         }
     }
 
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQ_PICK_APK || resultCode != Activity.RESULT_OK || data == null) return;
-        Uri picked = data.getData();
-        if (picked == null) return;
-        prepareStagedApk(picked);
+    private View removedRowView(final String str) {
+        LinearLayout linearLayoutRow = Ui.row(this);
+        TextView textViewText = Ui.text(this, InstalledApps.label(this, str) + StringUtils.LF + str, 14.0f, Ui.TEXT);
+        textViewText.setTypeface(Typeface.MONOSPACE);
+        linearLayoutRow.addView(textViewText);
+        Button buttonSmallButton = Ui.smallButton(this, "Restore");
+        buttonSmallButton.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda207
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$removedRowView$112(str, view);
+            }
+        });
+        linearLayoutRow.addView(buttonSmallButton);
+        return linearLayoutRow;
     }
 
-    /**
-     * Stage a picked APK for the bridge. The file is copied
-     * twice, both by the app: once to its own cache, where
-     * PackageManager reads the package it declares (a file
-     * that is not an APK is refused here, before anything is
-     * staged), and once to the app's own Downloads entry with
-     * a random token name, which is the one path shape the
-     * bridge installs from. App-private storage cannot be
-     * the staging spot: the shell user cannot read it. The
-     * staged file is deleted after the attempt, or on cancel.
-     */
-    private void prepareStagedApk(Uri picked) {
-        scrollToResult();
-        output.setText("Install an APK file\n\nReading the picked file…");
-        new Thread(() -> {
-            String error = null;
-            File cache = null;
-            Uri staged = null;
-            String stagedPath = null;
-            String pkg = null;
-            String version = null;
-            String displayName = null;
-            try {
-                cache = new File(getCacheDir(), "inspect-" + System.currentTimeMillis() + ".apk");
-                try (InputStream in = getContentResolver().openInputStream(picked);
-                     OutputStream out = new FileOutputStream(cache)) {
-                    if (in == null) throw new Exception("The picked file could not be opened.");
-                    byte[] buf = new byte[8192];
-                    int n;
-                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                }
-                PackageInfo info = getPackageManager().getPackageArchiveInfo(
-                        cache.getAbsolutePath(), 0);
-                if (info == null || info.packageName == null) {
-                    throw new Exception("That file is not an Android package (APK).");
-                }
-                pkg = info.packageName;
-                version = info.versionName;
-                byte[] rand = new byte[8];
-                new SecureRandom().nextBytes(rand);
-                StringBuilder token = new StringBuilder(16);
-                for (byte b : rand) token.append(String.format("%02x", b & 0xff));
-                String fileName = BridgeOps.stageFileName(token.toString());
-                ContentValues values = new ContentValues();
-                values.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
-                values.put(MediaStore.MediaColumns.MIME_TYPE, APK_MIME);
-                values.put(MediaStore.MediaColumns.RELATIVE_PATH,
-                        Environment.DIRECTORY_DOWNLOADS);
-                staged = getContentResolver().insert(
-                        MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-                if (staged == null) throw new Exception("The staged copy could not be created.");
-                try (InputStream in = new java.io.FileInputStream(cache);
-                     OutputStream out = getContentResolver().openOutputStream(staged)) {
-                    if (out == null) throw new Exception("The staged copy could not be written.");
-                    byte[] buf = new byte[8192];
-                    int n;
-                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                }
-                stagedPath = "/sdcard/Download/" + fileName;
-                displayName = fileName;
-            } catch (Exception e) {
-                error = e.getMessage() == null ? "The file could not be prepared." : e.getMessage();
-                if (staged != null) {
-                    try {
-                        getContentResolver().delete(staged, null, null);
-                    } catch (Exception ignored) {
-                    }
-                }
-                if (cache != null) cache.delete();
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$removedRowView$112(final String str, View view) {
+        confirm(false, "Restore " + str + " for user 0?", "The app becomes available to open and run again.", "Restore", new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda55
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$removedRowView$111(str);
             }
-            final String err = error;
-            final Uri stagedUri = staged;
-            final File cacheFile = cache;
-            final String path = stagedPath;
-            final String packageName = pkg;
-            final String versionName = version;
-            final String shownName = displayName;
-            ui.post(() -> {
-                if (err != null) {
-                    output.setText("Install an APK file\n\nRefused / failed: " + err);
-                    return;
+        }, new DeepControlActivity$$ExternalSyntheticLambda13(this));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$removedRowView$111(String str) {
+        return BridgeControl.installExisting(this, BridgeControl.ORIGIN_UI, str);
+    }
+
+    private void pickApk() {
+        Intent intent = new Intent("android.intent.action.OPEN_DOCUMENT");
+        intent.addCategory("android.intent.category.OPENABLE");
+        intent.setType("application/vnd.android.package-archive");
+        intent.putExtra("android.intent.extra.ALLOW_MULTIPLE", true);
+        try {
+            startActivityForResult(intent, REQ_PICK_APK);
+        } catch (Exception e) {
+            Toast.makeText(this, "No file picker is available on this phone.", 1).show();
+        }
+    }
+
+    @Override // android.app.Activity
+    protected void onActivityResult(int i, int i2, Intent intent) {
+        super.onActivityResult(i, i2, intent);
+        if (i != REQ_PICK_APK || i2 != -1 || intent == null) {
+            return;
+        }
+        ArrayList<Uri> arrayList = new ArrayList<>();
+        if (intent.getClipData() != null) {
+            for (int i3 = 0; i3 < intent.getClipData().getItemCount(); i3++) {
+                Uri uri = intent.getClipData().getItemAt(i3).getUri();
+                if (uri != null) {
+                    arrayList.add(uri);
                 }
-                stagedApkUri = stagedUri;
-                stagedCacheFile = cacheFile;
-                stagedApkPath = path;
-                stagedApkPkg = packageName;
-                new AlertDialog.Builder(this)
-                        .setTitle("Install this APK?")
-                        .setMessage("File: " + shownName + "\nPackage: " + packageName
-                                + (versionName == null ? "" : "\nVersion: " + versionName)
-                                + "\n\nThe bridge will install it with `pm install -r`. "
-                                + "An existing install of the same package is replaced. "
-                                + "This attempt will be written to the audit log.")
-                        .setNegativeButton("Cancel", (d, w) -> discardStagedApk())
-                        .setOnCancelListener(d -> discardStagedApk())
-                        .setPositiveButton("Install", (d, w) -> installStagedApk())
-                        .show();
-            });
+            }
+        }
+        if (arrayList.isEmpty() && intent.getData() != null) {
+            arrayList.add(intent.getData());
+        }
+        if (arrayList.isEmpty()) {
+            return;
+        }
+        if (arrayList.size() != 1) {
+            prepareStagedApkSet(arrayList);
+        } else {
+            prepareStagedApk(arrayList.get(0));
+        }
+    }
+
+    private void prepareStagedApk(final Uri uri) {
+        scrollToResult();
+        this.output.setText("Install an APK file\n\nReading the picked file…");
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda35
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$prepareStagedApk$117(uri);
+            }
         }, "bridge-stage-apk").start();
     }
 
-    private void installStagedApk() {
-        final String path = stagedApkPath;
-        final String pkg = stagedApkPkg;
-        Draft draft = cannotUndoDraft("INSTALL_APK", pkg,
-                "An installed app can only be removed with Uninstall — "
-                + "there is no undo that restores the previous state.",
-                pkg, null, null, null);
-        runJournaled("Install " + pkg, draft,
-                () -> BridgeControl.installApk(this, BridgeControl.ORIGIN_UI, path, pkg),
-                this::discardStagedApk);
-    }
-
-    /** Delete the staged copy and the cache copy. Runs after
-     *  the install attempt, and when the user cancels. */
-    private void discardStagedApk() {
-        if (stagedApkUri != null) {
-            try {
-                getContentResolver().delete(stagedApkUri, null, null);
-            } catch (Exception ignored) {
-            }
-            stagedApkUri = null;
-        }
-        if (stagedCacheFile != null) {
-            stagedCacheFile.delete();
-            stagedCacheFile = null;
-        }
-        stagedApkPath = null;
-        stagedApkPkg = null;
-    }
-
-    // ---- v1.35: Display ----
-
-    /** Load the display state, the eight governed settings,
-     *  and the night mode — one background thread, sequential
-     *  reads, each row updated as its read lands. The first
-     *  successful display read records the originals in prefs
-     *  (never overwritten after that). */
-    private void loadDisplay() {
-        wmStatus.setText("Loading…");
-        nightStatus.setText("Night mode: loading…");
-        for (TextView v : settingValues) v.setText("…");
-        new Thread(() -> {
-            ShellBridgeClient.Response wm = ShellBridgeClient.wmGet(this);
-            final BridgeOps.WmState state = wm.ok ? BridgeOps.parseWmState(wm.text) : null;
-            final String wmError = wm.ok ? null : wm.error;
-            if (state != null) recordOriginals(state);
-            ui.post(() -> {
-                lastWmState = state;
-                if (state == null) {
-                    wmStatus.setText("Display state is unavailable.\n" + wmError);
-                } else {
-                    wmStatus.setText("Size: " + BridgeOps.wmDisplay(
-                            new BridgeOps.WmValue(state.sizePhysical, state.sizeOverride, ""),
-                            "could not be read")
-                            + "\nDensity: " + BridgeOps.wmDisplay(
-                            new BridgeOps.WmValue(state.densityPhysical, state.densityOverride, ""),
-                            "could not be read")
-                            + "\nOverscan: " + (state.overscan == null
-                            ? "could not be read" : state.overscan));
+    /* JADX INFO: Access modifiers changed from: private */
+    // M2: reconstructed from dex294 bytecode. jadx duplicated the common
+    // error/post tail into the try-with-resources catch blocks (WARN
+    // B:104/B:105/B:112/B:132 EXC_TOP_SPLITTER, multi-variable type
+    // inference failed), dropping the catch variable (e) and leaving the
+    // e3/e4/e6 error paths with no UI post at all. Bytecode is one
+    // try/catch around the whole staging, then a single post: on success
+    // error=null and stage/path are set; on error the staged Uri is
+    // deleted best-effort, the cache file is deleted, stage/path are
+    // null, and pkg/version keep whatever was read before the failure.
+    public /* synthetic */ void lambda$prepareStagedApk$117(Uri uri) {
+        File file = null;
+        String pkg = null;
+        String version = null;
+        String stageName = null;
+        String path = null;
+        Uri stagedUri = null;
+        String error = null;
+        try {
+            file = new File(getCacheDir(), "inspect-" + System.currentTimeMillis() + ".apk");
+            try (InputStream inputStreamOpenInputStream = getContentResolver().openInputStream(uri);
+                 FileOutputStream fileOutputStream = new FileOutputStream(file)) {
+                if (inputStreamOpenInputStream == null) {
+                    throw new Exception("The picked file could not be opened.");
                 }
-                updateOriginalsLine();
-            });
-            for (int i = 0; i < BridgeOps.SETTINGS.length; i++) {
-                final int index = i;
-                BridgeOps.SettingDef def = BridgeOps.SETTINGS[i];
-                ShellBridgeClient.Response r = ShellBridgeClient.settingGet(
-                        this, def.namespace, def.key);
-                final String shown = r.ok
-                        ? BridgeOps.settingDisplay(def, r.text)
-                        : "unavailable";
-                ui.post(() -> settingValues[index].setText(shown));
-            }
-            ShellBridgeClient.Response night = ShellBridgeClient.nightGet(this);
-            final String nightShown = night.ok
-                    ? BridgeOps.nightModeDisplay(night.text.trim()) : "unavailable";
-            ui.post(() -> nightStatus.setText("Night mode: " + nightShown));
-        }, "bridge-display").start();
-    }
-
-    /** Record the originals once, from the first readable
-     *  state: the EFFECTIVE values (override when one is in
-     *  force, else physical). A later read never overwrites
-     *  them — they are the state before Control changed
-     *  anything. */
-    private void recordOriginals(BridgeOps.WmState state) {
-        android.content.SharedPreferences prefs = Prefs.get(this);
-        if (prefs.contains(Prefs.KEY_WM_ORIGINAL_SIZE)) return;
-        String size = state.sizeOverride != null ? state.sizeOverride : state.sizePhysical;
-        String density = state.densityOverride != null
-                ? state.densityOverride : state.densityPhysical;
-        android.content.SharedPreferences.Editor edit = prefs.edit();
-        if (size != null) edit.putString(Prefs.KEY_WM_ORIGINAL_SIZE, size);
-        if (density != null) edit.putString(Prefs.KEY_WM_ORIGINAL_DENSITY, density);
-        if (state.overscan != null) edit.putString(Prefs.KEY_WM_ORIGINAL_OVERSCAN, state.overscan);
-        edit.apply();
-    }
-
-    private void updateOriginalsLine() {
-        android.content.SharedPreferences prefs = Prefs.get(this);
-        String size = prefs.getString(Prefs.KEY_WM_ORIGINAL_SIZE, null);
-        String density = prefs.getString(Prefs.KEY_WM_ORIGINAL_DENSITY, null);
-        String overscan = prefs.getString(Prefs.KEY_WM_ORIGINAL_OVERSCAN, null);
-        boolean haveAny = size != null || density != null || overscan != null;
-        wmResetButton.setEnabled(haveAny);
-        wmOriginals.setText(haveAny
-                ? "Originals: size " + (size == null ? "?" : size)
-                + " · density " + (density == null ? "?" : density)
-                + " · overscan " + (overscan == null ? "?" : overscan)
-                : "No originals recorded yet — they are recorded on the first successful read.");
-    }
-
-    /** Reset restores exactly the recorded originals, one set
-     *  per recorded value, with no confirm: it restores the
-     *  known-good state. Values that were never recorded are
-     *  skipped and named. */
-    private void resetDisplay() {
-        android.content.SharedPreferences prefs = Prefs.get(this);
-        final String size = prefs.getString(Prefs.KEY_WM_ORIGINAL_SIZE, null);
-        final String density = prefs.getString(Prefs.KEY_WM_ORIGINAL_DENSITY, null);
-        final String overscan = prefs.getString(Prefs.KEY_WM_ORIGINAL_OVERSCAN, null);
-        scrollToResult();
-        output.setText("Reset display to originals\n\nWorking…");
-        new Thread(() -> {
-            StringBuilder report = new StringBuilder();
-            if (size != null) {
-                String[] wh = size.split("x");
-                ShellBridgeClient.Response r;
-                try {
-                    r = BridgeControl.wmSetSize(this, BridgeControl.ORIGIN_UI,
-                            Integer.parseInt(wh[0]), Integer.parseInt(wh[1]));
-                } catch (Exception e) {
-                    r = null;
+                byte[] bArr = new byte[8192];
+                while (true) {
+                    int i = inputStreamOpenInputStream.read(bArr);
+                    if (i <= 0) {
+                        break;
+                    }
+                    fileOutputStream.write(bArr, 0, i);
                 }
-                report.append("Size: ").append(r == null ? "recorded value unreadable"
-                        : r.ok ? r.text : "failed: " + r.error).append("\n");
-            } else {
-                report.append("Size: no original recorded — skipped.\n");
             }
-            if (density != null) {
-                ShellBridgeClient.Response r;
-                try {
-                    r = BridgeControl.wmSetDensity(this, BridgeControl.ORIGIN_UI,
-                            Integer.parseInt(density));
-                } catch (Exception e) {
-                    r = null;
+            String[] strArrManifestPackageSplit = manifestPackageSplit(file);
+            if (strArrManifestPackageSplit != null && strArrManifestPackageSplit[1] != null && !strArrManifestPackageSplit[1].isEmpty()) {
+                throw new Exception("That file is a split APK (" + strArrManifestPackageSplit[0] + ", split " + strArrManifestPackageSplit[1] + "). A lone split cannot install -- Android needs the base APK + every split together in one session. Pick the whole set at once (long-press to multi-select), or use the Repackage screen's install buttons, which always send base+splits together.");
+            }
+            PackageInfo packageArchiveInfo = getPackageManager().getPackageArchiveInfo(file.getAbsolutePath(), 0);
+            if (packageArchiveInfo == null || packageArchiveInfo.packageName == null) {
+                throw new Exception("That file is not an Android package (APK).");
+            }
+            pkg = packageArchiveInfo.packageName;
+            version = packageArchiveInfo.versionName;
+            byte[] bArr2 = new byte[8];
+            new SecureRandom().nextBytes(bArr2);
+            StringBuilder sb = new StringBuilder(16);
+            for (int i2 = 0; i2 < 8; i2++) {
+                sb.append(String.format("%02x", Integer.valueOf(bArr2[i2] & 255)));
+            }
+            stageName = BridgeOps.stageFileName(sb.toString());
+            ContentValues contentValues = new ContentValues();
+            contentValues.put("_display_name", stageName);
+            contentValues.put("mime_type", "application/vnd.android.package-archive");
+            contentValues.put("relative_path", Environment.DIRECTORY_DOWNLOADS);
+            stagedUri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, contentValues);
+            if (stagedUri == null) {
+                throw new Exception("The staged copy could not be created.");
+            }
+            try (FileInputStream fileInputStream = new FileInputStream(file);
+                 OutputStream outputStreamOpenOutputStream = getContentResolver().openOutputStream(stagedUri)) {
+                if (outputStreamOpenOutputStream == null) {
+                    throw new Exception("The staged copy could not be written.");
                 }
-                report.append("Density: ").append(r == null ? "recorded value unreadable"
-                        : r.ok ? r.text : "failed: " + r.error).append("\n");
-            } else {
-                report.append("Density: no original recorded — skipped.\n");
-            }
-            if (overscan != null) {
-                String[] parts = overscan.split(",");
-                ShellBridgeClient.Response r;
-                try {
-                    r = BridgeControl.wmSetOverscan(this, BridgeControl.ORIGIN_UI,
-                            Integer.parseInt(parts[0]), Integer.parseInt(parts[1]),
-                            Integer.parseInt(parts[2]), Integer.parseInt(parts[3]));
-                } catch (Exception e) {
-                    r = null;
+                byte[] bArr3 = new byte[8192];
+                while (true) {
+                    int i3 = fileInputStream.read(bArr3);
+                    if (i3 <= 0) {
+                        break;
+                    }
+                    outputStreamOpenOutputStream.write(bArr3, 0, i3);
                 }
-                report.append("Overscan: ").append(r == null ? "recorded value unreadable"
-                        : r.ok ? r.text : "failed: " + r.error).append("\n");
-            } else {
-                report.append("Overscan: no original recorded — skipped.\n");
             }
-            final String done = report.toString();
-            ui.post(() -> {
-                output.setText("Reset display to originals\n\n" + done);
-                ping();
-                loadDisplay();
-            });
-        }, "bridge-control").start();
-    }
-
-    private void setWmSize() {
-        new Thread(() -> {
-            ShellBridgeClient.Response r = ShellBridgeClient.wmGet(this);
-            final BridgeOps.WmState fresh = r.ok ? BridgeOps.parseWmState(r.text) : null;
-            ui.post(() -> setWmSizeWith(fresh));
-        }, "bridge-display").start();
-    }
-
-    /** Size dialog prefilled from a FRESH read, so the journal
-     *  entry carries the true before-value. */
-    private void setWmSizeWith(BridgeOps.WmState fresh) {
-        String current = fresh == null ? null
-                : fresh.sizeOverride != null ? fresh.sizeOverride
-                : fresh.sizePhysical;
-        int curW = 1080;
-        int curH = 2400;
-        if (current != null && current.contains("x")) {
-            try {
-                String[] wh = current.split("x");
-                curW = Integer.parseInt(wh[0]);
-                curH = Integer.parseInt(wh[1]);
-            } catch (Exception ignored) {
-            }
-        }
-        LinearLayout box = Ui.column(this);
-        int p = Ui.dp(this, 18);
-        box.setPadding(p, p, p, p);
-        EditText widthInput = Ui.input(this, "Width");
-        widthInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        widthInput.setText(String.valueOf(curW));
-        box.addView(widthInput);
-        EditText heightInput = Ui.input(this, "Height");
-        heightInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        heightInput.setText(String.valueOf(curH));
-        box.addView(heightInput);
-        new AlertDialog.Builder(this)
-                .setTitle("Display size")
-                .setView(box)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Set size", (d, w) -> {
-                    int width;
-                    int height;
-                    try {
-                        width = Integer.parseInt(widthInput.getText().toString().trim());
-                        height = Integer.parseInt(heightInput.getText().toString().trim());
-                    } catch (Exception e) {
-                        Toast.makeText(this, "Width and height must be whole numbers.",
-                                Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    if (!BridgeOps.validSize(width, height)) {
-                        Toast.makeText(this, "Size is outside the allowed range.",
-                                Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    Draft draft = draft("WM_SET_SIZE", "Display size",
-                            current, width + "x" + height, null, null, null, null);
-                    confirmJournaled(false, "Set the display size to " + width + "x" + height + "?",
-                            "The screen resolution changes at once. If the screen looks wrong, "
-                            + "use Reset to originals.",
-                            "Set size", draft,
-                            () -> BridgeControl.wmSetSize(this, BridgeControl.ORIGIN_UI,
-                                    width, height),
-                            this::loadDisplay);
-                })
-                .show();
-    }
-
-    private void setWmDensity() {
-        new Thread(() -> {
-            ShellBridgeClient.Response r = ShellBridgeClient.wmGet(this);
-            final BridgeOps.WmState fresh = r.ok ? BridgeOps.parseWmState(r.text) : null;
-            ui.post(() -> setWmDensityWith(fresh));
-        }, "bridge-display").start();
-    }
-
-    private void setWmDensityWith(BridgeOps.WmState fresh) {
-        String current = fresh == null ? null
-                : fresh.densityOverride != null ? fresh.densityOverride
-                : fresh.densityPhysical;
-        LinearLayout box = Ui.column(this);
-        int p = Ui.dp(this, 18);
-        box.setPadding(p, p, p, p);
-        EditText densityInput = Ui.input(this, "Density, 120–640");
-        densityInput.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        if (current != null) densityInput.setText(current);
-        box.addView(densityInput);
-        new AlertDialog.Builder(this)
-                .setTitle("Display density")
-                .setView(box)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Set density", (d, w) -> {
-                    int density;
-                    try {
-                        density = Integer.parseInt(densityInput.getText().toString().trim());
-                    } catch (Exception e) {
-                        Toast.makeText(this, "Density must be a whole number.",
-                                Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    if (!BridgeOps.validDensity(density)) {
-                        Toast.makeText(this, "Density must be 120–640.",
-                                Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    Draft draft = draft("WM_SET_DENSITY", "Display density",
-                            current, String.valueOf(density), null, null, null, null);
-                    confirmJournaled(false, "Set the display density to " + density + "?",
-                            "Text and icons scale at once. If the screen looks wrong, "
-                            + "use Reset to originals.",
-                            "Set density", draft,
-                            () -> BridgeControl.wmSetDensity(this, BridgeControl.ORIGIN_UI, density),
-                            this::loadDisplay);
-                })
-                .show();
-    }
-
-    private void setWmOverscan() {
-        new Thread(() -> {
-            ShellBridgeClient.Response r = ShellBridgeClient.wmGet(this);
-            final BridgeOps.WmState fresh = r.ok ? BridgeOps.parseWmState(r.text) : null;
-            ui.post(() -> setWmOverscanWith(fresh));
-        }, "bridge-display").start();
-    }
-
-    private void setWmOverscanWith(BridgeOps.WmState fresh) {
-        int[] cur = {0, 0, 0, 0};
-        if (fresh != null && fresh.overscan != null) {
-            String[] parts = fresh.overscan.split(",");
-            if (parts.length == 4) {
+            path = "/sdcard/Download/" + stageName;
+        } catch (Exception e) {
+            error = e.getMessage() == null ? "The file could not be prepared." : e.getMessage();
+            if (stagedUri != null) {
                 try {
-                    for (int i = 0; i < 4; i++) cur[i] = Integer.parseInt(parts[i]);
+                    getContentResolver().delete(stagedUri, null, null);
                 } catch (Exception ignored) {
                 }
             }
+            if (file != null) {
+                file.delete();
+            }
+            stageName = null;
+            path = null;
         }
-        LinearLayout box = Ui.column(this);
-        int p = Ui.dp(this, 18);
-        box.setPadding(p, p, p, p);
-        String[] hints = {"Left", "Top", "Right", "Bottom"};
-        EditText[] inputs = new EditText[4];
-        for (int i = 0; i < 4; i++) {
-            inputs[i] = Ui.input(this, hints[i] + " (0–500)");
-            inputs[i].setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-            inputs[i].setText(String.valueOf(cur[i]));
-            box.addView(inputs[i]);
+        final String strError = error;
+        final Uri uriStaged = stagedUri;
+        final File fileCache = file;
+        final String strPath = path;
+        final String strPkg = pkg;
+        final String strStageName = stageName;
+        final String strVersion = version;
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda197
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$prepareStagedApk$116(strError, uriStaged, fileCache, strPath, strPkg, strStageName, strVersion);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$prepareStagedApk$116(String str, Uri uri, File file, String str2, String str3, String str4, String str5) {
+        if (str != null) {
+            this.output.setText("Install an APK file\n\nRefused / failed: " + str);
+            return;
         }
-        new AlertDialog.Builder(this)
-                .setTitle("Overscan")
-                .setView(box)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Set overscan", (d, w) -> {
-                    int[] values = new int[4];
-                    try {
-                        for (int i = 0; i < 4; i++) {
-                            values[i] = Integer.parseInt(
-                                    inputs[i].getText().toString().trim());
+        this.stagedApkUri = uri;
+        this.stagedCacheFile = file;
+        this.stagedApkPath = str2;
+        this.stagedApkPkg = str3;
+        Ui.dialogBuilder(this).setTitle("Install this APK?").setMessage("File: " + str4 + "\nPackage: " + str3 + (str5 == null ? "" : "\nVersion: " + str5) + "\n\nThe bridge will install it with `pm install -r`. An existing install of the same package is replaced. This attempt will be written to the audit log.").setNegativeButton("Cancel", new DialogInterface.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda80
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i) {
+                DeepControlActivity.this.lambda$prepareStagedApk$113(dialogInterface, i);
+            }
+        }).setOnCancelListener(new DialogInterface.OnCancelListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda81
+            @Override // android.content.DialogInterface.OnCancelListener
+            public final void onCancel(DialogInterface dialogInterface) {
+                DeepControlActivity.this.lambda$prepareStagedApk$114(dialogInterface);
+            }
+        }).setPositiveButton("Install", new DialogInterface.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda82
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i) {
+                DeepControlActivity.this.lambda$prepareStagedApk$115(dialogInterface, i);
+            }
+        }).show();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$prepareStagedApk$113(DialogInterface dialogInterface, int i) {
+        discardStagedApk();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$prepareStagedApk$114(DialogInterface dialogInterface) {
+        discardStagedApk();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$prepareStagedApk$115(DialogInterface dialogInterface, int i) {
+        installStagedApk();
+    }
+
+    // M2: try-with-resources restored from dex294 bytecode (jadx WARN
+    // B:69 EXC_TOP_SPLITTER left a misplaced close/throw inside the copy
+    // loop, an unreported `throw Throwable`, and an unreachable return).
+    // Any Exception anywhere -> null.
+    private String[] manifestPackageSplit(File file) {
+        try (ZipFile zipFile = new ZipFile(file)) {
+            ZipEntry entry = zipFile.getEntry("AndroidManifest.xml");
+            if (entry == null) {
+                return null;
+            }
+            byte[] byteArray;
+            try (InputStream inputStream = zipFile.getInputStream(entry);
+                 ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream()) {
+                byte[] bArr = new byte[16384];
+                while (true) {
+                    int i = inputStream.read(bArr);
+                    if (i <= 0) {
+                        break;
+                    }
+                    byteArrayOutputStream.write(bArr, 0, i);
+                }
+                byteArray = byteArrayOutputStream.toByteArray();
+            }
+            BinXml.Element elementRoot = BinXml.parse(byteArray).root();
+            if (elementRoot == null) {
+                return null;
+            }
+            BinXml.Attr attr = elementRoot.attr("package");
+            BinXml.Attr attr2 = elementRoot.attr("split");
+            if (attr2 == null) {
+                attr2 = elementRoot.androidAttr("split");
+            }
+            if (attr != null && !attr.displayValue().isEmpty()) {
+                return new String[]{attr.displayValue(), attr2 == null ? null : attr2.displayValue()};
+            }
+            return null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void prepareStagedApkSet(final List<Uri> list) {
+        scrollToResult();
+        this.output.setText("Install APK set (base + splits)\n\nReading " + list.size() + " picked files…");
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda68
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$prepareStagedApkSet$122(list);
+            }
+        }, "bridge-stage-apk-set").start();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    // M2: reconstructed from dex294 bytecode. jadx duplicated the common
+    // error tail into the try-with-resources catch blocks (WARN
+    // B:126/B:127/B:131/B:144), dropping the catch variable (e), leaving
+    // one copy of the tail in the success path of the copy loop, and
+    // swallowing errors in the validation/staging catches with no post.
+    // Bytecode is one try/catch around copy+validate+stage, then a single
+    // post: on error every staged Uri is deleted best-effort, the cache
+    // files are deleted, all three lists are cleared, and pkg/setDesc
+    // keep whatever was computed before the failure (null if earlier).
+    public /* synthetic */ void lambda$prepareStagedApkSet$122(List list) {
+        final ArrayList<File> cacheFiles = new ArrayList<>();
+        final ArrayList<Uri> stagedUris = new ArrayList<>();
+        final ArrayList<String> stagedPaths = new ArrayList<>();
+        String pkg = null;
+        String setDesc = null;
+        String error = null;
+        try {
+            ArrayList<String[]> manifests = new ArrayList<>();
+            for (int i = 0; i < list.size(); i++) {
+                File file = new File(getCacheDir(), "inspect-set-" + System.currentTimeMillis() + "-" + i + ".apk");
+                try (InputStream inputStreamOpenInputStream = getContentResolver().openInputStream((Uri) list.get(i));
+                     FileOutputStream fileOutputStream = new FileOutputStream(file)) {
+                    if (inputStreamOpenInputStream == null) {
+                        throw new Exception("Picked file " + (i + 1) + " could not be opened.");
+                    }
+                    byte[] bArr = new byte[8192];
+                    while (true) {
+                        int i3 = inputStreamOpenInputStream.read(bArr);
+                        if (i3 <= 0) {
+                            break;
                         }
-                    } catch (Exception e) {
-                        Toast.makeText(this, "Overscan values must be whole numbers.",
-                                Toast.LENGTH_LONG).show();
-                        return;
+                        fileOutputStream.write(bArr, 0, i3);
                     }
-                    if (!BridgeOps.validOverscan(values[0], values[1], values[2], values[3])) {
-                        Toast.makeText(this, "Overscan values must be 0–500.",
-                                Toast.LENGTH_LONG).show();
-                        return;
+                }
+                cacheFiles.add(file);
+                String[] strArrManifestPackageSplit = manifestPackageSplit(file);
+                if (strArrManifestPackageSplit == null) {
+                    throw new Exception("Picked file " + (i + 1) + " is not an Android package (no readable AndroidManifest.xml).");
+                }
+                manifests.add(strArrManifestPackageSplit);
+            }
+            HashSet<String> splitNames = new HashSet<>();
+            StringBuilder sb = new StringBuilder();
+            int bases = 0;
+            for (String[] strArr : manifests) {
+                if (pkg == null) {
+                    pkg = strArr[0];
+                } else if (!pkg.equals(strArr[0])) {
+                    throw new Exception("Mixed packages in set: " + pkg + " and " + strArr[0] + " -- one session installs one app (base + its splits).");
+                }
+                if (strArr[1] == null || strArr[1].isEmpty()) {
+                    bases++;
+                    sb.append("base ");
+                } else {
+                    if (!splitNames.add(strArr[1])) {
+                        throw new Exception("Duplicate split " + strArr[1] + " in set -- Android refuses two APKs for one split.");
                     }
-                    final String tuple = values[0] + "," + values[1] + ","
-                            + values[2] + "," + values[3];
-                    Draft draft = draft("WM_SET_OVERSCAN", "Overscan",
-                            fresh == null ? null : fresh.overscan, tuple,
-                            null, null, null, null);
-                    confirmJournaled(false, "Set the overscan to " + tuple + "?",
-                            "The usable screen area shrinks by these margins. If the screen "
-                            + "looks wrong, use Reset to originals.",
-                            "Set overscan", draft,
-                            () -> BridgeControl.wmSetOverscan(this, BridgeControl.ORIGIN_UI,
-                                    values[0], values[1], values[2], values[3]),
-                            this::loadDisplay);
-                })
-                .show();
+                    sb.append(strArr[1]).append(' ');
+                }
+            }
+            if (bases == 0) {
+                throw new Exception("No base APK in the picked set (only splits of " + pkg + "). A lone split cannot install; include the base APK with its splits.");
+            }
+            if (bases > 1) {
+                throw new Exception(bases + " base APKs in the picked set for " + pkg + " -- exactly one base plus its splits.");
+            }
+            setDesc = sb.toString().trim();
+            byte[] bArr2 = new byte[8];
+            new SecureRandom().nextBytes(bArr2);
+            StringBuilder sb2 = new StringBuilder(16);
+            for (int i5 = 0; i5 < 8; i5++) {
+                sb2.append(String.format("%02x", Integer.valueOf(bArr2[i5] & 255)));
+            }
+            String relativePath = Environment.DIRECTORY_DOWNLOADS + "/Control Repack/stage-" + String.valueOf(sb2);
+            for (int i6 = 0; i6 < cacheFiles.size(); i6++) {
+                String stagedName = ArchiveStreamFactory.APK + i6 + ".apk";
+                ContentValues contentValues = new ContentValues();
+                contentValues.put("_display_name", stagedName);
+                contentValues.put("mime_type", "application/vnd.android.package-archive");
+                contentValues.put("relative_path", relativePath);
+                Uri uriInsert = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, contentValues);
+                if (uriInsert == null) {
+                    throw new Exception("Staged copy " + (i6 + 1) + " could not be created.");
+                }
+                stagedUris.add(uriInsert);
+                try (FileInputStream fileInputStream = new FileInputStream(cacheFiles.get(i6));
+                     OutputStream outputStreamOpenOutputStream = getContentResolver().openOutputStream(uriInsert)) {
+                    if (outputStreamOpenOutputStream == null) {
+                        throw new Exception("Staged copy " + (i6 + 1) + " could not be written.");
+                    }
+                    byte[] bArr3 = new byte[8192];
+                    while (true) {
+                        int i7 = fileInputStream.read(bArr3);
+                        if (i7 <= 0) {
+                            break;
+                        }
+                        outputStreamOpenOutputStream.write(bArr3, 0, i7);
+                    }
+                }
+                stagedPaths.add("/sdcard/Download/Control Repack/stage-" + String.valueOf(sb2) + SharePayload.PAGE_PATH + stagedName);
+            }
+        } catch (Exception e) {
+            error = e.getMessage() == null ? "The set could not be prepared." : e.getMessage();
+            for (Uri stagedUri : stagedUris) {
+                try {
+                    getContentResolver().delete(stagedUri, null, null);
+                } catch (Exception ignored) {
+                }
+            }
+            for (File cacheFile : cacheFiles) {
+                cacheFile.delete();
+            }
+            stagedUris.clear();
+            cacheFiles.clear();
+            stagedPaths.clear();
+        }
+        final String strError = error;
+        final String strPkg = pkg;
+        final String strSetDesc = setDesc;
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda230
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$prepareStagedApkSet$121(strError, stagedUris, cacheFiles, stagedPaths, strPkg, strSetDesc);
+            }
+        });
     }
 
-    /** One governed setting: a preset dialog over the fixed
-     *  choices, then the confirm naming old → new. The read
-     *  already taken for the confirm doubles as the journal's
-     *  before-value; an unset-before setting is unrestorable. */
-    private void chooseSetting(BridgeOps.SettingDef def) {
-        String[] labels = new String[def.presets.length];
-        for (int i = 0; i < def.presets.length; i++) labels[i] = def.presets[i][0];
-        new AlertDialog.Builder(this)
-                .setTitle(def.label)
-                .setItems(labels, (d, which) -> {
-                    String value = def.presets[which][1];
-                    String label = def.presets[which][0];
-                    new Thread(() -> {
-                        ShellBridgeClient.Response r = ShellBridgeClient.settingGet(
-                                this, def.namespace, def.key);
-                        final String oldShown = r.ok
-                                ? BridgeOps.settingDisplay(def, r.text) : "could not be read";
-                        final String readBack = r.ok ? r.text.trim() : null;
-                        ui.post(() -> {
-                            String previous = readBack == null || "null".equals(readBack)
-                                    ? null : readBack;
-                            String reason = readBack == null
-                                    ? "The previous value could not be read."
-                                    : "The setting was not set before this app changed it — "
-                                    + "restoring it would need a delete the bridge does not offer.";
-                            Draft draft = draft("SETTING_PUT", def.label,
-                                    previous, value, reason,
-                                    null, def.namespace, def.key, null);
-                            confirmJournaled(false,
-                                    "Set " + def.label + " to " + label + "?",
-                                    "Now: " + oldShown + " → " + label + ".",
-                                    "Set", draft,
-                                    () -> BridgeControl.settingPut(this, BridgeControl.ORIGIN_UI,
-                                            def.namespace, def.key, value),
-                                    this::loadDisplay);
-                        });
-                    }, "bridge-setting-read").start();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$prepareStagedApkSet$121(String str, List list, List list2, List list3, String str2, String str3) {
+        if (str != null) {
+            this.output.setText("Install APK set\n\nRefused / failed: " + str);
+            return;
+        }
+        this.stagedSetUris.clear();
+        this.stagedSetUris.addAll(list);
+        this.stagedSetCache.clear();
+        this.stagedSetCache.addAll(list2);
+        this.stagedSetPaths = list3;
+        this.stagedApkPkg = str2;
+        Ui.dialogBuilder(this).setTitle("Install this APK set?").setMessage("Package: " + str2 + "\nSet: " + str3 + "\n\nThe bridge installs base + splits together in one `pm install-multiple -r -d` session. An existing install of the same package is replaced. This attempt will be written to the audit log.").setNegativeButton("Cancel", new DialogInterface.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda47
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i) {
+                DeepControlActivity.this.lambda$prepareStagedApkSet$118(dialogInterface, i);
+            }
+        }).setOnCancelListener(new DialogInterface.OnCancelListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda48
+            @Override // android.content.DialogInterface.OnCancelListener
+            public final void onCancel(DialogInterface dialogInterface) {
+                DeepControlActivity.this.lambda$prepareStagedApkSet$119(dialogInterface);
+            }
+        }).setPositiveButton("Install set", new DialogInterface.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda49
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i) {
+                DeepControlActivity.this.lambda$prepareStagedApkSet$120(dialogInterface, i);
+            }
+        }).show();
     }
 
-    private void setNightMode(String mode) {
-        new Thread(() -> {
-            ShellBridgeClient.Response r = ShellBridgeClient.nightGet(this);
-            final String readBack = r.ok ? r.text.trim() : null;
-            ui.post(() -> {
-                String previous = BridgeOps.validNightMode(readBack) ? readBack : null;
-                Draft draft = draft("NIGHT_SET", "Night mode",
-                        previous, mode, null, null, null, null);
-                confirmJournaled(false, "Set night mode to " + BridgeOps.nightModeDisplay(mode) + "?",
-                        "Day, Night, or Automatic (follows the time of day).",
-                        "Set", draft,
-                        () -> BridgeControl.nightSet(this, BridgeControl.ORIGIN_UI, mode),
-                        this::loadDisplay);
-            });
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$prepareStagedApkSet$118(DialogInterface dialogInterface, int i) {
+        discardStagedSet();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$prepareStagedApkSet$119(DialogInterface dialogInterface) {
+        discardStagedSet();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$prepareStagedApkSet$120(DialogInterface dialogInterface, int i) {
+        installStagedSet();
+    }
+
+    private void installStagedSet() {
+        final List<String> list = this.stagedSetPaths;
+        final String str = this.stagedApkPkg;
+        if (list == null || list.isEmpty()) {
+            return;
+        }
+        lambda$confirmJournaled$206("Install " + str + " (base+splits)", cannotUndoDraft("INSTALL_MULTIPLE", str, "An installed app can only be removed with Uninstall — there is no undo that restores the previous state.", str, null, null, null), new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda267
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$installStagedSet$123(list, str);
+            }
+        }, new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda268
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.discardStagedSet();
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$installStagedSet$123(List list, String str) {
+        return BridgeControl.installMultiple(this, BridgeControl.ORIGIN_UI, list, str);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void discardStagedSet() {
+        Iterator<Uri> it = this.stagedSetUris.iterator();
+        while (it.hasNext()) {
+            try {
+                getContentResolver().delete(it.next(), null, null);
+            } catch (Exception e) {
+            }
+        }
+        this.stagedSetUris.clear();
+        Iterator<File> it2 = this.stagedSetCache.iterator();
+        while (it2.hasNext()) {
+            it2.next().delete();
+        }
+        this.stagedSetCache.clear();
+        this.stagedSetPaths = null;
+    }
+
+    private void installStagedApk() {
+        final String str = this.stagedApkPath;
+        final String str2 = this.stagedApkPkg;
+        lambda$confirmJournaled$206("Install " + str2, cannotUndoDraft("INSTALL_APK", str2, "An installed app can only be removed with Uninstall — there is no undo that restores the previous state.", str2, null, null, null), new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda43
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$installStagedApk$124(str, str2);
+            }
+        }, new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda44
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.discardStagedApk();
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$installStagedApk$124(String str, String str2) {
+        return BridgeControl.installApk(this, BridgeControl.ORIGIN_UI, str, str2);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void discardStagedApk() {
+        if (this.stagedApkUri != null) {
+            try {
+                getContentResolver().delete(this.stagedApkUri, null, null);
+            } catch (Exception e) {
+            }
+            this.stagedApkUri = null;
+        }
+        if (this.stagedCacheFile != null) {
+            this.stagedCacheFile.delete();
+            this.stagedCacheFile = null;
+        }
+        this.stagedApkPath = null;
+        this.stagedApkPkg = null;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void loadDisplay() {
+        this.wmStatus.setText("Loading…");
+        this.nightStatus.setText("Night mode: loading…");
+        for (TextView textView : this.settingValues) {
+            textView.setText("…");
+        }
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda257
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$loadDisplay$128();
+            }
         }, "bridge-display").start();
     }
 
-    // ---- v1.35: Input ----
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadDisplay$128() {
+        ShellBridgeClient.Response responseWmGet = ShellBridgeClient.wmGet(this);
+        final BridgeOps.WmState wmState = responseWmGet.ok ? BridgeOps.parseWmState(responseWmGet.text) : null;
+        final String str = responseWmGet.ok ? null : responseWmGet.error;
+        if (wmState != null) {
+            recordOriginals(wmState);
+        }
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda37
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$loadDisplay$125(wmState, str);
+            }
+        });
+        // M2: jadx merged the per-iteration display string and the night-mode
+        // string into one final variable and captured the loop counter;
+        // split into per-iteration finals (same posts, same order).
+        for (int i = 0; i < BridgeOps.SETTINGS.length; i++) {
+            BridgeOps.SettingDef settingDef = BridgeOps.SETTINGS[i];
+            ShellBridgeClient.Response response = ShellBridgeClient.settingGet(this, settingDef.namespace, settingDef.key);
+            final String strSettingDisplay = response.ok ? BridgeOps.settingDisplay(settingDef, response.text) : "unavailable";
+            final int index = i;
+            this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda38
+                @Override // java.lang.Runnable
+                public final void run() {
+                    DeepControlActivity.this.lambda$loadDisplay$126(index, strSettingDisplay);
+                }
+            });
+        }
+        ShellBridgeClient.Response responseNightGet = ShellBridgeClient.nightGet(this);
+        final String strNightModeDisplay = responseNightGet.ok ? BridgeOps.nightModeDisplay(responseNightGet.text.trim()) : "unavailable";
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda39
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$loadDisplay$127(strNightModeDisplay);
+            }
+        });
+    }
 
-    /** The display bounds input coordinates are validated
-     *  against: the current DisplayMetrics, which follow any
-     *  wm size override in force. */
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadDisplay$125(BridgeOps.WmState wmState, String str) {
+        this.lastWmState = wmState;
+        if (wmState == null) {
+            this.wmStatus.setText("Display state is unavailable.\n" + str);
+        } else {
+            this.wmStatus.setText("Size: " + BridgeOps.wmDisplay(new BridgeOps.WmValue(wmState.sizePhysical, wmState.sizeOverride, ""), "could not be read") + "\nDensity: " + BridgeOps.wmDisplay(new BridgeOps.WmValue(wmState.densityPhysical, wmState.densityOverride, ""), "could not be read") + "\nOverscan: " + (wmState.overscan != null ? wmState.overscan : "could not be read"));
+        }
+        updateOriginalsLine();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadDisplay$126(int i, String str) {
+        this.settingValues[i].setText(str);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadDisplay$127(String str) {
+        this.nightStatus.setText("Night mode: " + str);
+    }
+
+    private void recordOriginals(BridgeOps.WmState wmState) {
+        SharedPreferences sharedPreferences = Prefs.get(this);
+        if (sharedPreferences.contains(Prefs.KEY_WM_ORIGINAL_SIZE)) {
+            return;
+        }
+        String str = wmState.sizeOverride != null ? wmState.sizeOverride : wmState.sizePhysical;
+        String str2 = wmState.densityOverride != null ? wmState.densityOverride : wmState.densityPhysical;
+        SharedPreferences.Editor editorEdit = sharedPreferences.edit();
+        if (str != null) {
+            editorEdit.putString(Prefs.KEY_WM_ORIGINAL_SIZE, str);
+        }
+        if (str2 != null) {
+            editorEdit.putString(Prefs.KEY_WM_ORIGINAL_DENSITY, str2);
+        }
+        if (wmState.overscan != null) {
+            editorEdit.putString(Prefs.KEY_WM_ORIGINAL_OVERSCAN, wmState.overscan);
+        }
+        editorEdit.apply();
+    }
+
+    private void updateOriginalsLine() {
+        String str;
+        SharedPreferences sharedPreferences = Prefs.get(this);
+        String string = sharedPreferences.getString(Prefs.KEY_WM_ORIGINAL_SIZE, null);
+        String string2 = sharedPreferences.getString(Prefs.KEY_WM_ORIGINAL_DENSITY, null);
+        String string3 = sharedPreferences.getString(Prefs.KEY_WM_ORIGINAL_OVERSCAN, null);
+        boolean z = (string == null && string2 == null && string3 == null) ? false : true;
+        this.wmResetButton.setEnabled(z);
+        TextView textView = this.wmOriginals;
+        if (z) {
+            if (string == null) {
+                string = "?";
+            }
+            if (string2 == null) {
+                string2 = "?";
+            }
+            if (string3 == null) {
+                string3 = "?";
+            }
+            str = "Originals: size " + string + " · density " + string2 + " · overscan " + string3;
+        } else {
+            str = "No originals recorded yet — they are recorded on the first successful read.";
+        }
+        textView.setText(str);
+    }
+
+    private void resetDisplay() {
+        SharedPreferences sharedPreferences = Prefs.get(this);
+        final String string = sharedPreferences.getString(Prefs.KEY_WM_ORIGINAL_SIZE, null);
+        final String string2 = sharedPreferences.getString(Prefs.KEY_WM_ORIGINAL_DENSITY, null);
+        final String string3 = sharedPreferences.getString(Prefs.KEY_WM_ORIGINAL_OVERSCAN, null);
+        scrollToResult();
+        this.output.setText("Reset display to originals\n\nWorking…");
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda256
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$resetDisplay$130(string, string2, string3);
+            }
+        }, "bridge-control").start();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$resetDisplay$130(String str, String str2, String str3) {
+        ShellBridgeClient.Response responseWmSetDensity;
+        String str4;
+        ShellBridgeClient.Response responseWmSetSize;
+        String str5;
+        StringBuilder sb = new StringBuilder();
+        String str6 = "recorded value unreadable";
+        ShellBridgeClient.Response responseWmSetOverscan = null;
+        if (str != null) {
+            String[] strArrSplit = str.split("x");
+            try {
+                responseWmSetSize = BridgeControl.wmSetSize(this, BridgeControl.ORIGIN_UI, Integer.parseInt(strArrSplit[0]), Integer.parseInt(strArrSplit[1]));
+            } catch (Exception e) {
+                responseWmSetSize = null;
+            }
+            StringBuilder sbAppend = sb.append("Size: ");
+            if (responseWmSetSize == null) {
+                str5 = "recorded value unreadable";
+            } else if (responseWmSetSize.ok) {
+                str5 = responseWmSetSize.text;
+            } else {
+                str5 = "failed: " + responseWmSetSize.error;
+            }
+            sbAppend.append(str5).append(StringUtils.LF);
+        } else {
+            sb.append("Size: no original recorded — skipped.\n");
+        }
+        if (str2 != null) {
+            try {
+                responseWmSetDensity = BridgeControl.wmSetDensity(this, BridgeControl.ORIGIN_UI, Integer.parseInt(str2));
+            } catch (Exception e2) {
+                responseWmSetDensity = null;
+            }
+            StringBuilder sbAppend2 = sb.append("Density: ");
+            if (responseWmSetDensity == null) {
+                str4 = "recorded value unreadable";
+            } else if (responseWmSetDensity.ok) {
+                str4 = responseWmSetDensity.text;
+            } else {
+                str4 = "failed: " + responseWmSetDensity.error;
+            }
+            sbAppend2.append(str4).append(StringUtils.LF);
+        } else {
+            sb.append("Density: no original recorded — skipped.\n");
+        }
+        if (str3 != null) {
+            String[] strArrSplit2 = str3.split(",");
+            try {
+                responseWmSetOverscan = BridgeControl.wmSetOverscan(this, BridgeControl.ORIGIN_UI, Integer.parseInt(strArrSplit2[0]), Integer.parseInt(strArrSplit2[1]), Integer.parseInt(strArrSplit2[2]), Integer.parseInt(strArrSplit2[3]));
+            } catch (Exception e3) {
+            }
+            StringBuilder sbAppend3 = sb.append("Overscan: ");
+            if (responseWmSetOverscan != null) {
+                if (responseWmSetOverscan.ok) {
+                    str6 = responseWmSetOverscan.text;
+                } else {
+                    str6 = "failed: " + responseWmSetOverscan.error;
+                }
+            }
+            sbAppend3.append(str6).append(StringUtils.LF);
+        } else {
+            sb.append("Overscan: no original recorded — skipped.\n");
+        }
+        final String string = sb.toString();
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda202
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$resetDisplay$129(string);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$resetDisplay$129(String str) {
+        this.output.setText("Reset display to originals\n\n" + str);
+        ping();
+        loadDisplay();
+    }
+
+    private void setWmSize() {
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda183
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$setWmSize$132();
+            }
+        }, "bridge-display").start();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$setWmSize$132() {
+        ShellBridgeClient.Response responseWmGet = ShellBridgeClient.wmGet(this);
+        final BridgeOps.WmState wmState = responseWmGet.ok ? BridgeOps.parseWmState(responseWmGet.text) : null;
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda14
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$setWmSize$131(wmState);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX INFO: renamed from: setWmSizeWith, reason: merged with bridge method [inline-methods] */
+    public void lambda$setWmSize$131(BridgeOps.WmState wmState) {
+        final String str;
+        if (wmState == null) {
+            str = null;
+        } else {
+            str = wmState.sizeOverride != null ? wmState.sizeOverride : wmState.sizePhysical;
+        }
+        int i = PsiphonShare.PSIPHON_SOCKS_PORT;
+        int i2 = AudioModem.TAIL_SILENCE;
+        if (str != null && str.contains("x")) {
+            try {
+                String[] strArrSplit = str.split("x");
+                i = Integer.parseInt(strArrSplit[0]);
+                i2 = Integer.parseInt(strArrSplit[1]);
+            } catch (Exception e) {
+            }
+        }
+        LinearLayout linearLayoutColumn = Ui.column(this);
+        int iDp = Ui.dp(this, 18.0f);
+        linearLayoutColumn.setPadding(iDp, iDp, iDp, iDp);
+        final EditText editTextInput = Ui.input(this, "Width");
+        editTextInput.setInputType(2);
+        editTextInput.setText(String.valueOf(i));
+        linearLayoutColumn.addView(editTextInput);
+        final EditText editTextInput2 = Ui.input(this, "Height");
+        editTextInput2.setInputType(2);
+        editTextInput2.setText(String.valueOf(i2));
+        linearLayoutColumn.addView(editTextInput2);
+        Ui.dialogBuilder(this).setTitle("Display size").setView(linearLayoutColumn).setNegativeButton("Cancel", (DialogInterface.OnClickListener) null).setPositiveButton("Set size", new DialogInterface.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda73
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i3) {
+                DeepControlActivity.this.lambda$setWmSizeWith$134(editTextInput, editTextInput2, str, dialogInterface, i3);
+            }
+        }).show();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$setWmSizeWith$134(EditText editText, EditText editText2, String str, DialogInterface dialogInterface, int i) {
+        try {
+            final int i2 = Integer.parseInt(editText.getText().toString().trim());
+            final int i3 = Integer.parseInt(editText2.getText().toString().trim());
+            if (!BridgeOps.validSize(i2, i3)) {
+                Toast.makeText(this, "Size is outside the allowed range.", 1).show();
+            } else {
+                confirmJournaled(false, "Set the display size to " + i2 + "x" + i3 + "?", "The screen resolution changes at once. If the screen looks wrong, use Reset to originals.", "Set size", draft("WM_SET_SIZE", "Display size", str, i2 + "x" + i3, null, null, null, null), new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda260
+                    @Override // app.control.launcher.DeepControlActivity.BridgeCall
+                    public final ShellBridgeClient.Response run() {
+                        return DeepControlActivity.this.lambda$setWmSizeWith$133(i2, i3);
+                    }
+                }, new DeepControlActivity$$ExternalSyntheticLambda6(this));
+            }
+        } catch (Exception e) {
+            Toast.makeText(this, "Width and height must be whole numbers.", 1).show();
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$setWmSizeWith$133(int i, int i2) {
+        return BridgeControl.wmSetSize(this, BridgeControl.ORIGIN_UI, i, i2);
+    }
+
+    private void setWmDensity() {
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda238
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$setWmDensity$136();
+            }
+        }, "bridge-display").start();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$setWmDensity$136() {
+        ShellBridgeClient.Response responseWmGet = ShellBridgeClient.wmGet(this);
+        final BridgeOps.WmState wmState = responseWmGet.ok ? BridgeOps.parseWmState(responseWmGet.text) : null;
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda36
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$setWmDensity$135(wmState);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX INFO: renamed from: setWmDensityWith, reason: merged with bridge method [inline-methods] */
+    public void lambda$setWmDensity$135(BridgeOps.WmState wmState) {
+        final String str;
+        if (wmState == null) {
+            str = null;
+        } else {
+            str = wmState.densityOverride != null ? wmState.densityOverride : wmState.densityPhysical;
+        }
+        LinearLayout linearLayoutColumn = Ui.column(this);
+        int iDp = Ui.dp(this, 18.0f);
+        linearLayoutColumn.setPadding(iDp, iDp, iDp, iDp);
+        final EditText editTextInput = Ui.input(this, "Density, 120–640");
+        editTextInput.setInputType(2);
+        if (str != null) {
+            editTextInput.setText(str);
+        }
+        linearLayoutColumn.addView(editTextInput);
+        Ui.dialogBuilder(this).setTitle("Display density").setView(linearLayoutColumn).setNegativeButton("Cancel", (DialogInterface.OnClickListener) null).setPositiveButton("Set density", new DialogInterface.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda45
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i) {
+                DeepControlActivity.this.lambda$setWmDensityWith$138(editTextInput, str, dialogInterface, i);
+            }
+        }).show();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$setWmDensityWith$138(EditText editText, String str, DialogInterface dialogInterface, int i) {
+        try {
+            final int i2 = Integer.parseInt(editText.getText().toString().trim());
+            if (!BridgeOps.validDensity(i2)) {
+                Toast.makeText(this, "Density must be 120–640.", 1).show();
+            } else {
+                confirmJournaled(false, "Set the display density to " + i2 + "?", "Text and icons scale at once. If the screen looks wrong, use Reset to originals.", "Set density", draft("WM_SET_DENSITY", "Display density", str, String.valueOf(i2), null, null, null, null), new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda169
+                    @Override // app.control.launcher.DeepControlActivity.BridgeCall
+                    public final ShellBridgeClient.Response run() {
+                        return DeepControlActivity.this.lambda$setWmDensityWith$137(i2);
+                    }
+                }, new DeepControlActivity$$ExternalSyntheticLambda6(this));
+            }
+        } catch (Exception e) {
+            Toast.makeText(this, "Density must be a whole number.", 1).show();
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$setWmDensityWith$137(int i) {
+        return BridgeControl.wmSetDensity(this, BridgeControl.ORIGIN_UI, i);
+    }
+
+    private void setWmOverscan() {
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda88
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$setWmOverscan$140();
+            }
+        }, "bridge-display").start();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$setWmOverscan$140() {
+        ShellBridgeClient.Response responseWmGet = ShellBridgeClient.wmGet(this);
+        final BridgeOps.WmState wmState = responseWmGet.ok ? BridgeOps.parseWmState(responseWmGet.text) : null;
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda231
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$setWmOverscan$139(wmState);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX INFO: renamed from: setWmOverscanWith, reason: merged with bridge method [inline-methods] */
+    public void lambda$setWmOverscan$139(final BridgeOps.WmState wmState) {
+        int[] iArr = new int[4];
+        iArr[0] = 0;
+        iArr[1] = 0;
+        iArr[2] = 0;
+        iArr[3] = 0;
+        if (wmState != null && wmState.overscan != null) {
+            String[] strArrSplit = wmState.overscan.split(",");
+            if (strArrSplit.length == 4) {
+                for (int i = 0; i < 4; i++) {
+                    try {
+                        iArr[i] = Integer.parseInt(strArrSplit[i]);
+                    } catch (Exception e) {
+                    }
+                }
+            }
+        }
+        LinearLayout linearLayoutColumn = Ui.column(this);
+        int iDp = Ui.dp(this, 18.0f);
+        linearLayoutColumn.setPadding(iDp, iDp, iDp, iDp);
+        String[] strArr = {"Left", "Top", "Right", "Bottom"};
+        final EditText[] editTextArr = new EditText[4];
+        for (int i2 = 0; i2 < 4; i2++) {
+            editTextArr[i2] = Ui.input(this, strArr[i2] + " (0–500)");
+            editTextArr[i2].setInputType(2);
+            editTextArr[i2].setText(String.valueOf(iArr[i2]));
+            linearLayoutColumn.addView(editTextArr[i2]);
+        }
+        Ui.dialogBuilder(this).setTitle("Overscan").setView(linearLayoutColumn).setNegativeButton("Cancel", (DialogInterface.OnClickListener) null).setPositiveButton("Set overscan", new DialogInterface.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda270
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i3) {
+                DeepControlActivity.this.lambda$setWmOverscanWith$142(editTextArr, wmState, dialogInterface, i3);
+            }
+        }).show();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$setWmOverscanWith$142(EditText[] editTextArr, BridgeOps.WmState wmState, DialogInterface dialogInterface, int i) {
+        final int[] iArr = new int[4];
+        for (int i2 = 0; i2 < 4; i2++) {
+            try {
+                iArr[i2] = Integer.parseInt(editTextArr[i2].getText().toString().trim());
+            } catch (Exception e) {
+                Toast.makeText(this, "Overscan values must be whole numbers.", 1).show();
+                return;
+            }
+        }
+        if (!BridgeOps.validOverscan(iArr[0], iArr[1], iArr[2], iArr[3])) {
+            Toast.makeText(this, "Overscan values must be -500–500.", 1).show();
+            return;
+        }
+        String str = iArr[0] + "," + iArr[1] + "," + iArr[2] + "," + iArr[3];
+        confirmJournaled(false, "Set the overscan to " + str + "?", "The usable screen area shrinks by these margins. If the screen looks wrong, use Reset to originals.", "Set overscan", draft("WM_SET_OVERSCAN", "Overscan", wmState == null ? null : wmState.overscan, str, null, null, null, null), new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda67
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$setWmOverscanWith$141(iArr);
+            }
+        }, new DeepControlActivity$$ExternalSyntheticLambda6(this));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$setWmOverscanWith$141(int[] iArr) {
+        return BridgeControl.wmSetOverscan(this, BridgeControl.ORIGIN_UI, iArr[0], iArr[1], iArr[2], iArr[3]);
+    }
+
+    private void chooseSetting(final BridgeOps.SettingDef settingDef) {
+        String[] strArr = new String[settingDef.presets.length];
+        for (int i = 0; i < settingDef.presets.length; i++) {
+            strArr[i] = settingDef.presets[i][0];
+        }
+        Ui.dialogBuilder(this).setTitle(settingDef.label).setItems(strArr, new DialogInterface.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda1
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i2) {
+                DeepControlActivity.this.lambda$chooseSetting$146(settingDef, dialogInterface, i2);
+            }
+        }).setNegativeButton("Cancel", (DialogInterface.OnClickListener) null).show();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$chooseSetting$146(final BridgeOps.SettingDef settingDef, DialogInterface dialogInterface, int i) {
+        final String str = settingDef.presets[i][1];
+        final String str2 = settingDef.presets[i][0];
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda186
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$chooseSetting$145(settingDef, str, str2);
+            }
+        }, "bridge-setting-read").start();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$chooseSetting$145(final BridgeOps.SettingDef settingDef, final String str, final String str2) {
+        ShellBridgeClient.Response response = ShellBridgeClient.settingGet(this, settingDef.namespace, settingDef.key);
+        final String str3 = response.ok ? BridgeOps.settingDisplay(settingDef, response.text) : "could not be read";
+        final String strTrim = response.ok ? response.text.trim() : null;
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda272
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$chooseSetting$144(strTrim, settingDef, str, str2, str3);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$chooseSetting$144(String str, final BridgeOps.SettingDef settingDef, final String str2, String str3, String str4) {
+        String str5;
+        String str6 = (str == null || "null".equals(str)) ? null : str;
+        if (str == null) {
+            str5 = "The previous value could not be read.";
+        } else {
+            str5 = "The setting was not set before this app changed it — restoring it would need a delete the bridge does not offer.";
+        }
+        confirmJournaled(false, "Set " + settingDef.label + " to " + str3 + "?", "Now: " + str4 + " → " + str3 + ".", "Set", draft(ChangeJournal.OP_SETTING_PUT, settingDef.label, str6, str2, str5, null, settingDef.namespace, settingDef.key, null), new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda5
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$chooseSetting$143(settingDef, str2);
+            }
+        }, new DeepControlActivity$$ExternalSyntheticLambda6(this));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$chooseSetting$143(BridgeOps.SettingDef settingDef, String str) {
+        return BridgeControl.settingPut(this, BridgeControl.ORIGIN_UI, settingDef.namespace, settingDef.key, str);
+    }
+
+    private void setNightMode(final String str) {
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda237
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$setNightMode$149(str);
+            }
+        }, "bridge-display").start();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$setNightMode$149(final String str) {
+        ShellBridgeClient.Response responseNightGet = ShellBridgeClient.nightGet(this);
+        final String strTrim = responseNightGet.ok ? responseNightGet.text.trim() : null;
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda50
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$setNightMode$148(strTrim, str);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$setNightMode$148(String str, final String str2) {
+        confirmJournaled(false, "Set night mode to " + BridgeOps.nightModeDisplay(str2) + "?", "Day, Night, or Automatic (follows the time of day).", "Set", draft("NIGHT_SET", "Night mode", BridgeOps.validNightMode(str) ? str : null, str2, null, null, null, null), new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda66
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$setNightMode$147(str2);
+            }
+        }, new DeepControlActivity$$ExternalSyntheticLambda6(this));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$setNightMode$147(String str) {
+        return BridgeControl.nightSet(this, BridgeControl.ORIGIN_UI, str);
+    }
+
     private int[] displayBounds() {
-        DisplayMetrics dm = getResources().getDisplayMetrics();
-        return new int[]{dm.widthPixels, dm.heightPixels};
+        DisplayMetrics displayMetrics = getResources().getDisplayMetrics();
+        return new int[]{displayMetrics.widthPixels, displayMetrics.heightPixels};
     }
 
     private void refreshInputBounds() {
-        int[] bounds = displayBounds();
-        inputBounds.setText("Display: " + bounds[0] + " × " + bounds[1]
-                + " — coordinates must be inside it (0 to " + (bounds[0] - 1)
-                + ", 0 to " + (bounds[1] - 1) + ").");
+        int[] iArrDisplayBounds = displayBounds();
+        this.inputBounds.setText("Display: " + iArrDisplayBounds[0] + " × " + iArrDisplayBounds[1] + " — coordinates must be inside it (0 to " + (iArrDisplayBounds[0] - 1) + ", 0 to " + (iArrDisplayBounds[1] - 1) + ").");
     }
 
-    /** Injections run without a confirm (see the group copy)
-     *  and report in the Result card, like every other
-     *  control — the call itself is the audit record. They do
-     *  not scroll the view: rapid-fire presses must not yank
-     *  the screen on every tap. */
-    private void inject(String title, BridgeCall call) {
-        runCallWithResult(title, call, null, false, null);
+    private void inject(String str, BridgeCall bridgeCall) {
+        runCallWithResult(str, bridgeCall, null, false, null);
     }
 
-    private void sendKey(int code, String label) {
-        inject("Key: " + label,
-                () -> BridgeControl.inputKey(this, BridgeControl.ORIGIN_UI, code, label));
+    private void sendKey(final int i, final String str) {
+        inject("Key: " + str, new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda79
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$sendKey$150(i, str);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$sendKey$150(int i, String str) {
+        return BridgeControl.inputKey(this, BridgeControl.ORIGIN_UI, i, str);
     }
 
     private void sendTap() {
-        int[] bounds = displayBounds();
-        int x;
-        int y;
+        int[] iArrDisplayBounds = displayBounds();
         try {
-            x = Integer.parseInt(tapXInput.getText().toString().trim());
-            y = Integer.parseInt(tapYInput.getText().toString().trim());
+            final int i = Integer.parseInt(this.tapXInput.getText().toString().trim());
+            final int i2 = Integer.parseInt(this.tapYInput.getText().toString().trim());
+            if (!BridgeOps.validCoord(i, iArrDisplayBounds[0]) || !BridgeOps.validCoord(i2, iArrDisplayBounds[1])) {
+                Toast.makeText(this, "Tap coordinates must be inside the display (" + iArrDisplayBounds[0] + " × " + iArrDisplayBounds[1] + ").", 1).show();
+                return;
+            }
+            inject("Tap at " + i + "," + i2, new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda63
+                @Override // app.control.launcher.DeepControlActivity.BridgeCall
+                public final ShellBridgeClient.Response run() {
+                    return DeepControlActivity.this.lambda$sendTap$151(i, i2);
+                }
+            });
         } catch (Exception e) {
-            Toast.makeText(this, "Tap coordinates must be whole numbers.",
-                    Toast.LENGTH_LONG).show();
-            return;
+            Toast.makeText(this, "Tap coordinates must be whole numbers.", 1).show();
         }
-        if (!BridgeOps.validCoord(x, bounds[0]) || !BridgeOps.validCoord(y, bounds[1])) {
-            Toast.makeText(this, "Tap coordinates must be inside the display ("
-                    + bounds[0] + " × " + bounds[1] + ").", Toast.LENGTH_LONG).show();
-            return;
-        }
-        inject("Tap at " + x + "," + y,
-                () -> BridgeControl.inputTap(this, BridgeControl.ORIGIN_UI, x, y));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$sendTap$151(int i, int i2) {
+        return BridgeControl.inputTap(this, BridgeControl.ORIGIN_UI, i, i2);
     }
 
     private void sendSwipe() {
-        int[] bounds = displayBounds();
-        int x1;
-        int y1;
-        int x2;
-        int y2;
-        int ms;
+        int[] iArrDisplayBounds = displayBounds();
         try {
-            x1 = Integer.parseInt(swipeX1Input.getText().toString().trim());
-            y1 = Integer.parseInt(swipeY1Input.getText().toString().trim());
-            x2 = Integer.parseInt(swipeX2Input.getText().toString().trim());
-            y2 = Integer.parseInt(swipeY2Input.getText().toString().trim());
-            ms = Integer.parseInt(swipeMsInput.getText().toString().trim());
+            final int i = Integer.parseInt(this.swipeX1Input.getText().toString().trim());
+            final int i2 = Integer.parseInt(this.swipeY1Input.getText().toString().trim());
+            final int i3 = Integer.parseInt(this.swipeX2Input.getText().toString().trim());
+            final int i4 = Integer.parseInt(this.swipeY2Input.getText().toString().trim());
+            final int i5 = Integer.parseInt(this.swipeMsInput.getText().toString().trim());
+            if (!BridgeOps.validCoord(i, iArrDisplayBounds[0]) || !BridgeOps.validCoord(i2, iArrDisplayBounds[1]) || !BridgeOps.validCoord(i3, iArrDisplayBounds[0]) || !BridgeOps.validCoord(i4, iArrDisplayBounds[1])) {
+                Toast.makeText(this, "Swipe coordinates must be inside the display.", 1).show();
+            } else if (!BridgeOps.validSwipeDuration(i5)) {
+                Toast.makeText(this, "Swipe duration must be 100–5000 ms.", 1).show();
+            } else {
+                inject("Swipe", new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda222
+                    @Override // app.control.launcher.DeepControlActivity.BridgeCall
+                    public final ShellBridgeClient.Response run() {
+                        return DeepControlActivity.this.lambda$sendSwipe$152(i, i2, i3, i4, i5);
+                    }
+                });
+            }
         } catch (Exception e) {
-            Toast.makeText(this, "Swipe values must be whole numbers.",
-                    Toast.LENGTH_LONG).show();
-            return;
+            Toast.makeText(this, "Swipe values must be whole numbers.", 1).show();
         }
-        if (!BridgeOps.validCoord(x1, bounds[0]) || !BridgeOps.validCoord(y1, bounds[1])
-                || !BridgeOps.validCoord(x2, bounds[0]) || !BridgeOps.validCoord(y2, bounds[1])) {
-            Toast.makeText(this, "Swipe coordinates must be inside the display.",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
-        if (!BridgeOps.validSwipeDuration(ms)) {
-            Toast.makeText(this, "Swipe duration must be 100–5000 ms.",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
-        inject("Swipe",
-                () -> BridgeControl.inputSwipe(this, BridgeControl.ORIGIN_UI,
-                        x1, y1, x2, y2, ms));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$sendSwipe$152(int i, int i2, int i3, int i4, int i5) {
+        return BridgeControl.inputSwipe(this, BridgeControl.ORIGIN_UI, i, i2, i3, i4, i5);
     }
 
     private void sendText() {
-        String raw = typeTextInput.getText().toString();
-        String escaped = BridgeOps.escapeInputText(raw);
-        if (!BridgeOps.validEscapedText(escaped)) {
-            Toast.makeText(this, "Nothing typable was entered (empty, or only characters "
-                    + "the input tool cannot type).", Toast.LENGTH_LONG).show();
-            return;
+        final String strEscapeInputText = BridgeOps.escapeInputText(this.typeTextInput.getText().toString());
+        if (!BridgeOps.validEscapedText(strEscapeInputText)) {
+            Toast.makeText(this, "Nothing typable was entered (empty, or only characters the input tool cannot type).", 1).show();
+        } else {
+            inject("Type text", new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda92
+                @Override // app.control.launcher.DeepControlActivity.BridgeCall
+                public final ShellBridgeClient.Response run() {
+                    return DeepControlActivity.this.lambda$sendText$153(strEscapeInputText);
+                }
+            });
         }
-        inject("Type text",
-                () -> BridgeControl.inputText(this, BridgeControl.ORIGIN_UI, escaped));
     }
 
-    // ---- v1.35: Capture ----
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$sendText$153(String str) {
+        return BridgeControl.inputText(this, BridgeControl.ORIGIN_UI, str);
+    }
 
     private void captureScreenshot() {
-        shotStatus.setText("Capturing…");
-        new Thread(() -> {
-            ShellBridgeClient.Response r =
-                    BridgeControl.screenshot(this, BridgeControl.ORIGIN_UI);
-            File saved = null;
-            String error = null;
-            if (!r.ok) {
-                error = r.error;
-            } else if (r.data.isEmpty()) {
-                error = "The bridge answered without image data.";
-            } else {
-                try {
-                    byte[] png = Base64.decode(r.data, Base64.DEFAULT);
-                    File dir = new File(getFilesDir(), "screenshots");
-                    dir.mkdirs();
-                    File[] old = dir.listFiles();
-                    if (old != null) {
-                        for (File f : old) f.delete();
-                    }
-                    saved = new File(dir, "shot-" + System.currentTimeMillis() + ".png");
-                    try (OutputStream out = new FileOutputStream(saved)) {
-                        out.write(png);
-                    }
-                } catch (Exception e) {
-                    error = "The screenshot could not be saved: " + e.getMessage();
-                }
+        this.shotStatus.setText("Capturing…");
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda65
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$captureScreenshot$155();
             }
-            final File done = saved;
-            final String err = error;
-            final String summary = r.ok ? r.text : null;
-            ui.post(() -> {
-                if (done == null) {
-                    shotStatus.setText("Screenshot failed.\n" + err);
-                    shotViewButton.setEnabled(false);
-                    shotShareButton.setEnabled(false);
-                    return;
-                }
-                lastScreenshot = done;
-                shotStatus.setText(summary + "\nSaved privately in Control — only the "
-                        + "latest is kept.");
-                shotViewButton.setEnabled(true);
-                shotShareButton.setEnabled(true);
-                ping();
-            });
         }, "bridge-screenshot").start();
     }
 
+    /* JADX INFO: Access modifiers changed from: private */
+    // M2: reconstructed from dex294 bytecode. jadx split the single
+    // catch into an inner catch (dropped variable e) plus an outer catch
+    // that never set the error string. Bytecode: one try/catch around
+    // decode+write. Note the preserved quirk: if the write/close fails
+    // after the shot File is created, file stays non-null alongside the
+    // error string, so lambda$captureScreenshot$154 takes its success
+    // branch; only failures before the File exists leave file null.
+    public /* synthetic */ void lambda$captureScreenshot$155() {
+        File file = null;
+        String str;
+        ShellBridgeClient.Response responseScreenshot = BridgeControl.screenshot(this, BridgeControl.ORIGIN_UI);
+        if (!responseScreenshot.ok) {
+            str = responseScreenshot.error;
+        } else if (responseScreenshot.data.isEmpty()) {
+            str = "The bridge answered without image data.";
+        } else {
+            try {
+                byte[] bArrDecode = Base64.decode(responseScreenshot.data, 0);
+                File file2 = new File(getFilesDir(), "screenshots");
+                file2.mkdirs();
+                File[] fileArrListFiles = file2.listFiles();
+                if (fileArrListFiles != null) {
+                    for (File file3 : fileArrListFiles) {
+                        file3.delete();
+                    }
+                }
+                file = new File(file2, "shot-" + System.currentTimeMillis() + ".png");
+                try (FileOutputStream fileOutputStream = new FileOutputStream(file)) {
+                    fileOutputStream.write(bArrDecode);
+                }
+                str = null;
+            } catch (Exception e) {
+                str = "The screenshot could not be saved: " + e.getMessage();
+            }
+        }
+        final File fileShot = file;
+        final String strError = str;
+        final String str2 = responseScreenshot.ok ? responseScreenshot.text : null;
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda223
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$captureScreenshot$154(fileShot, strError, str2);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$captureScreenshot$154(File file, String str, String str2) {
+        if (file == null) {
+            this.shotStatus.setText("Screenshot failed.\n" + str);
+            this.shotViewButton.setEnabled(false);
+            this.shotShareButton.setEnabled(false);
+        } else {
+            this.lastScreenshot = file;
+            this.shotStatus.setText(str2 + "\nSaved privately in Control — only the latest is kept.");
+            this.shotViewButton.setEnabled(true);
+            this.shotShareButton.setEnabled(true);
+            ping();
+        }
+    }
+
     private void viewScreenshot() {
-        if (lastScreenshot == null || !lastScreenshot.isFile()) {
-            Toast.makeText(this, "No screenshot is saved.", Toast.LENGTH_SHORT).show();
+        if (this.lastScreenshot == null || !this.lastScreenshot.isFile()) {
+            Toast.makeText(this, "No screenshot is saved.", 0).show();
             return;
         }
-        Uri uri = ImageShareProvider.register(lastScreenshot, lastScreenshot.getName());
-        Intent view = new Intent(Intent.ACTION_VIEW);
-        view.setDataAndType(uri, ImageShareProvider.PNG_MIME);
-        view.setClipData(ClipData.newRawUri("", uri));
-        view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        Uri uriRegister = ImageShareProvider.register(this.lastScreenshot, this.lastScreenshot.getName());
+        Intent intent = new Intent("android.intent.action.VIEW");
+        intent.setDataAndType(uriRegister, ImageShareProvider.PNG_MIME);
+        intent.setClipData(ClipData.newRawUri("", uriRegister));
+        intent.addFlags(1);
         try {
-            startActivity(Intent.createChooser(view, "View screenshot"));
+            startActivity(Intent.createChooser(intent, "View screenshot"));
         } catch (Exception e) {
-            Toast.makeText(this, "No app on this phone can view an image.",
-                    Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "No app on this phone can view an image.", 1).show();
         }
     }
 
     private void shareScreenshot() {
-        if (lastScreenshot == null || !lastScreenshot.isFile()) {
-            Toast.makeText(this, "No screenshot is saved.", Toast.LENGTH_SHORT).show();
+        if (this.lastScreenshot == null || !this.lastScreenshot.isFile()) {
+            Toast.makeText(this, "No screenshot is saved.", 0).show();
             return;
         }
-        Uri uri = ImageShareProvider.register(lastScreenshot, lastScreenshot.getName());
-        Intent send = new Intent(Intent.ACTION_SEND);
-        send.setType(ImageShareProvider.PNG_MIME);
-        send.putExtra(Intent.EXTRA_STREAM, uri);
-        send.setClipData(ClipData.newRawUri("", uri));
-        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        Uri uriRegister = ImageShareProvider.register(this.lastScreenshot, this.lastScreenshot.getName());
+        Intent intent = new Intent("android.intent.action.SEND");
+        intent.setType(ImageShareProvider.PNG_MIME);
+        intent.putExtra("android.intent.extra.STREAM", uriRegister);
+        intent.setClipData(ClipData.newRawUri("", uriRegister));
+        intent.addFlags(1);
         try {
-            startActivity(Intent.createChooser(send, "Share screenshot"));
+            startActivity(Intent.createChooser(intent, "Share screenshot"));
         } catch (Exception e) {
-            Toast.makeText(this, "No app on this phone can share an image.",
-                    Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "No app on this phone can share an image.", 1).show();
         }
     }
 
     private void startRecording() {
-        String[] labels = {"10 seconds", "30 seconds", "60 seconds"};
-        int[] seconds = {10, 30, 60};
-        new AlertDialog.Builder(this)
-                .setTitle("Record the screen")
-                .setItems(labels, (d, which) -> {
-                    final int secs = seconds[which];
-                    confirm(false, "Record the screen for " + labels[which] + "?",
-                            "The recording saves to Movies, where the gallery shows it. "
-                            + "A minute of video can be tens of megabytes. Stop ends it early.",
-                            "Start recording",
-                            () -> BridgeControl.screenrecordStart(this,
-                                    BridgeControl.ORIGIN_UI, secs),
-                            this::beginRecordPolling);
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+        final String[] strArr = {"10 seconds", "30 seconds", "60 seconds"};
+        final int[] iArr = {10, 30, 60};
+        Ui.dialogBuilder(this).setTitle("Record the screen").setItems(strArr, new DialogInterface.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda262
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i) {
+                DeepControlActivity.this.lambda$startRecording$157(iArr, strArr, dialogInterface, i);
+            }
+        }).setNegativeButton("Cancel", (DialogInterface.OnClickListener) null).show();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$startRecording$157(int[] iArr, String[] strArr, DialogInterface dialogInterface, int i) {
+        final int i2 = iArr[i];
+        confirm(false, "Record the screen for " + strArr[i] + "?", "The recording saves to Movies, where the gallery shows it. A minute of video can be tens of megabytes. Stop ends it early.", "Start recording", new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda188
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$startRecording$156(i2);
+            }
+        }, new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda189
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.beginRecordPolling();
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$startRecording$156(int i) {
+        return BridgeControl.screenrecordStart(this, BridgeControl.ORIGIN_UI, i);
     }
 
     private void stopRecording() {
-        recordPolling = false;
-        ui.removeCallbacks(recordPoller);
-        runCall("Stop recording",
-                () -> BridgeControl.screenrecordStop(this, BridgeControl.ORIGIN_UI),
-                this::pollRecordStatus);
+        this.recordPolling = false;
+        this.ui.removeCallbacks(this.recordPoller);
+        lambda$confirm$204("Stop recording", new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda195
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$stopRecording$158();
+            }
+        }, new DeepControlActivity$$ExternalSyntheticLambda74(this));
     }
 
-    private void beginRecordPolling() {
-        recordPolling = true;
-        recordStopButton.setEnabled(true);
-        ui.postDelayed(recordPoller, 2000);
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$stopRecording$158() {
+        return BridgeControl.screenrecordStop(this, BridgeControl.ORIGIN_UI);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void beginRecordPolling() {
+        this.recordPolling = true;
+        this.recordStopButton.setEnabled(true);
+        this.ui.postDelayed(this.recordPoller, CamProxy.ANNOUNCE_INTERVAL_MS);
         pollRecordStatus();
     }
 
-    /** One status poll: while RUNNING, keep polling every 2
-     *  seconds; on FINISHED, name the path and size and stop.
-     *  The poll is one bridge request — cheap, and it ends
-     *  when the screen pauses. */
-    private void pollRecordStatus() {
-        new Thread(() -> {
-            ShellBridgeClient.Response r = ShellBridgeClient.screenrecordStatus(this);
-            final BridgeOps.LongTaskStatus status = r.ok
-                    ? BridgeOps.parseLongTaskStatus(r.text) : null;
-            final String error = r.ok ? null : r.error;
-            final String note = r.ok
-                    ? BridgeOps.parseKeyValues(r.text).get("note") : null;
-            ui.post(() -> {
-                if (status == null) {
-                    recordStatus.setText("Recording status is unavailable.\n" + error);
-                    recordPolling = false;
-                    recordStopButton.setEnabled(false);
-                    return;
-                }
-                if (status.isRunning()) {
-                    recordStatus.setText("Recording… " + BridgeOps.humanSize(status.size)
-                            + " so far.\nSaving to: " + status.path);
-                    recordStopButton.setEnabled(true);
-                    if (recordPolling) ui.postDelayed(recordPoller, 2000);
-                } else if (status.exists()) {
-                    recordPolling = false;
-                    recordStopButton.setEnabled(false);
-                    recordStatus.setText("Recording finished: "
-                            + BridgeOps.humanSize(status.size)
-                            + ".\nFind it in the gallery (Movies), or at:\n" + status.path
-                            + (note == null ? "" : "\n" + note));
-                } else {
-                    recordPolling = false;
-                    recordStopButton.setEnabled(false);
-                    recordStatus.setText("No recording running.");
-                }
-            });
+    /* JADX INFO: Access modifiers changed from: private */
+    public void pollRecordStatus() {
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda224
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$pollRecordStatus$160();
+            }
         }, "bridge-record-status").start();
     }
 
-    // ---- v1.35: Power & scheduling ----
-
-    /** Load the Doze state, the battery read-back, and the
-     *  target app's standby bucket — sequential reads on one
-     *  background thread. */
-    private void loadPower() {
-        dozeStatus.setText("Doze state: loading…");
-        batteryStatus.setText("Battery: loading…");
-        standbyStatus.setText("Standby bucket: loading…");
-        new Thread(() -> {
-            ShellBridgeClient.Response doze = ShellBridgeClient.deviceIdleState(this);
-            final String dozeShown = doze.ok ? doze.text.trim() : "unavailable";
-            ShellBridgeClient.Response batt = ShellBridgeClient.batteryGet(this);
-            final String battShown = batt.ok
-                    ? BridgeOps.batteryDisplay(BridgeOps.parseBattery(batt.text))
-                    : "unavailable";
-            String pkg = packageInput.getText().toString().trim();
-            String standbyShown;
-            if (pkg.isEmpty()) {
-                standbyShown = "choose a target app first";
-            } else {
-                ShellBridgeClient.Response sb = ShellBridgeClient.standbyGet(this, pkg);
-                standbyShown = sb.ok ? sb.text.trim() : "unavailable";
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$pollRecordStatus$160() {
+        ShellBridgeClient.Response responseScreenrecordStatus = ShellBridgeClient.screenrecordStatus(this);
+        final BridgeOps.LongTaskStatus longTaskStatus = responseScreenrecordStatus.ok ? BridgeOps.parseLongTaskStatus(responseScreenrecordStatus.text) : null;
+        final String str = responseScreenrecordStatus.ok ? null : responseScreenrecordStatus.error;
+        final String str2 = responseScreenrecordStatus.ok ? BridgeOps.parseKeyValues(responseScreenrecordStatus.text).get("note") : null;
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda258
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$pollRecordStatus$159(longTaskStatus, str, str2);
             }
-            final String standby = standbyShown;
-            ui.post(() -> {
-                dozeStatus.setText("Doze state: " + dozeShown);
-                batteryStatus.setText("Battery: " + battShown);
-                standbyStatus.setText("Standby bucket for "
-                        + (pkg.isEmpty() ? "the target app" : pkg) + ": " + standby);
-            });
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$pollRecordStatus$159(BridgeOps.LongTaskStatus longTaskStatus, String str, String str2) {
+        if (longTaskStatus == null) {
+            this.recordStatus.setText("Recording status is unavailable.\n" + str);
+            this.recordPolling = false;
+            this.recordStopButton.setEnabled(false);
+            return;
+        }
+        if (longTaskStatus.isRunning()) {
+            this.recordStatus.setText("Recording… " + BridgeOps.humanSize(longTaskStatus.size) + " so far.\nSaving to: " + longTaskStatus.path);
+            this.recordStopButton.setEnabled(true);
+            if (this.recordPolling) {
+                this.ui.postDelayed(this.recordPoller, CamProxy.ANNOUNCE_INTERVAL_MS);
+                return;
+            }
+            return;
+        }
+        if (longTaskStatus.exists()) {
+            this.recordPolling = false;
+            this.recordStopButton.setEnabled(false);
+            this.recordStatus.setText("Recording finished: " + BridgeOps.humanSize(longTaskStatus.size) + ".\nFind it in the gallery (Movies), or at:\n" + longTaskStatus.path + (str2 == null ? "" : StringUtils.LF + str2));
+            return;
+        }
+        this.recordPolling = false;
+        this.recordStopButton.setEnabled(false);
+        this.recordStatus.setText("No recording running.");
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void loadPower() {
+        this.dozeStatus.setText("Doze state: loading…");
+        this.batteryStatus.setText("Battery: loading…");
+        this.standbyStatus.setText("Standby bucket: loading…");
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda58
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$loadPower$162();
+            }
         }, "bridge-power").start();
     }
 
-    private void dozeAction(String action) {
-        new Thread(() -> {
-            ShellBridgeClient.Response r = ShellBridgeClient.deviceIdleState(this);
-            final String before = r.ok ? r.text.trim() : null;
-            ui.post(() -> {
-                Draft draft = draft("DOZE", "Doze state", before, action,
-                        null, null, null, null);
-                // Restore is the unconditional unforce, so the
-                // entry stays restorable even when the
-                // before-state could not be read.
-                draft.restorable = true;
-                draft.unrestorableReason = null;
-                confirmJournaled(false, "Doze: " + action + "?",
-                        "This forces Android's Doze machinery into a test state. "
-                        + "Return to normal undoes it. Testing only.",
-                        "Run", draft,
-                        () -> BridgeControl.doze(this, BridgeControl.ORIGIN_UI, action),
-                        this::loadPower);
-            });
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadPower$162() {
+        final String strBatteryDisplay;
+        final String strTrim;
+        ShellBridgeClient.Response responseDeviceIdleState = ShellBridgeClient.deviceIdleState(this);
+        final String strTrim2 = responseDeviceIdleState.ok ? responseDeviceIdleState.text.trim() : "unavailable";
+        ShellBridgeClient.Response responseBatteryGet = ShellBridgeClient.batteryGet(this);
+        if (responseBatteryGet.ok) {
+            strBatteryDisplay = BridgeOps.batteryDisplay(BridgeOps.parseBattery(responseBatteryGet.text));
+        } else {
+            strBatteryDisplay = "unavailable";
+        }
+        final String strTrim3 = this.packageInput.getText().toString().trim();
+        if (strTrim3.isEmpty()) {
+            strTrim = "choose a target app first";
+        } else {
+            ShellBridgeClient.Response responseStandbyGet = ShellBridgeClient.standbyGet(this, strTrim3);
+            strTrim = responseStandbyGet.ok ? responseStandbyGet.text.trim() : "unavailable";
+        }
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda30
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$loadPower$161(strTrim2, strBatteryDisplay, strTrim3, strTrim);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadPower$161(String str, String str2, String str3, String str4) {
+        this.dozeStatus.setText("Doze state: " + str);
+        this.batteryStatus.setText("Battery: " + str2);
+        TextView textView = this.standbyStatus;
+        if (str3.isEmpty()) {
+            str3 = "the target app";
+        }
+        textView.setText("Standby bucket for " + str3 + ": " + str4);
+    }
+
+    private void dozeAction(final String str) {
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda259
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$dozeAction$165(str);
+            }
         }, "bridge-power").start();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$dozeAction$165(final String str) {
+        ShellBridgeClient.Response responseDeviceIdleState = ShellBridgeClient.deviceIdleState(this);
+        final String strTrim = responseDeviceIdleState.ok ? responseDeviceIdleState.text.trim() : null;
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda25
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$dozeAction$164(strTrim, str);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$dozeAction$164(String str, final String str2) {
+        Draft draft = draft("DOZE", "Doze state", str, str2, null, null, null, null);
+        draft.restorable = true;
+        draft.unrestorableReason = null;
+        confirmJournaled(false, "Doze: " + str2 + "?", "This forces Android's Doze machinery into a test state. Return to normal undoes it. Testing only.", "Run", draft, new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda18
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$dozeAction$163(str2);
+            }
+        }, new DeepControlActivity$$ExternalSyntheticLambda19(this));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$dozeAction$163(String str) {
+        return BridgeControl.doze(this, BridgeControl.ORIGIN_UI, str);
     }
 
     private void setBatteryLevel() {
-        int level;
         try {
-            level = Integer.parseInt(batteryLevelInput.getText().toString().trim());
+            final int i = Integer.parseInt(this.batteryLevelInput.getText().toString().trim());
+            if (!BridgeOps.validBatteryLevel(i)) {
+                Toast.makeText(this, "Battery level must be 0–100.", 1).show();
+            } else {
+                new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda233
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        DeepControlActivity.this.lambda$setBatteryLevel$168(i);
+                    }
+                }, "bridge-power").start();
+            }
         } catch (Exception e) {
-            Toast.makeText(this, "Battery level must be a whole number.",
-                    Toast.LENGTH_LONG).show();
-            return;
+            Toast.makeText(this, "Battery level must be a whole number.", 1).show();
         }
-        if (!BridgeOps.validBatteryLevel(level)) {
-            Toast.makeText(this, "Battery level must be 0–100.",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
-        final int target = level;
-        new Thread(() -> {
-            ShellBridgeClient.Response r = ShellBridgeClient.batteryGet(this);
-            final String before = r.ok
-                    ? BridgeOps.batteryDisplay(BridgeOps.parseBattery(r.text)) : null;
-            ui.post(() -> {
-                Draft draft = draft("BATTERY_SET_LEVEL", "Battery",
-                        before, String.valueOf(target), null, null, null, null);
-                // Restore is the unconditional battery reset,
-                // so the entry stays restorable even when the
-                // before-value could not be read.
-                draft.restorable = true;
-                draft.unrestorableReason = null;
-                confirmJournaled(false, "Simulate a battery level of " + target + "%?",
-                        "Android will report " + target + "% until Reset, whatever the real charge is. "
-                        + "Testing only.",
-                        "Simulate", draft,
-                        () -> BridgeControl.batterySetLevel(this, BridgeControl.ORIGIN_UI, target),
-                        this::loadPower);
-            });
-        }, "bridge-power").start();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$setBatteryLevel$168(final int i) {
+        ShellBridgeClient.Response responseBatteryGet = ShellBridgeClient.batteryGet(this);
+        final String strBatteryDisplay = responseBatteryGet.ok ? BridgeOps.batteryDisplay(BridgeOps.parseBattery(responseBatteryGet.text)) : null;
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda215
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$setBatteryLevel$167(strBatteryDisplay, i);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$setBatteryLevel$167(String str, final int i) {
+        Draft draft = draft("BATTERY_SET_LEVEL", "Battery", str, String.valueOf(i), null, null, null, null);
+        draft.restorable = true;
+        draft.unrestorableReason = null;
+        confirmJournaled(false, "Simulate a battery level of " + i + "%?", "Android will report " + i + "% until Reset, whatever the real charge is. Testing only.", "Simulate", draft, new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda60
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$setBatteryLevel$166(i);
+            }
+        }, new DeepControlActivity$$ExternalSyntheticLambda19(this));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$setBatteryLevel$166(int i) {
+        return BridgeControl.batterySetLevel(this, BridgeControl.ORIGIN_UI, i);
     }
 
     private void chooseStandbyBucket() {
-        String pkg = targetPackage();
-        if (pkg == null) return;
-        String[] buckets = BridgeOps.STANDBY_BUCKETS.keySet().toArray(new String[0]);
-        new AlertDialog.Builder(this)
-                .setTitle("Standby bucket for " + targetName(pkg))
-                .setItems(buckets, (d, which) -> {
-                    String bucket = buckets[which];
-                    new Thread(() -> {
-                        ShellBridgeClient.Response r =
-                                ShellBridgeClient.standbyGet(this, pkg);
-                        final String readBack = r.ok ? r.text.trim() : null;
-                        ui.post(() -> {
-                            String previous = readBack != null
-                                    && BridgeOps.STANDBY_BUCKETS.containsKey(readBack)
-                                    ? readBack : null;
-                            Draft draft = draft("STANDBY_SET", targetName(pkg),
-                                    previous, bucket, pkg, null, null, null);
-                            confirmJournaled(false, "Set the standby bucket for " + targetName(pkg)
-                                            + " to " + bucket + "?",
-                                    "Android throttles the app's background work according to the "
-                                    + "bucket: ACTIVE runs freest, RESTRICTED most throttled.",
-                                    "Set bucket", draft,
-                                    () -> BridgeControl.standbySet(this, BridgeControl.ORIGIN_UI,
-                                            pkg, bucket),
-                                    this::loadPower);
-                        });
-                    }, "bridge-power").start();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+        final String strTargetPackage = targetPackage();
+        if (strTargetPackage == null) {
+            return;
+        }
+        final String[] strArr = (String[]) BridgeOps.STANDBY_BUCKETS.keySet().toArray(new String[0]);
+        Ui.dialogBuilder(this).setTitle("Standby bucket for " + targetName(strTargetPackage)).setItems(strArr, new DialogInterface.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda225
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i) {
+                DeepControlActivity.this.lambda$chooseStandbyBucket$172(strArr, strTargetPackage, dialogInterface, i);
+            }
+        }).setNegativeButton("Cancel", (DialogInterface.OnClickListener) null).show();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$chooseStandbyBucket$172(String[] strArr, final String str, DialogInterface dialogInterface, int i) {
+        final String str2 = strArr[i];
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda23
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$chooseStandbyBucket$171(str, str2);
+            }
+        }, "bridge-power").start();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$chooseStandbyBucket$171(final String str, final String str2) {
+        ShellBridgeClient.Response responseStandbyGet = ShellBridgeClient.standbyGet(this, str);
+        final String strTrim = responseStandbyGet.ok ? responseStandbyGet.text.trim() : null;
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda190
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$chooseStandbyBucket$170(strTrim, str, str2);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$chooseStandbyBucket$170(String str, final String str2, final String str3) {
+        confirmJournaled(false, "Set the standby bucket for " + targetName(str2) + " to " + str3 + "?", "Android throttles the app's background work according to the bucket: ACTIVE runs freest, RESTRICTED most throttled.", "Set bucket", draft("STANDBY_SET", targetName(str2), (str == null || !BridgeOps.STANDBY_BUCKETS.containsKey(str)) ? null : str, str3, str2, null, null, null), new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda78
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$chooseStandbyBucket$169(str2, str3);
+            }
+        }, new DeepControlActivity$$ExternalSyntheticLambda19(this));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$chooseStandbyBucket$169(String str, String str2) {
+        return BridgeControl.standbySet(this, BridgeControl.ORIGIN_UI, str, str2);
     }
 
     private void runJob() {
-        String pkg = targetPackage();
-        if (pkg == null) return;
-        String jobId = jobIdInput.getText().toString().trim();
-        if (!BridgeOps.validJobId(jobId)) {
-            Toast.makeText(this, "Job id must be a non-negative whole number.",
-                    Toast.LENGTH_LONG).show();
+        final String strTargetPackage = targetPackage();
+        if (strTargetPackage == null) {
             return;
         }
-        confirm(false, "Run job " + jobId + " of " + targetName(pkg) + " now?",
-                "The job runs immediately, ignoring its schedule and constraints.",
-                "Run job",
-                () -> BridgeControl.runJob(this, BridgeControl.ORIGIN_UI, pkg, jobId));
+        final String strTrim = this.jobIdInput.getText().toString().trim();
+        if (!BridgeOps.validJobId(strTrim)) {
+            Toast.makeText(this, "Job id must be a non-negative whole number.", 1).show();
+        } else {
+            confirm(false, "Run job " + strTrim + " of " + targetName(strTargetPackage) + " now?", "The job runs immediately, ignoring its schedule and constraints.", "Run job", new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda196
+                @Override // app.control.launcher.DeepControlActivity.BridgeCall
+                public final ShellBridgeClient.Response run() {
+                    return DeepControlActivity.this.lambda$runJob$173(strTargetPackage, strTrim);
+                }
+            });
+        }
     }
 
-    // ---- v1.35: System config ----
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$runJob$173(String str, String str2) {
+        return BridgeControl.runJob(this, BridgeControl.ORIGIN_UI, str, str2);
+    }
 
     private void loadSystemConfig() {
         loadWifi();
@@ -2805,1448 +4110,2075 @@ public class DeepControlActivity extends ThemedActivity {
     }
 
     private void readDeviceConfig() {
-        String namespace = dcNamespaceInput.getText().toString().trim();
-        String key = dcKeyInput.getText().toString().trim();
-        if (!BridgeOps.validNamespace(namespace) || !BridgeOps.validConfigKey(key)) {
-            Toast.makeText(this, "Enter a valid namespace and flag key first.",
-                    Toast.LENGTH_LONG).show();
-            return;
+        final String strTrim = this.dcNamespaceInput.getText().toString().trim();
+        final String strTrim2 = this.dcKeyInput.getText().toString().trim();
+        if (!BridgeOps.validNamespace(strTrim) || !BridgeOps.validConfigKey(strTrim2)) {
+            Toast.makeText(this, "Enter a valid namespace and flag key first.", 1).show();
+        } else {
+            this.dcValueView.setText("Reading…");
+            new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda235
+                @Override // java.lang.Runnable
+                public final void run() {
+                    DeepControlActivity.this.lambda$readDeviceConfig$175(strTrim, strTrim2);
+                }
+            }, "bridge-deviceconfig").start();
         }
-        dcValueView.setText("Reading…");
-        new Thread(() -> {
-            ShellBridgeClient.Response r =
-                    ShellBridgeClient.deviceConfigGet(this, namespace, key);
-            final String shown = r.ok
-                    ? (r.text.isEmpty() ? "(empty)" : r.text)
-                    : "Unavailable: " + r.error;
-            ui.post(() -> dcValueView.setText("Value: " + shown));
-        }, "bridge-deviceconfig").start();
     }
 
-    /** Set a flag from the manual form: the current value is
-     *  read first so the strong confirm names old → new, then
-     *  the write is verified by re-reading bridge-side and
-     *  journaled. The long-press menu shares this path through
-     *  setDeviceConfigWith. */
-    private void setDeviceConfig() {
-        String namespace = dcNamespaceInput.getText().toString().trim();
-        String key = dcKeyInput.getText().toString().trim();
-        String value = dcValueInput.getText().toString();
-        if (!BridgeOps.validNamespace(namespace) || !BridgeOps.validConfigKey(key)) {
-            Toast.makeText(this, "Enter a valid namespace and flag key first.",
-                    Toast.LENGTH_LONG).show();
-            return;
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$readDeviceConfig$175(String str, String str2) {
+        final String str3;
+        ShellBridgeClient.Response responseDeviceConfigGet = ShellBridgeClient.deviceConfigGet(this, str, str2);
+        if (responseDeviceConfigGet.ok) {
+            str3 = responseDeviceConfigGet.text.isEmpty() ? "(empty)" : responseDeviceConfigGet.text;
+        } else {
+            str3 = "Unavailable: " + responseDeviceConfigGet.error;
         }
-        if (!BridgeOps.validConfigValue(value)) {
-            Toast.makeText(this, "Value must be a single line of at most 512 characters.",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
-        new Thread(() -> {
-            ShellBridgeClient.Response r =
-                    ShellBridgeClient.deviceConfigGet(this, namespace, key);
-            final String readBack = r.ok ? r.text : null;
-            ui.post(() -> setDeviceConfigWith(namespace, key, value, readBack));
-        }, "bridge-deviceconfig").start();
-    }
-
-    private void loadWifi() {
-        wifiStatus.setText("Loading…");
-        wifiRows.removeAllViews();
-        wifiRaw.setText("");
-        new Thread(() -> {
-            ShellBridgeClient.Response r = ShellBridgeClient.wifiList(this);
-            List<BridgeOps.WifiNetwork> nets = new ArrayList<>();
-            String error = null;
-            String raw = null;
-            if (!r.ok) {
-                error = r.error;
-            } else {
-                nets = BridgeOps.parseWifiNetworks(r.text);
-                if (nets.isEmpty() && !r.text.trim().isEmpty()) raw = r.text;
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda24
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$readDeviceConfig$174(str3);
             }
-            final List<BridgeOps.WifiNetwork> done = nets;
-            final String err = error;
-            final String rawOut = raw;
-            ui.post(() -> {
-                if (err != null) {
-                    wifiStatus.setText("Networks are unavailable.\n" + err);
-                    return;
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$readDeviceConfig$174(String str) {
+        this.dcValueView.setText("Value: " + str);
+    }
+
+    private void setDeviceConfig() {
+        final String strTrim = this.dcNamespaceInput.getText().toString().trim();
+        final String strTrim2 = this.dcKeyInput.getText().toString().trim();
+        final String string = this.dcValueInput.getText().toString();
+        if (!BridgeOps.validNamespace(strTrim) || !BridgeOps.validConfigKey(strTrim2)) {
+            Toast.makeText(this, "Enter a valid namespace and flag key first.", 1).show();
+        } else if (!BridgeOps.validConfigValue(string)) {
+            Toast.makeText(this, "Value must be a single line of at most 512 characters.", 1).show();
+        } else {
+            new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda26
+                @Override // java.lang.Runnable
+                public final void run() {
+                    DeepControlActivity.this.lambda$setDeviceConfig$177(strTrim, strTrim2, string);
                 }
-                if (rawOut != null) {
-                    wifiStatus.setText("The network list could not be parsed — "
-                            + "the raw output is shown below.");
-                    wifiRaw.setText(rawOut);
-                    return;
-                }
-                if (done.isEmpty()) {
-                    wifiStatus.setText("No saved networks were listed.");
-                    return;
-                }
-                wifiStatus.setText(done.size() + " saved network"
-                        + (done.size() == 1 ? "" : "s") + ".");
-                for (BridgeOps.WifiNetwork net : done) wifiRows.addView(wifiRowView(net));
-            });
+            }, "bridge-deviceconfig").start();
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$setDeviceConfig$177(final String str, final String str2, final String str3) {
+        ShellBridgeClient.Response responseDeviceConfigGet = ShellBridgeClient.deviceConfigGet(this, str, str2);
+        final String str4 = responseDeviceConfigGet.ok ? responseDeviceConfigGet.text : null;
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda178
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$setDeviceConfig$176(str, str2, str3, str4);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void loadWifi() {
+        this.wifiStatus.setText("Loading…");
+        this.wifiRows.removeAllViews();
+        this.wifiRaw.setText("");
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda217
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$loadWifi$179();
+            }
         }, "bridge-wifi").start();
     }
 
-    private View wifiRowView(BridgeOps.WifiNetwork net) {
-        LinearLayout row = Ui.row(this);
-        TextView label = Ui.text(this, net.ssid + "\nNetwork id " + net.id, 14, Ui.TEXT);
-        row.addView(label);
-        Button forget = Ui.smallButton(this, "Forget");
-        forget.setOnClickListener(v -> confirmJournaled(false, "Forget \"" + net.ssid + "\"?",
-                "The saved network is removed from the phone. To join it again, "
-                + "re-enter its password in Settings.",
-                "Forget",
-                cannotUndoDraft("WIFI_FORGET", net.ssid,
-                        "A forgotten network can only be re-added by joining it again in Settings.",
-                        null, null, null, null),
-                () -> BridgeControl.wifiForget(this, BridgeControl.ORIGIN_UI,
-                        String.valueOf(net.id), net.ssid),
-                this::loadWifi));
-        row.addView(forget);
-        return row;
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadWifi$179() {
+        final String str;
+        ShellBridgeClient.Response responseWifiList = ShellBridgeClient.wifiList(this);
+        List arrayList = new ArrayList();
+        String str2 = null;
+        if (!responseWifiList.ok) {
+            str2 = responseWifiList.error;
+            str = null;
+        } else {
+            arrayList = BridgeOps.parseWifiNetworks(responseWifiList.text);
+            str = (!arrayList.isEmpty() || responseWifiList.text.trim().isEmpty()) ? null : responseWifiList.text;
+        }
+        final String strError = str2;
+        final List listNetworks = arrayList;
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda229
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$loadWifi$178(strError, str, listNetworks);
+            }
+        });
     }
 
-    private void loadUsers() {
-        userStatus.setText("Loading…");
-        userRows.removeAllViews();
-        new Thread(() -> {
-            ShellBridgeClient.Response r = ShellBridgeClient.usersList(this);
-            ShellBridgeClient.Response cur = ShellBridgeClient.currentUser(this);
-            List<BridgeOps.UserInfo> users = new ArrayList<>();
-            String error = null;
-            int current = -1;
-            if (!r.ok) {
-                error = r.error;
-            } else {
-                users = BridgeOps.parseUsers(r.text);
-                if (users.isEmpty() && !r.text.trim().isEmpty()) {
-                    error = "The user list could not be parsed:\n" + r.text;
-                }
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadWifi$178(String str, String str2, List list) {
+        if (str != null) {
+            this.wifiStatus.setText("Networks are unavailable.\n" + str);
+            return;
+        }
+        if (str2 != null) {
+            this.wifiStatus.setText("The network list could not be parsed — the raw output is shown below.");
+            this.wifiRaw.setText(str2);
+        } else {
+            if (list.isEmpty()) {
+                this.wifiStatus.setText("No saved networks were listed.");
+                return;
             }
-            if (cur.ok) {
-                try {
-                    current = Integer.parseInt(cur.text.trim());
-                } catch (Exception ignored) {
-                }
+            this.wifiStatus.setText(list.size() + " saved network" + (list.size() == 1 ? "" : "s") + ".");
+            Iterator it = list.iterator();
+            while (it.hasNext()) {
+                this.wifiRows.addView(wifiRowView((BridgeOps.WifiNetwork) it.next()));
             }
-            final List<BridgeOps.UserInfo> done = users;
-            final String err = error;
-            final int currentId = current;
-            ui.post(() -> {
-                if (err != null) {
-                    userStatus.setText("Users are unavailable.\n" + err);
-                    return;
-                }
-                userStatus.setText(done.size() + " user" + (done.size() == 1 ? "" : "s")
-                        + (currentId >= 0 ? " · current user: " + currentId : "") + ".");
-                for (BridgeOps.UserInfo user : done) {
-                    userRows.addView(userRowView(user, currentId));
-                }
-            });
+        }
+    }
+
+    private View wifiRowView(final BridgeOps.WifiNetwork wifiNetwork) {
+        LinearLayout linearLayoutRow = Ui.row(this);
+        linearLayoutRow.addView(Ui.text(this, wifiNetwork.ssid + "\nNetwork id " + wifiNetwork.id, 14.0f, Ui.TEXT));
+        Button buttonSmallButton = Ui.smallButton(this, "Forget");
+        buttonSmallButton.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda185
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$wifiRowView$181(wifiNetwork, view);
+            }
+        });
+        linearLayoutRow.addView(buttonSmallButton);
+        return linearLayoutRow;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$wifiRowView$181(final BridgeOps.WifiNetwork wifiNetwork, View view) {
+        confirmJournaled(false, "Forget \"" + wifiNetwork.ssid + "\"?", "The saved network is removed from the phone. To join it again, re-enter its password in Settings.", "Forget", cannotUndoDraft("WIFI_FORGET", wifiNetwork.ssid, "A forgotten network can only be re-added by joining it again in Settings.", null, null, null, null), new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda69
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$wifiRowView$180(wifiNetwork);
+            }
+        }, new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda70
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.loadWifi();
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$wifiRowView$180(BridgeOps.WifiNetwork wifiNetwork) {
+        return BridgeControl.wifiForget(this, BridgeControl.ORIGIN_UI, String.valueOf(wifiNetwork.id), wifiNetwork.ssid);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void loadUsers() {
+        this.userStatus.setText("Loading…");
+        this.userRows.removeAllViews();
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda208
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$loadUsers$183();
+            }
         }, "bridge-users").start();
     }
 
-    private View userRowView(BridgeOps.UserInfo user, int currentId) {
-        LinearLayout row = Ui.row(this);
-        String line = user.name + " · user " + user.id + (user.running ? " · running" : "");
-        TextView label = Ui.text(this, line, 14, Ui.TEXT);
-        row.addView(label);
-        String refusal = BridgeOps.refuseRemoveUser(user.id, currentId);
-        if (refusal != null) {
-            TextView note = Ui.text(this, "Cannot be removed", 13, Ui.DIM);
-            row.addView(note);
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadUsers$183() {
+        final String str;
+        int i;
+        ShellBridgeClient.Response responseUsersList = ShellBridgeClient.usersList(this);
+        ShellBridgeClient.Response responseCurrentUser = ShellBridgeClient.currentUser(this);
+        List arrayList = new ArrayList();
+        if (!responseUsersList.ok) {
+            str = responseUsersList.error;
         } else {
-            Button remove = Ui.smallButton(this, "Remove");
-            remove.setOnClickListener(v -> confirmJournaled(true,
-                    "Remove user " + user.id + " (" + user.name + ")?",
-                    "DESTRUCTIVE: the user's apps, settings, and files are deleted. "
-                    + "It cannot be undone.",
-                    "Remove user",
-                    cannotUndoDraft("USER_REMOVE", user.name + " (user " + user.id + ")",
-                            "A removed user's apps, settings, and files are deleted.",
-                            null, null, null, null),
-                    () -> BridgeControl.userRemove(this, BridgeControl.ORIGIN_UI,
-                            user.id, user.name),
-                    this::loadUsers));
-            row.addView(remove);
+            arrayList = BridgeOps.parseUsers(responseUsersList.text);
+            if (arrayList.isEmpty() && !responseUsersList.text.trim().isEmpty()) {
+                str = "The user list could not be parsed:\n" + responseUsersList.text;
+            } else {
+                str = null;
+            }
         }
-        return row;
+        if (responseCurrentUser.ok) {
+            try {
+                i = Integer.parseInt(responseCurrentUser.text.trim());
+            } catch (Exception e) {
+                i = -1;
+            }
+        } else {
+            i = -1;
+        }
+        final List listUsers = arrayList;
+        final int iCurrentUser = i;
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda173
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$loadUsers$182(str, listUsers, iCurrentUser);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadUsers$182(String str, List list, int i) {
+        if (str != null) {
+            this.userStatus.setText("Users are unavailable.\n" + str);
+            return;
+        }
+        this.userStatus.setText(list.size() + " user" + (list.size() == 1 ? "" : "s") + (i >= 0 ? " · current user: " + i : "") + ".");
+        Iterator it = list.iterator();
+        while (it.hasNext()) {
+            this.userRows.addView(userRowView((BridgeOps.UserInfo) it.next(), i));
+        }
+    }
+
+    private View userRowView(final BridgeOps.UserInfo userInfo, int i) {
+        LinearLayout linearLayoutRow = Ui.row(this);
+        linearLayoutRow.addView(Ui.text(this, userInfo.name + " · user " + userInfo.id + (userInfo.running ? " · running" : ""), 14.0f, Ui.TEXT));
+        if (BridgeOps.refuseRemoveUser(userInfo.id, i) != null) {
+            linearLayoutRow.addView(Ui.text(this, "Cannot be removed", 13.0f, Ui.DIM));
+        } else {
+            Button buttonSmallButton = Ui.smallButton(this, "Remove");
+            buttonSmallButton.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda0
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    DeepControlActivity.this.lambda$userRowView$185(userInfo, view);
+                }
+            });
+            linearLayoutRow.addView(buttonSmallButton);
+        }
+        return linearLayoutRow;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$userRowView$185(final BridgeOps.UserInfo userInfo, View view) {
+        confirmJournaled(true, "Remove user " + userInfo.id + " (" + userInfo.name + ")?", "DESTRUCTIVE: the user's apps, settings, and files are deleted. It cannot be undone.", "Remove user", cannotUndoDraft("USER_REMOVE", userInfo.name + " (user " + userInfo.id + ")", "A removed user's apps, settings, and files are deleted.", null, null, null, null), new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda21
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$userRowView$184(userInfo);
+            }
+        }, new DeepControlActivity$$ExternalSyntheticLambda22(this));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$userRowView$184(BridgeOps.UserInfo userInfo) {
+        return BridgeControl.userRemove(this, BridgeControl.ORIGIN_UI, userInfo.id, userInfo.name);
     }
 
     private void createUser() {
-        String name = userNameInput.getText().toString().trim();
-        if (!BridgeOps.validUserName(name)) {
-            Toast.makeText(this, "User name must be 1–40 characters, no leading dash.",
-                    Toast.LENGTH_LONG).show();
-            return;
+        final String strTrim = this.userNameInput.getText().toString().trim();
+        if (!BridgeOps.validUserName(strTrim)) {
+            Toast.makeText(this, "User name must be 1–40 characters, no leading dash.", 1).show();
+        } else {
+            confirmJournaled(false, "Create a user named \"" + strTrim + "\"?", "A new user profile is created on the phone. Switching to it happens from the lock screen or Settings.", "Create user", cannotUndoDraft("USER_CREATE", strTrim, "A created user can only be removed with Remove — there is no undo that restores the previous state.", null, null, null, null), new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda62
+                @Override // app.control.launcher.DeepControlActivity.BridgeCall
+                public final ShellBridgeClient.Response run() {
+                    return DeepControlActivity.this.lambda$createUser$186(strTrim);
+                }
+            }, new DeepControlActivity$$ExternalSyntheticLambda22(this));
         }
-        confirmJournaled(false, "Create a user named \"" + name + "\"?",
-                "A new user profile is created on the phone. Switching to it happens "
-                + "from the lock screen or Settings.",
-                "Create user",
-                cannotUndoDraft("USER_CREATE", name,
-                        "A created user can only be removed with Remove — "
-                        + "there is no undo that restores the previous state.",
-                        null, null, null, null),
-                () -> BridgeControl.userCreate(this, BridgeControl.ORIGIN_UI, name),
-                this::loadUsers);
     }
 
-    // ---- v1.35: Inspect ----
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$createUser$186(String str) {
+        return BridgeControl.userCreate(this, BridgeControl.ORIGIN_UI, str);
+    }
 
     private void chooseDumpsys() {
-        new AlertDialog.Builder(this)
-                .setTitle("Dumpsys service")
-                .setItems(BridgeOps.DUMPSYS_SERVICES, (d, which) -> {
-                    String service = BridgeOps.DUMPSYS_SERVICES[which];
-                    dumpsysOutput.setText("Running dumpsys " + service + "…");
-                    new Thread(() -> {
-                        ShellBridgeClient.Response r =
-                                ShellBridgeClient.dumpsys(this, service);
-                        final String full = r.ok ? r.text : null;
-                        final String error = r.ok ? null : r.error;
-                        ui.post(() -> {
-                            if (full == null) {
-                                dumpsysOutput.setText("dumpsys " + service
-                                        + " is unavailable.\n" + error);
-                                dumpsysFull = "";
-                                return;
-                            }
-                            dumpsysFull = full;
-                            String shown = full;
-                            if (shown.length() > 60_000) {
-                                shown = shown.substring(shown.length() - 60_000)
-                                        + "\n\n[Only the last 60,000 characters are shown "
-                                        + "here — Copy and Share carry the full dump.]";
-                            }
-                            dumpsysOutput.setText("dumpsys " + service + "\n\n" + shown);
-                        });
-                    }, "bridge-dumpsys").start();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+        Ui.dialogBuilder(this).setTitle("Dumpsys service").setItems(BridgeOps.DUMPSYS_SERVICES, new DialogInterface.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda203
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i) {
+                DeepControlActivity.this.lambda$chooseDumpsys$189(dialogInterface, i);
+            }
+        }).setNegativeButton("Cancel", (DialogInterface.OnClickListener) null).show();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$chooseDumpsys$189(DialogInterface dialogInterface, int i) {
+        final String str = BridgeOps.DUMPSYS_SERVICES[i];
+        this.dumpsysOutput.setText("Running dumpsys " + str + "…");
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda61
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$chooseDumpsys$188(str);
+            }
+        }, "bridge-dumpsys").start();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$chooseDumpsys$188(final String str) {
+        ShellBridgeClient.Response responseDumpsys = ShellBridgeClient.dumpsys(this, str);
+        final String str2 = responseDumpsys.ok ? responseDumpsys.text : null;
+        final String str3 = responseDumpsys.ok ? null : responseDumpsys.error;
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda51
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$chooseDumpsys$187(str2, str, str3);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$chooseDumpsys$187(String str, String str2, String str3) {
+        if (str == null) {
+            this.dumpsysOutput.setText("dumpsys " + str2 + " is unavailable.\n" + str3);
+            this.dumpsysFull = "";
+            return;
+        }
+        this.dumpsysFull = str;
+        if (str.length() > 60000) {
+            str = str.substring(str.length() - 60000) + "\n\n[Only the last 60,000 characters are shown here — Copy and Share carry the full dump.]";
+        }
+        this.dumpsysOutput.setText("dumpsys " + str2 + "\n\n" + str);
     }
 
     private void copyDumpsys() {
-        if (dumpsysFull.isEmpty()) {
-            Toast.makeText(this, "No dump to copy yet.", Toast.LENGTH_SHORT).show();
-            return;
+        if (this.dumpsysFull.isEmpty()) {
+            Toast.makeText(this, "No dump to copy yet.", 0).show();
+        } else {
+            ((ClipboardManager) getSystemService("clipboard")).setPrimaryClip(ClipData.newPlainText("dumpsys", this.dumpsysFull));
+            Toast.makeText(this, "Dump copied.", 0).show();
         }
-        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-        cm.setPrimaryClip(ClipData.newPlainText("dumpsys", dumpsysFull));
-        Toast.makeText(this, "Dump copied.", Toast.LENGTH_SHORT).show();
     }
 
     private void shareDumpsys() {
-        if (dumpsysFull.isEmpty()) {
-            Toast.makeText(this, "No dump to share yet.", Toast.LENGTH_SHORT).show();
+        if (this.dumpsysFull.isEmpty()) {
+            Toast.makeText(this, "No dump to share yet.", 0).show();
             return;
         }
-        Intent send = new Intent(Intent.ACTION_SEND);
-        send.setType("text/plain");
-        send.putExtra(Intent.EXTRA_TEXT, dumpsysFull);
+        Intent intent = new Intent("android.intent.action.SEND");
+        intent.setType("text/plain");
+        intent.putExtra("android.intent.extra.TEXT", this.dumpsysFull);
         try {
-            startActivity(Intent.createChooser(send, "Share dump"));
+            startActivity(Intent.createChooser(intent, "Share dump"));
         } catch (Exception e) {
-            Toast.makeText(this, "No app on this phone can share text.",
-                    Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "No app on this phone can share text.", 1).show();
         }
     }
 
     private void startBugreport() {
-        confirm(false, "Start a bugreport?",
-                "This takes minutes and produces a large file (tens of megabytes) in "
-                + "Downloads. It contains detailed system state — share it only with "
-                + "someone you trust to see it.",
-                "Start bugreport",
-                () -> BridgeControl.bugreportStart(this, BridgeControl.ORIGIN_UI),
-                this::beginBugreportPolling);
+        confirm(false, "Start a bugreport?", "This takes minutes and produces a large file (tens of megabytes) in Downloads. It contains detailed system state — share it only with someone you trust to see it.", "Start bugreport", new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda85
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$startBugreport$190();
+            }
+        }, new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda86
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.beginBugreportPolling();
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$startBugreport$190() {
+        return BridgeControl.bugreportStart(this, BridgeControl.ORIGIN_UI);
     }
 
     private void stopBugreport() {
-        bugreportPolling = false;
-        ui.removeCallbacks(bugreportPoller);
-        runCall("Stop bugreport",
-                () -> BridgeControl.bugreportStop(this, BridgeControl.ORIGIN_UI),
-                this::pollBugreportStatus);
+        this.bugreportPolling = false;
+        this.ui.removeCallbacks(this.bugreportPoller);
+        lambda$confirm$204("Stop bugreport", new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda16
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$stopBugreport$191();
+            }
+        }, new DeepControlActivity$$ExternalSyntheticLambda17(this));
     }
 
-    private void beginBugreportPolling() {
-        bugreportPolling = true;
-        bugreportStopButton.setEnabled(true);
-        ui.postDelayed(bugreportPoller, 5000);
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$stopBugreport$191() {
+        return BridgeControl.bugreportStop(this, BridgeControl.ORIGIN_UI);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void beginBugreportPolling() {
+        this.bugreportPolling = true;
+        this.bugreportStopButton.setEnabled(true);
+        this.ui.postDelayed(this.bugreportPoller, NotifyPolicy.TALKING_REFRESH_MS);
         pollBugreportStatus();
     }
 
-    /** One bugreport status poll: while RUNNING, keep polling
-     *  every 5 seconds; on FINISHED, name the path and size
-     *  and stop. */
-    private void pollBugreportStatus() {
-        new Thread(() -> {
-            ShellBridgeClient.Response r = ShellBridgeClient.bugreportStatus(this);
-            final BridgeOps.LongTaskStatus status = r.ok
-                    ? BridgeOps.parseLongTaskStatus(r.text) : null;
-            final String error = r.ok ? null : r.error;
-            final String note = r.ok
-                    ? BridgeOps.parseKeyValues(r.text).get("note") : null;
-            ui.post(() -> {
-                if (status == null) {
-                    bugreportStatus.setText("Bugreport status is unavailable.\n" + error);
-                    bugreportPolling = false;
-                    bugreportStopButton.setEnabled(false);
-                    return;
-                }
-                if (status.isRunning()) {
-                    bugreportStatus.setText("Bugreport running… "
-                            + BridgeOps.humanSize(status.size) + " so far.\nWriting to: "
-                            + status.path);
-                    bugreportStopButton.setEnabled(true);
-                    if (bugreportPolling) ui.postDelayed(bugreportPoller, 5000);
-                } else if (status.exists()) {
-                    bugreportPolling = false;
-                    bugreportStopButton.setEnabled(false);
-                    bugreportStatus.setText("Bugreport finished: "
-                            + BridgeOps.humanSize(status.size)
-                            + (status.size == 0
-                            ? " — the file is empty, so the report likely failed."
-                            : "")
-                            + ".\nFind it in Downloads (Files app), or at:\n" + status.path
-                            + (note == null ? "" : "\n" + note));
-                } else {
-                    bugreportPolling = false;
-                    bugreportStopButton.setEnabled(false);
-                    bugreportStatus.setText("No bugreport running.");
-                }
-            });
+    /* JADX INFO: Access modifiers changed from: private */
+    public void pollBugreportStatus() {
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda11
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$pollBugreportStatus$193();
+            }
         }, "bridge-bugreport-status").start();
     }
 
-    // ---- running processes ----
-
-    /** Load the process list once, on demand: when the section
-     *  expands or Refresh is tapped. Never a background poll.
-     *  A bridge failure shows the honest error — never a
-     *  spinner that never ends. */
-    private void loadProcesses() {
-        if (procLoading) return;
-        procLoading = true;
-        procStatus.setText("Loading processes…");
-        procRows.removeAllViews();
-        new Thread(() -> {
-            ShellBridgeClient.Response r = ShellBridgeClient.processes(this);
-            List<ProcessRules.Row> rows = null;
-            String error = null;
-            if (!r.ok) {
-                error = r.error;
-            } else {
-                try {
-                    Set<String> installed = new HashSet<>();
-                    for (ApplicationInfo info
-                            : getPackageManager().getInstalledApplications(0)) {
-                        installed.add(info.packageName);
-                    }
-                    rows = ProcessRules.parse(r.text, installed);
-                } catch (Exception e) {
-                    error = e.getMessage();
-                }
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$pollBugreportStatus$193() {
+        ShellBridgeClient.Response responseBugreportStatus = ShellBridgeClient.bugreportStatus(this);
+        final BridgeOps.LongTaskStatus longTaskStatus = responseBugreportStatus.ok ? BridgeOps.parseLongTaskStatus(responseBugreportStatus.text) : null;
+        final String str = responseBugreportStatus.ok ? null : responseBugreportStatus.error;
+        final String str2 = responseBugreportStatus.ok ? BridgeOps.parseKeyValues(responseBugreportStatus.text).get("note") : null;
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda204
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$pollBugreportStatus$192(longTaskStatus, str, str2);
             }
-            final List<ProcessRules.Row> done = rows;
-            final String err = error;
-            ui.post(() -> {
-                procLoading = false;
-                if (done == null) {
-                    procLoaded = null;
-                    procStatus.setText("Processes are unavailable.\n"
-                            + (err == null ? "" : err));
-                    return;
-                }
-                procLoaded = done;
-                renderProcesses();
-            });
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$pollBugreportStatus$192(BridgeOps.LongTaskStatus longTaskStatus, String str, String str2) {
+        String str3;
+        if (longTaskStatus == null) {
+            this.bugreportStatus.setText("Bugreport status is unavailable.\n" + str);
+            this.bugreportPolling = false;
+            this.bugreportStopButton.setEnabled(false);
+            return;
+        }
+        if (longTaskStatus.isRunning()) {
+            this.bugreportStatus.setText("Bugreport running… " + BridgeOps.humanSize(longTaskStatus.size) + " so far.\nWriting to: " + longTaskStatus.path);
+            this.bugreportStopButton.setEnabled(true);
+            if (this.bugreportPolling) {
+                this.ui.postDelayed(this.bugreportPoller, NotifyPolicy.TALKING_REFRESH_MS);
+                return;
+            }
+            return;
+        }
+        if (longTaskStatus.exists()) {
+            this.bugreportPolling = false;
+            this.bugreportStopButton.setEnabled(false);
+            TextView textView = this.bugreportStatus;
+            String strHumanSize = BridgeOps.humanSize(longTaskStatus.size);
+            if (longTaskStatus.size == 0) {
+                str3 = " — the file is empty, so the report likely failed.";
+            } else {
+                str3 = "";
+            }
+            textView.setText("Bugreport finished: " + strHumanSize + str3 + ".\nFind it in Downloads (Files app), or at:\n" + longTaskStatus.path + (str2 != null ? StringUtils.LF + str2 : ""));
+            return;
+        }
+        this.bugreportPolling = false;
+        this.bugreportStopButton.setEnabled(false);
+        this.bugreportStatus.setText("No bugreport running.");
+    }
+
+    private void loadProcesses() {
+        if (this.procLoading) {
+            return;
+        }
+        this.procLoading = true;
+        this.procStatus.setText("Loading processes…");
+        this.procRows.removeAllViews();
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda75
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$loadProcesses$195();
+            }
         }, "bridge-processes").start();
     }
 
-    /** Switch the group filter and re-render from the fetched
-     *  list — no re-fetch. Refresh re-applies the selection
-     *  because renderProcesses always reads procFilter. */
-    private void setProcFilter(ProcessRules.Group filter) {
-        procFilter = filter;
-        updateFilterButtons();
-        if (procLoaded != null) renderProcesses();
-    }
-
-    /** The selected segment reads as the active choice (accent
-     *  fill); the others keep the plain small-button look. */
-    private void updateFilterButtons() {
-        styleFilterButton(filterAll, procFilter == null);
-        styleFilterButton(filterControllable, procFilter == ProcessRules.Group.CONTROLLABLE);
-        styleFilterButton(filterSystem, procFilter == ProcessRules.Group.SYSTEM);
-    }
-
-    private void styleFilterButton(Button b, boolean selected) {
-        if (selected) {
-            b.setBackground(Ui.rounded(this, Ui.ACCENT, 9));
-            b.setTextColor(Ui.ACCENT_INK);
-            b.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadProcesses$195() {
+        String message;
+        ShellBridgeClient.Response responseProcesses = ShellBridgeClient.processes(this);
+        List<ProcessRules.Row> list = null;
+        if (!responseProcesses.ok) {
+            message = responseProcesses.error;
         } else {
-            b.setBackground(Ui.roundedStroke(this, Ui.SURFACE, 9, Ui.LINE));
-            b.setTextColor(Ui.TEXT);
-            b.setTypeface(Typeface.MONOSPACE);
+            try {
+                HashSet hashSet = new HashSet();
+                Iterator<ApplicationInfo> it = getPackageManager().getInstalledApplications(0).iterator();
+                while (it.hasNext()) {
+                    hashSet.add(it.next().packageName);
+                }
+                list = ProcessRules.parse(responseProcesses.text, hashSet);
+                message = null;
+            } catch (Exception e) {
+                message = e.getMessage();
+            }
         }
+        final List<ProcessRules.Row> listRows = list;
+        final String strMessage = message;
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda266
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$loadProcesses$194(listRows, strMessage);
+            }
+        });
     }
 
-    /** Render the fetched list under the current filter, capped
-     *  at MAX_PROC_ROWS in ps order. An empty group shows the
-     *  honest empty state, never a stale list. The status line
-     *  names the fetched total and both group sizes, and says
-     *  when the cap cut the rendered rows. */
-    private void renderProcesses() {
-        procRows.removeAllViews();
-        List<ProcessRules.Row> visible = procFilter == null
-                ? procLoaded
-                : ProcessRules.inGroup(procLoaded, procFilter);
-        int shown = Math.min(visible.size(), MAX_PROC_ROWS);
-        procStatus.setText(ProcessRules.listStatus(procLoaded, procFilter, shown));
-        if (visible.isEmpty()) {
-            procRows.addView(Ui.body(this, ProcessRules.emptyGroupText(procFilter)));
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadProcesses$194(List list, String str) {
+        this.procLoading = false;
+        if (list == null) {
+            this.procLoaded = null;
+            TextView textView = this.procStatus;
+            if (str == null) {
+                str = "";
+            }
+            textView.setText("Processes are unavailable.\n" + str);
             return;
         }
-        for (int i = 0; i < shown; i++) {
-            procRows.addView(processRowView(visible.get(i)));
+        this.procLoaded = list;
+        renderProcesses();
+    }
+
+    private void setProcFilter(ProcessRules.Group group) {
+        this.procFilter = group;
+        updateFilterButtons();
+        if (this.procLoaded != null) {
+            renderProcesses();
         }
     }
 
-    private View processRowView(ProcessRules.Row row) {
-        TextView v = Ui.text(this, "", 15, Ui.TEXT);
-        String name = (row.warning ? "⚠ " : "") + row.name;
-        v.setText(name + "\n" + ProcessRules.statusLine(row));
-        int pad = Ui.dp(this, 8);
-        v.setPadding(0, pad, 0, pad);
-        v.setOnClickListener(x -> showProcessDetails(row));
-        v.setOnLongClickListener(x -> {
-            showProcessMenu(v, row);
-            return true;
+    private void updateFilterButtons() {
+        styleFilterButton(this.filterAll, this.procFilter == null);
+        styleFilterButton(this.filterControllable, this.procFilter == ProcessRules.Group.CONTROLLABLE);
+        styleFilterButton(this.filterSystem, this.procFilter == ProcessRules.Group.SYSTEM);
+    }
+
+    private void styleFilterButton(Button button, boolean z) {
+        if (z) {
+            button.setBackground(Ui.rounded(this, Ui.ACCENT, 9.0f));
+            button.setTextColor(Ui.ACCENT_INK);
+            button.setTypeface(Typeface.create("sans-serif", 1));
+        } else {
+            button.setBackground(Ui.roundedStroke(this, Ui.SURFACE, 9.0f, Ui.LINE));
+            button.setTextColor(Ui.TEXT);
+            button.setTypeface(Typeface.MONOSPACE);
+        }
+    }
+
+    private void renderProcesses() {
+        List<ProcessRules.Row> listInGroup;
+        this.procRows.removeAllViews();
+        if (this.procFilter == null) {
+            listInGroup = this.procLoaded;
+        } else {
+            listInGroup = ProcessRules.inGroup(this.procLoaded, this.procFilter);
+        }
+        int iMin = Math.min(listInGroup.size(), 300);
+        this.procStatus.setText(ProcessRules.listStatus(this.procLoaded, this.procFilter, iMin));
+        if (listInGroup.isEmpty()) {
+            this.procRows.addView(Ui.body(this, ProcessRules.emptyGroupText(this.procFilter)));
+            return;
+        }
+        for (int i = 0; i < iMin; i++) {
+            this.procRows.addView(processRowView(listInGroup.get(i)));
+        }
+    }
+
+    private View processRowView(final ProcessRules.Row row) {
+        boolean zPackageEnabled;
+        final TextView textViewText = Ui.text(this, "", 15.0f, Ui.TEXT);
+        textViewText.setText(((row.warning ? "⚠ " : "") + row.name) + StringUtils.LF + ProcessRules.statusLine(row));
+        int iDp = Ui.dp(this, 8.0f);
+        textViewText.setPadding(0, iDp, 0, iDp);
+        textViewText.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda40
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$processRowView$196(row, view);
+            }
         });
-        return v;
-    }
-
-    private void showProcessDetails(ProcessRules.Row row) {
-        String message = ProcessRules.detailText(row);
-        if (row.packageName != null) {
-            message = "App: " + InstalledApps.label(this, row.packageName)
-                    + "\n" + message;
+        textViewText.setOnLongClickListener(new View.OnLongClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda41
+            @Override // android.view.View.OnLongClickListener
+            public final boolean onLongClick(View view) {
+                return DeepControlActivity.this.lambda$processRowView$197(textViewText, row, view);
+            }
+        });
+        if (row.packageName == null) {
+            return textViewText;
         }
-        new AlertDialog.Builder(this)
-                .setTitle(row.name)
-                .setMessage(message)
-                .setPositiveButton("Close", null)
-                .show();
+        LinearLayout linearLayoutRow = Ui.row(this);
+        linearLayoutRow.addView(textViewText, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        final Switch r0 = new Switch(this);
+        try {
+            zPackageEnabled = packageEnabled(row.packageName);
+        } catch (Exception e) {
+            zPackageEnabled = true;
+        }
+        final boolean zEnabled = zPackageEnabled;
+        r0.setChecked(zEnabled);
+        r0.setContentDescription(row.name + " enabled");
+        if (ProtectedOverride.isOwnPackage(row.packageName)) {
+            r0.setEnabled(false);
+        } else {
+            r0.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda42
+                @Override // android.widget.CompoundButton.OnCheckedChangeListener
+                public final void onCheckedChanged(CompoundButton compoundButton, boolean z) {
+                    DeepControlActivity.this.lambda$processRowView$198(r0, zEnabled, row, compoundButton, z);
+                }
+            });
+        }
+        linearLayoutRow.addView(r0);
+        return linearLayoutRow;
     }
 
-    /** Long-press menu for one process. Details is always
-     *  offered. Kill and Disable/Enable need a known package
-     *  mapping — without one the menu says so, in a disabled
-     *  item, instead of offering commands that cannot run.
-     *  v1.36: Disable/Enable is not offered on a protected row
-     *  while the override is off (a disabled item says why),
-     *  and never on Control's own row; under the override a
-     *  protected row's item names the risk. */
-    /** The process long-press menu, decided by
-     *  ProcessRules.menuItems: Details always; Kill and
-     *  Enable/Disable on every row with a known package,
-     *  reading fresh enabled-state at menu-open time; an
-     *  explicit disabled explainer when no package is known
-     *  or the row is Control itself. Enable/disable runs the
-     *  exact governed path from the App state section. */
-    private void showProcessMenu(View anchor, ProcessRules.Row row) {
-        Boolean enabledState = null;
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$processRowView$196(ProcessRules.Row row, View view) {
+        lambda$showProcessMenu$199(row);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ boolean lambda$processRowView$197(TextView textView, ProcessRules.Row row, View view) {
+        showProcessMenu(textView, row);
+        return true;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$processRowView$198(Switch r2, boolean z, ProcessRules.Row row, CompoundButton compoundButton, boolean z2) {
+        if (Boolean.TRUE.equals(compoundButton.getTag())) {
+            return;
+        }
+        r2.setTag(Boolean.TRUE);
+        r2.setChecked(z);
+        r2.setTag(null);
+        enableDisableFlow(row.packageName, z2, null);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX INFO: renamed from: showProcessDetails, reason: merged with bridge method [inline-methods] */
+    public void lambda$showProcessMenu$199(ProcessRules.Row row) {
+        String strDetailText = ProcessRules.detailText(row);
+        if (row.packageName != null) {
+            strDetailText = "App: " + InstalledApps.label(this, row.packageName) + StringUtils.LF + strDetailText;
+        }
+        Ui.dialogBuilder(this).setTitle(row.name).setMessage(strDetailText).setPositiveButton("Close", (DialogInterface.OnClickListener) null).show();
+    }
+
+    /* JADX WARN: Code duplicated, block: B:24:0x007b  */
+    private void showProcessMenu(View view, final ProcessRules.Row row) {
+        Boolean boolValueOf;
+        Runnable runnable;
         if (row != null && row.packageName != null) {
             try {
-                enabledState = packageEnabled(row.packageName);
-            } catch (Exception ignored) {
-                // The governed path refuses honestly if the
-                // package vanished since the list loaded.
+                boolValueOf = Boolean.valueOf(packageEnabled(row.packageName));
+            } catch (Exception e) {
+                boolValueOf = null;
             }
+        } else {
+            boolValueOf = null;
         }
-        PopupMenu menu = new PopupMenu(this, anchor);
-        List<Runnable> actions = new ArrayList<>();
-        int id = 0;
-        for (ProcessRules.MenuItem item : ProcessRules.menuItems(row, enabledState)) {
-            menu.getMenu().add(0, id, id, item.label).setEnabled(item.enabled);
-            Runnable action = null;
-            if (item.enabled) {
-                if ("details".equals(item.action)) {
-                    action = () -> showProcessDetails(row);
-                } else if ("kill".equals(item.action)) {
-                    action = () -> killProcess(row);
-                } else if ("toggle".equals(item.action)) {
-                    action = () -> toggleEnabledFor(row.packageName);
+        PopupMenu popupMenu = new PopupMenu(this, view);
+        final ArrayList arrayList = new ArrayList();
+        int i = 0;
+        for (ProcessRules.MenuItem menuItem : ProcessRules.menuItems(row, boolValueOf)) {
+            popupMenu.getMenu().add(0, i, i, menuItem.label).setEnabled(menuItem.enabled);
+            if (menuItem.enabled) {
+                if (ErrorBundle.DETAIL_ENTRY.equals(menuItem.action)) {
+                    runnable = new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda174
+                        @Override // java.lang.Runnable
+                        public final void run() {
+                            DeepControlActivity.this.lambda$showProcessMenu$199(row);
+                        }
+                    };
+                } else if ("kill".equals(menuItem.action)) {
+                    runnable = new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda175
+                        @Override // java.lang.Runnable
+                        public final void run() {
+                            DeepControlActivity.this.lambda$showProcessMenu$200(row);
+                        }
+                    };
+                } else if ("toggle".equals(menuItem.action)) {
+                    runnable = new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda176
+                        @Override // java.lang.Runnable
+                        public final void run() {
+                            DeepControlActivity.this.lambda$showProcessMenu$201(row);
+                        }
+                    };
+                } else {
+                    runnable = null;
                 }
+            } else {
+                runnable = null;
             }
-            actions.add(action);
-            id++;
+            arrayList.add(runnable);
+            i++;
         }
-        menu.setOnMenuItemClickListener(item -> {
-            int itemId = item.getItemId();
-            if (itemId >= 0 && itemId < actions.size() && actions.get(itemId) != null) {
-                actions.get(itemId).run();
-                return true;
+        popupMenu.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda177
+            @Override // android.widget.PopupMenu.OnMenuItemClickListener
+            public final boolean onMenuItemClick(MenuItem menuItem2) {
+                return DeepControlActivity.lambda$showProcessMenu$202(arrayList, menuItem2);
             }
-            return false;
         });
-        menu.show();
+        popupMenu.show();
     }
 
-    /**
-     * Kill one process, through the existing governed kill path:
-     * FORCE_STOP on the process's package. Android gives the
-     * shell user no per-process kill (kill() needs the target's
-     * UID or a capability shell does not have), so the app is
-     * stopped as a whole — the confirmation dialog says exactly
-     * that, names the process and PID, and carries the warning
-     * for system or refuse-listed targets. A refused target is
-     * refused by the bridge with its reason, and the attempt is
-     * audited like every other control.
-     */
-    private void killProcess(ProcessRules.Row row) {
-        String pkg = row.packageName;
-        String warning = "";
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$showProcessMenu$201(ProcessRules.Row row) {
+        toggleEnabledFor(row.packageName);
+    }
+
+    static /* synthetic */ boolean lambda$showProcessMenu$202(List list, MenuItem menuItem) {
+        int itemId = menuItem.getItemId();
+        if (itemId >= 0 && itemId < list.size() && list.get(itemId) != null) {
+            ((Runnable) list.get(itemId)).run();
+            return true;
+        }
+        return false;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX INFO: renamed from: killProcess, reason: merged with bridge method [inline-methods] */
+    public void lambda$showProcessMenu$200(ProcessRules.Row row) {
+        String str;
+        final String str2 = row.packageName;
         if (row.refuseReason != null) {
-            warning = "The bridge will refuse this — " + row.refuseReason
-                    + " The attempt is still written to the audit log.\n\n";
-        } else if (row.systemUser) {
-            warning = "This is a system process, not an app process.\n\n";
+            str = "The bridge will refuse this — " + row.refuseReason + " The attempt is still written to the audit log.\n\n";
+        } else if (!row.systemUser) {
+            str = "";
+        } else {
+            str = "This is a system process, not an app process.\n\n";
         }
-        boolean strong = isSystemApp(pkg)
-                || BridgeControl.REFUSE_DESTRUCTIVE.contains(pkg);
-        confirm(strong, "Kill " + row.name + " (PID " + row.pid + ")?",
-                warning + "This force-stops " + targetName(pkg)
-                        + ": every process of the app ends, including PID "
-                        + row.pid + ". Android gives the shell user no "
-                        + "per-process kill, so the app is stopped as a "
-                        + "whole. It can be opened again normally.",
-                "Kill",
-                () -> BridgeControl.forceStop(this, BridgeControl.ORIGIN_UI, pkg));
-    }
-
-    private void confirm(boolean strong, String title, String message,
-                         String actionLabel, BridgeCall call) {
-        confirm(strong, title, message, actionLabel, call, null);
-    }
-
-    /** Confirm, then run, then optionally refresh the section
-     *  the action belongs to (the `after` runnable runs on the
-     *  UI thread after the result posts). */
-    private void confirm(boolean strong, String title, String message,
-                         String actionLabel, BridgeCall call, Runnable after) {
-        confirmAction(strong, title, message, actionLabel,
-                () -> runCall(title, call, after));
-    }
-
-    /** The confirmation itself, factored out (v1.37) so the
-     *  journaled path shares the exact dialogs: a normal
-     *  confirm, or the press-and-hold strong confirm. The
-     *  audit sentence is unchanged. */
-    private void confirmAction(boolean strong, String title, String message,
-                               String actionLabel, Runnable onConfirm) {
-        if (!strong) {
-            new AlertDialog.Builder(this)
-                    .setTitle(title)
-                    .setMessage(message + "\n\nThis attempt will be written to the audit log.")
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton(actionLabel, (d, w) -> onConfirm.run())
-                    .show();
-            return;
-        }
-        strongConfirm(title, message, actionLabel, onConfirm);
-    }
-
-    /** Confirm, then run a journaled write: the entry is
-     *  persisted before the write runs and finalized only on
-     *  success (see runJournaled). Confirmations are identical
-     *  to confirm() — journaling never changes governance. */
-    private void confirmJournaled(boolean strong, String title, String message,
-                                  String actionLabel, Draft draft, BridgeCall call) {
-        confirmJournaled(strong, title, message, actionLabel, draft, call, null);
-    }
-
-    private void confirmJournaled(boolean strong, String title, String message,
-                                  String actionLabel, Draft draft, BridgeCall call,
-                                  Runnable after) {
-        confirmAction(strong, title, message, actionLabel,
-                () -> runJournaled(title, draft, call, after));
-    }
-
-    /** Press-and-hold-3-seconds confirmation that runs any
-     *  runnable. Bridge calls go through confirm(); the
-     *  protected-packages switch uses this directly, since
-     *  enabling it is a pref flip, not a bridge call — and the
-     *  flip is audited, so the audit sentence below stays true.
-     *  The content rides a ScrollView (v1.38): a custom dialog
-     *  view does not scroll on its own, and long protected
-     *  confirm copy overflowed the dialog with no way to read
-     *  it. The hold button scrolls with the text; a stationary
-     *  press still holds, because the ScrollView only steals
-     *  the touch once the finger moves. */
-    private void strongConfirm(String title, String message,
-                               String actionLabel, Runnable onConfirm) {
-        LinearLayout box = Ui.column(this);
-        int p = Ui.dp(this, 18);
-        box.setPadding(p, p, p, p);
-        TextView body = Ui.body(this, message
-                + "\n\nStrong confirmation: press and hold the button below for 3 seconds. "
-                + "This attempt will be written to the audit log.");
-        box.addView(body);
-        Button hold = Ui.button(this, "Press and hold to confirm", false);
-        box.addView(hold, Ui.wrap(0, 14, 0, 0, this));
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(box);
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(title)
-                .setView(scroll)
-                .setNegativeButton("Cancel", null)
-                .create();
-        Runnable fire = () -> {
-            dialog.dismiss();
-            onConfirm.run();
-        };
-        hold.setOnTouchListener((v, event) -> {
-            if (event.getAction() == MotionEvent.ACTION_DOWN) {
-                hold.setText("Keep holding…");
-                ui.postDelayed(fire, 3000);
-                return true;
+        confirm(isSystemApp(str2) || BridgeControl.REFUSE_DESTRUCTIVE.contains(str2), "Kill " + row.name + " (PID " + row.pid + ")?", str + "This force-stops " + targetName(str2) + ": every process of the app ends, including PID " + row.pid + ". Android gives the shell user no per-process kill, so the app is stopped as a whole. It can be opened again normally.", "Kill", new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda206
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$killProcess$203(str2);
             }
-            if (event.getAction() == MotionEvent.ACTION_UP
-                    || event.getAction() == MotionEvent.ACTION_CANCEL) {
-                ui.removeCallbacks(fire);
-                hold.setText("Press and hold to confirm");
-                return true;
-            }
-            return false;
         });
-        dialog.show();
     }
 
-    private void runCall(String title, BridgeCall call) {
-        runCall(title, call, null);
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$killProcess$203(String str) {
+        return BridgeControl.forceStop(this, BridgeControl.ORIGIN_UI, str);
     }
 
-    private void runCall(String title, BridgeCall call, Runnable after) {
-        runCallWithResult(title, call, after, true, null);
+    private void confirm(boolean z, String str, String str2, String str3, BridgeCall bridgeCall) {
+        confirm(z, str, str2, str3, bridgeCall, null);
     }
 
-    /** The result of one bridge call, for callers that need to
-     *  act on success/failure (the journal finalizes here). */
-    private interface ResultCallback {
-        void onResult(boolean ok, String text, String error);
+    private void confirm(boolean z, final String str, String str2, String str3, final BridgeCall bridgeCall, final Runnable runnable) {
+        confirmAction(z, str, str2, str3, new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda87
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$confirm$204(str, bridgeCall, runnable);
+            }
+        });
     }
 
-    /** Run one call and report in the Result card. Confirmed
-     *  actions scroll the single view to the Result card;
-     *  rapid-fire injections (scroll=false) report without
-     *  yanking the view. The processes list always refreshes:
-     *  in the single view it is always visible, and an
-     *  enable/disable must show at once. */
-    private void runCallWithResult(String title, BridgeCall call, Runnable after,
-                                   boolean scroll, ResultCallback done) {
-        if (scroll) scrollToResult();
-        output.setText(title + "\n\nWorking…");
-        new Thread(() -> {
-            ShellBridgeClient.Response r = call.run();
-            ui.post(() -> {
-                output.setText(title + "\n\n" + (r.ok ? r.text : "Refused / failed: " + r.error));
-                ping();
-                refreshTarget();
-                loadProcesses();
-                if (after != null) after.run();
-                if (done != null) done.onResult(r.ok, r.text, r.error);
-            });
+    private void confirmAction(boolean z, String str, String str2, String str3, final Runnable runnable) {
+        if (!z) {
+            Ui.dialogBuilder(this).setTitle(str).setMessage(str2 + "\n\nThis attempt will be written to the audit log.").setNegativeButton("Cancel", (DialogInterface.OnClickListener) null).setPositiveButton(str3, new DialogInterface.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda191
+                @Override // android.content.DialogInterface.OnClickListener
+                public final void onClick(DialogInterface dialogInterface, int i) {
+                    runnable.run();
+                }
+            }).show();
+        } else {
+            strongConfirm(str, str2, str3, runnable);
+        }
+    }
+
+    private void confirmJournaled(boolean z, String str, String str2, String str3, Draft draft, BridgeCall bridgeCall) {
+        confirmJournaled(z, str, str2, str3, draft, bridgeCall, null);
+    }
+
+    private void confirmJournaled(boolean z, final String str, String str2, String str3, final Draft draft, final BridgeCall bridgeCall, final Runnable runnable) {
+        confirmAction(z, str, str2, str3, new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda33
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$confirmJournaled$206(str, draft, bridgeCall, runnable);
+            }
+        });
+    }
+
+    private void strongConfirm(String str, String str2, String str3, final Runnable runnable) {
+        LinearLayout linearLayoutColumn = Ui.column(this);
+        int iDp = Ui.dp(this, 18.0f);
+        linearLayoutColumn.setPadding(iDp, iDp, iDp, iDp);
+        linearLayoutColumn.addView(Ui.body(this, str2 + "\n\nStrong confirmation: press and hold the button below for 3 seconds. This attempt will be written to the audit log."));
+        final Button button = Ui.button(this, "Press and hold to confirm", false);
+        linearLayoutColumn.addView(button, Ui.wrap(0, 14, 0, 0, this));
+        ScrollView scrollView = new ScrollView(this);
+        scrollView.addView(linearLayoutColumn);
+        final AlertDialog alertDialogCreate = Ui.dialogBuilder(this).setTitle(str).setView(scrollView).setNegativeButton("Cancel", (DialogInterface.OnClickListener) null).create();
+        final Runnable runnable2 = new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda28
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.lambda$strongConfirm$207(alertDialogCreate, runnable);
+            }
+        };
+        button.setOnTouchListener(new View.OnTouchListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda29
+            @Override // android.view.View.OnTouchListener
+            public final boolean onTouch(View view, MotionEvent motionEvent) {
+                return DeepControlActivity.this.lambda$strongConfirm$208(button, runnable2, view, motionEvent);
+            }
+        });
+        alertDialogCreate.show();
+    }
+
+    static /* synthetic */ void lambda$strongConfirm$207(AlertDialog alertDialog, Runnable runnable) {
+        alertDialog.dismiss();
+        runnable.run();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ boolean lambda$strongConfirm$208(Button button, Runnable runnable, View view, MotionEvent motionEvent) {
+        if (motionEvent.getAction() == 0) {
+            button.setText("Keep holding…");
+            this.ui.postDelayed(runnable, 3000L);
+            return true;
+        }
+        if (motionEvent.getAction() == 1 || motionEvent.getAction() == 3) {
+            this.ui.removeCallbacks(runnable);
+            button.setText("Press and hold to confirm");
+            return true;
+        }
+        return false;
+    }
+
+    private void runCall(String str, BridgeCall bridgeCall) {
+        lambda$confirm$204(str, bridgeCall, null);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX INFO: renamed from: runCall, reason: merged with bridge method [inline-methods] */
+    public void lambda$confirm$204(String str, BridgeCall bridgeCall, Runnable runnable) {
+        runCallWithResult(str, bridgeCall, runnable, true, null);
+    }
+
+    private void runCallWithResult(final String str, final BridgeCall bridgeCall, final Runnable runnable, boolean z, final ResultCallback resultCallback) {
+        if (z) {
+            scrollToResult();
+        }
+        this.output.setText(str + "\n\nWorking…");
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda184
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$runCallWithResult$210(bridgeCall, str, runnable, resultCallback);
+            }
         }, "bridge-control").start();
     }
 
-    // ---- v1.37: change journal ----
-
-    /** A journal entry not yet recorded: the op, target,
-     *  before/after values, and restore routing. Built by the
-     *  control that is about to write, with the before-value
-     *  read fresh first. */
-    private static final class Draft {
-        String op;
-        String target;
-        /** Raw previous value, restore-ready; null = unknown. */
-        String previous;
-        /** Raw new value, restore-ready. */
-        String current;
-        boolean restorable = true;
-        String unrestorableReason;
-        String pkg;
-        String namespace;
-        String key;
-        /** Op-specific restore payload: permission/AppOp. */
-        String detail;
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$runCallWithResult$210(BridgeCall bridgeCall, final String str, final Runnable runnable, final ResultCallback resultCallback) {
+        final ShellBridgeClient.Response responseRun = bridgeCall.run();
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda265
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$runCallWithResult$209(str, responseRun, runnable, resultCallback);
+            }
+        });
     }
 
-    /** A draft for a write whose before-value was read: null
-     *  previous means the read failed, and restore refuses
-     *  honestly. */
-    private Draft draft(String op, String target, String previous, String current,
-                        String pkg, String namespace, String key, String detail) {
-        return draft(op, target, previous, current,
-                "The previous value could not be read.",
-                pkg, namespace, key, detail);
-    }
-
-    private Draft draft(String op, String target, String previous, String current,
-                        String unknownReason,
-                        String pkg, String namespace, String key, String detail) {
-        Draft d = new Draft();
-        d.op = op;
-        d.target = target;
-        d.previous = previous;
-        d.current = current;
-        d.pkg = pkg;
-        d.namespace = namespace;
-        d.key = key;
-        d.detail = detail;
-        if (previous == null) {
-            d.restorable = false;
-            d.unrestorableReason = unknownReason;
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$runCallWithResult$209(String str, ShellBridgeClient.Response response, Runnable runnable, ResultCallback resultCallback) {
+        String str2;
+        TextView textView = this.output;
+        if (response.ok) {
+            str2 = response.text;
+        } else {
+            str2 = "Refused / failed: " + response.error;
         }
-        return d;
+        textView.setText(str + "\n\n" + str2);
+        ping();
+        refreshTarget();
+        loadProcesses();
+        if (runnable != null) {
+            runnable.run();
+        }
+        if (resultCallback != null) {
+            resultCallback.onResult(response.ok, response.text, response.error);
+        }
     }
 
-    /** A draft for an action with no meaningful restore: the
-     *  entry is recorded, marked unrestorable, and never
-     *  fakes a restore. */
-    private Draft cannotUndoDraft(String op, String target, String reason,
-                                  String pkg, String namespace, String key,
-                                  String detail) {
-        Draft d = new Draft();
-        d.op = op;
-        d.target = target;
-        d.restorable = false;
-        d.unrestorableReason = reason;
-        d.pkg = pkg;
-        d.namespace = namespace;
-        d.key = key;
-        d.detail = detail;
-        if ("CLEAR_APP_DATA".equals(op)) d.current = "cleared";
-        else if ("WIFI_FORGET".equals(op)) d.current = "forgotten";
-        else if ("USER_REMOVE".equals(op)) d.current = "removed";
-        else if ("TRIM_CACHES".equals(op)) d.current = "trimmed";
-        else if ("USER_CREATE".equals(op)) d.current = "created";
-        else if ("INSTALL_APK".equals(op)) d.current = "installed";
-        return d;
+    /* JADX INFO: Access modifiers changed from: private */
+    static final class Draft {
+        String current;
+        String detail;
+        String key;
+        String namespace;
+        String op;
+        String pkg;
+        String previous;
+        boolean restorable;
+        String target;
+        String unrestorableReason;
+
+        private Draft() {
+            this.restorable = true;
+        }
     }
 
-    /** Run a journaled write: the entry is persisted BEFORE
-     *  the write runs, finalized only when the write reports
-     *  success, and dropped on failure/refusal — nothing
-     *  changed then, and the audit log holds the attempt. */
-    private void runJournaled(String title, Draft draft, BridgeCall call, Runnable after) {
-        final ChangeJournal.Entry entry = journal.record(draft.op, draft.target,
-                draft.previous, draft.current, draft.restorable,
-                draft.unrestorableReason, draft.pkg, draft.namespace,
-                draft.key, draft.detail);
-        runCallWithResult(title, call, after, true, (ok, text, error) -> {
-            if (ok) journal.markApplied(entry.id);
-            else journal.drop(entry.id);
-            refreshHistory();
-            refreshSettingRestoreButtons();
+    private Draft draft(String str, String str2, String str3, String str4, String str5, String str6, String str7, String str8) {
+        return draft(str, str2, str3, str4, "The previous value could not be read.", str5, str6, str7, str8);
+    }
+
+    private Draft draft(String str, String str2, String str3, String str4, String str5, String str6, String str7, String str8, String str9) {
+        Draft draft = new Draft();
+        draft.op = str;
+        draft.target = str2;
+        draft.previous = str3;
+        draft.current = str4;
+        draft.pkg = str6;
+        draft.namespace = str7;
+        draft.key = str8;
+        draft.detail = str9;
+        if (str3 == null) {
+            draft.restorable = false;
+            draft.unrestorableReason = str5;
+        }
+        return draft;
+    }
+
+    private Draft cannotUndoDraft(String str, String str2, String str3, String str4, String str5, String str6, String str7) {
+        Draft draft = new Draft();
+        draft.op = str;
+        draft.target = str2;
+        draft.restorable = false;
+        draft.unrestorableReason = str3;
+        draft.pkg = str4;
+        draft.namespace = str5;
+        draft.key = str6;
+        draft.detail = str7;
+        if ("CLEAR_APP_DATA".equals(str)) {
+            draft.current = "cleared";
+        } else if ("WIFI_FORGET".equals(str)) {
+            draft.current = "forgotten";
+        } else if ("USER_REMOVE".equals(str)) {
+            draft.current = "removed";
+        } else if ("TRIM_CACHES".equals(str)) {
+            draft.current = "trimmed";
+        } else if ("USER_CREATE".equals(str)) {
+            draft.current = "created";
+        } else if ("INSTALL_APK".equals(str)) {
+            draft.current = "installed";
+        }
+        return draft;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX INFO: renamed from: runJournaled, reason: merged with bridge method [inline-methods] */
+    public void lambda$confirmJournaled$206(String str, Draft draft, BridgeCall bridgeCall, Runnable runnable) {
+        final ChangeJournal.Entry entryRecord = this.journal.record(draft.op, draft.target, draft.previous, draft.current, draft.restorable, draft.unrestorableReason, draft.pkg, draft.namespace, draft.key, draft.detail);
+        runCallWithResult(str, bridgeCall, runnable, true, new ResultCallback() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda211
+            @Override // app.control.launcher.DeepControlActivity.ResultCallback
+            public final void onResult(boolean z, String str2, String str3) {
+                DeepControlActivity.this.lambda$runJournaled$211(entryRecord, z, str2, str3);
+            }
         });
     }
 
-    /** Run one restore: the inverse call, with no new journal
-     *  entry. Success marks the entry restored; failure leaves
-     *  it unrestored so it can be tried again. */
-    private void runRestore(String title, ChangeJournal.Entry entry, BridgeCall call,
-                            Runnable after) {
-        runCallWithResult(title, call, after, true, (ok, text, error) -> {
-            if (ok) journal.markRestored(entry.id);
-            refreshHistory();
-            refreshSettingRestoreButtons();
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$runJournaled$211(ChangeJournal.Entry entry, boolean z, String str, String str2) {
+        if (z) {
+            this.journal.markApplied(entry.id);
+        } else {
+            this.journal.drop(entry.id);
+        }
+        refreshHistory();
+        refreshSettingRestoreButtons();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX INFO: renamed from: runRestore, reason: merged with bridge method [inline-methods] */
+    public void lambda$confirmRestore$213(String str, final ChangeJournal.Entry entry, BridgeCall bridgeCall, Runnable runnable) {
+        runCallWithResult(str, bridgeCall, runnable, true, new ResultCallback() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda59
+            @Override // app.control.launcher.DeepControlActivity.ResultCallback
+            public final void onResult(boolean z, String str2, String str3) {
+                DeepControlActivity.this.lambda$runRestore$212(entry, z, str2, str3);
+            }
         });
     }
 
-    private void confirmRestore(boolean strong, String title, String message,
-                                String actionLabel, ChangeJournal.Entry entry,
-                                BridgeCall call, Runnable after) {
-        confirmAction(strong, title, message, actionLabel,
-                () -> runRestore(title, entry, call, after));
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$runRestore$212(ChangeJournal.Entry entry, boolean z, String str, String str2) {
+        if (z) {
+            this.journal.markRestored(entry.id);
+        }
+        refreshHistory();
+        refreshSettingRestoreButtons();
     }
 
-    /** Restore one history entry through the same governed op
-     *  that made the change, with the same confirmations.
-     *  Unrestorable entries refuse with their reason. */
+    private void confirmRestore(boolean z, final String str, String str2, String str3, final ChangeJournal.Entry entry, final BridgeCall bridgeCall, final Runnable runnable) {
+        confirmAction(z, str, str2, str3, new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda181
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$confirmRestore$213(str, entry, bridgeCall, runnable);
+            }
+        });
+    }
+
     private void restoreEntry(ChangeJournal.Entry entry) {
-        if (entry == null || entry.restored) return;
-        if (!entry.restorable) {
-            Toast.makeText(this,
-                    entry.unrestorableReason != null ? entry.unrestorableReason
-                            : "This change cannot be undone.",
-                    Toast.LENGTH_LONG).show();
+        if (entry == null || entry.restored) {
             return;
         }
-        if ("SET_APP_ENABLED".equals(entry.op) && entry.pkg != null) {
+        if (!entry.restorable) {
+            Toast.makeText(this, entry.unrestorableReason != null ? entry.unrestorableReason : "This change cannot be undone.", 1).show();
+            return;
+        }
+        if (ProtectedOverride.OVERRIDE_OP.equals(entry.op) && entry.pkg != null) {
             enableDisableFlow(entry.pkg, "true".equals(entry.previous), entry);
             return;
         }
-        BridgeCall call = restoreCallFor(entry);
-        if (call == null) {
-            Toast.makeText(this, "No restore is available for this change.",
-                    Toast.LENGTH_LONG).show();
+        BridgeCall bridgeCallRestoreCallFor = restoreCallFor(entry);
+        if (bridgeCallRestoreCallFor == null) {
+            Toast.makeText(this, "No restore is available for this change.", 1).show();
             return;
         }
-        String was = ChangeJournal.formatValue(entry, entry.previous);
-        String now = ChangeJournal.formatValue(entry, entry.current);
-        confirmRestore("DEVICE_CONFIG_PUT".equals(entry.op),
-                "Restore " + entry.target + "?",
-                "This writes the recorded before-value back through the same control.\n\n"
-                        + "Now: " + now + "\nRestore to: " + was + ".",
-                "Restore", entry, call, afterFor(entry));
+        confirmRestore(ChangeJournal.OP_DEVICE_CONFIG_PUT.equals(entry.op), "Restore " + entry.target + "?", "This writes the recorded before-value back through the same control.\n\nNow: " + ChangeJournal.formatValue(entry, entry.current) + "\nRestore to: " + ChangeJournal.formatValue(entry, entry.previous) + ".", "Restore", entry, bridgeCallRestoreCallFor, afterFor(entry));
     }
 
-    /** The group refresh that follows one restore. */
     private Runnable afterFor(ChangeJournal.Entry entry) {
-        if ("DEVICE_CONFIG_PUT".equals(entry.op)) return this::loadFlags;
-        if ("SETTING_PUT".equals(entry.op)
-                || "SET_LAUNCHER_SETTING".equals(entry.op)
-                || entry.op.startsWith("WM_")
-                || "NIGHT_SET".equals(entry.op)) return this::loadDisplay;
-        if (entry.op.startsWith("BATTERY_")
-                || "DOZE".equals(entry.op)
-                || "STANDBY_SET".equals(entry.op)) return this::loadPower;
-        if ("UNINSTALL_USER".equals(entry.op)) return this::loadRemoved;
+        if (ChangeJournal.OP_DEVICE_CONFIG_PUT.equals(entry.op)) {
+            return new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda172
+                @Override // java.lang.Runnable
+                public final void run() {
+                    DeepControlActivity.this.loadFlags();
+                }
+            };
+        }
+        if (ChangeJournal.OP_SETTING_PUT.equals(entry.op) || ChangeJournal.OP_LAUNCHER_SETTING.equals(entry.op) || entry.op.startsWith("WM_") || "NIGHT_SET".equals(entry.op)) {
+            return new DeepControlActivity$$ExternalSyntheticLambda6(this);
+        }
+        if (entry.op.startsWith("BATTERY_") || "DOZE".equals(entry.op) || "STANDBY_SET".equals(entry.op)) {
+            return new DeepControlActivity$$ExternalSyntheticLambda19(this);
+        }
+        if ("UNINSTALL_USER".equals(entry.op)) {
+            return new DeepControlActivity$$ExternalSyntheticLambda13(this);
+        }
         return null;
     }
 
-    /** The inverse bridge call for one entry, or null when the
-     *  entry carries no restore. Every branch reuses the
-     *  governed BridgeControl path — refuse-lists, override
-     *  rules, verification, and audit markers all apply
-     *  exactly as on the forward write. */
-    private BridgeCall restoreCallFor(ChangeJournal.Entry entry) {
-        switch (entry.op) {
-            case "SET_APP_ENABLED":
-                return () -> BridgeControl.setAppEnabled(this, BridgeControl.ORIGIN_UI,
-                        entry.pkg, "true".equals(entry.previous));
-            case "UNINSTALL_USER":
-                return () -> BridgeControl.installExisting(this, BridgeControl.ORIGIN_UI,
-                        entry.pkg);
-            case "SETTING_PUT":
-                return () -> BridgeControl.settingPut(this, BridgeControl.ORIGIN_UI,
-                        entry.namespace, entry.key, entry.previous);
-            case "SET_LAUNCHER_SETTING":
-                return () -> BridgeControl.setLauncherSetting(this, BridgeControl.ORIGIN_UI,
-                        entry.key, entry.previous);
-            case "DEVICE_CONFIG_PUT":
-                return () -> BridgeControl.deviceConfigPut(this, BridgeControl.ORIGIN_UI,
-                        entry.namespace, entry.key, entry.previous);
-            case "WM_SET_SIZE": {
-                String[] wh = entry.previous.split("x");
-                if (wh.length != 2) return null;
+    /* JADX WARN: Can't fix incorrect switch cases order, some code will duplicate */
+    /* JADX WARN: Code duplicated, block: B:56:0x00cb  */
+    /* JADX WARN: Failed to restore switch over string. Please report as a decompilation issue */
+    private BridgeCall restoreCallFor(final ChangeJournal.Entry entry) {
+        byte b;
+        String str = entry.op;
+        switch (str.hashCode()) {
+            case -1644355289:
+                if (!str.equals("WM_SET_SIZE")) {
+                    b = -1;
+                } else {
+                    b = 5;
+                }
+                break;
+            case -1346138840:
+                if (!str.equals("UNINSTALL_USER")) {
+                    b = -1;
+                } else {
+                    b = 1;
+                }
+                break;
+            case -1206692568:
+                if (!str.equals("REVOKE_PERMISSION")) {
+                    b = -1;
+                } else {
+                    b = 14;
+                }
+                break;
+            case -786297106:
+                if (!str.equals(ChangeJournal.OP_LAUNCHER_SETTING)) {
+                    b = -1;
+                } else {
+                    b = 3;
+                }
+                break;
+            case -709637575:
+                if (!str.equals("BATTERY_UNPLUG")) {
+                    b = -1;
+                } else {
+                    b = 10;
+                }
+                break;
+            case -537133573:
+                if (!str.equals(ChangeJournal.OP_DEVICE_CONFIG_PUT)) {
+                    b = -1;
+                } else {
+                    b = 4;
+                }
+                break;
+            case -378733227:
+                if (!str.equals("BATTERY_SET_LEVEL")) {
+                    b = -1;
+                } else {
+                    b = 9;
+                }
+                break;
+            case -223906202:
+                if (!str.equals(ProtectedOverride.OVERRIDE_OP)) {
+                    b = -1;
+                } else {
+                    b = 0;
+                }
+                break;
+            case -141353093:
+                if (!str.equals("NIGHT_SET")) {
+                    b = -1;
+                } else {
+                    b = 8;
+                }
+                break;
+            case 2104566:
+                if (!str.equals("DOZE")) {
+                    b = -1;
+                } else {
+                    b = ConstantPoolEntry.CP_InterfaceMethodref;
+                }
+                break;
+            case 381733808:
+                if (!str.equals("SET_PRIVATE_DNS")) {
+                    b = -1;
+                } else {
+                    b = 16;
+                }
+                break;
+            case 400469879:
+                if (!str.equals("WM_SET_OVERSCAN")) {
+                    b = -1;
+                } else {
+                    b = 7;
+                }
+                break;
+            case 573638898:
+                if (!str.equals("GRANT_PERMISSION")) {
+                    b = -1;
+                } else {
+                    b = 13;
+                }
+                break;
+            case 855801314:
+                if (!str.equals("WM_SET_DENSITY")) {
+                    b = -1;
+                } else {
+                    b = 6;
+                }
+                break;
+            case 1024794512:
+                if (!str.equals("STANDBY_SET")) {
+                    b = -1;
+                } else {
+                    b = ConstantPoolEntry.CP_NameAndType;
+                }
+                break;
+            case 1426879356:
+                if (!str.equals("SET_APP_OP")) {
+                    b = -1;
+                } else {
+                    b = 15;
+                }
+                break;
+            case 2032035936:
+                if (!str.equals(ChangeJournal.OP_SETTING_PUT)) {
+                    b = -1;
+                } else {
+                    b = 2;
+                }
+                break;
+            default:
+                b = -1;
+                break;
+        }
+        switch (b) {
+            case 0:
+                return new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda240
+                    @Override // app.control.launcher.DeepControlActivity.BridgeCall
+                    public final ShellBridgeClient.Response run() {
+                        return DeepControlActivity.this.lambda$restoreCallFor$214(entry);
+                    }
+                };
+            case 1:
+                return new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda247
+                    @Override // app.control.launcher.DeepControlActivity.BridgeCall
+                    public final ShellBridgeClient.Response run() {
+                        return DeepControlActivity.this.lambda$restoreCallFor$215(entry);
+                    }
+                };
+            case 2:
+                return new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda248
+                    @Override // app.control.launcher.DeepControlActivity.BridgeCall
+                    public final ShellBridgeClient.Response run() {
+                        return DeepControlActivity.this.lambda$restoreCallFor$216(entry);
+                    }
+                };
+            case 3:
+                return new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda249
+                    @Override // app.control.launcher.DeepControlActivity.BridgeCall
+                    public final ShellBridgeClient.Response run() {
+                        return DeepControlActivity.this.lambda$restoreCallFor$217(entry);
+                    }
+                };
+            case 4:
+                return new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda250
+                    @Override // app.control.launcher.DeepControlActivity.BridgeCall
+                    public final ShellBridgeClient.Response run() {
+                        return DeepControlActivity.this.lambda$restoreCallFor$218(entry);
+                    }
+                };
+            case 5:
+                String[] strArrSplit = entry.previous.split("x");
+                if (strArrSplit.length != 2) {
+                    return null;
+                }
                 try {
-                    int w = Integer.parseInt(wh[0]);
-                    int h = Integer.parseInt(wh[1]);
-                    return () -> BridgeControl.wmSetSize(this, BridgeControl.ORIGIN_UI, w, h);
+                    final int i = Integer.parseInt(strArrSplit[0]);
+                    final int i2 = Integer.parseInt(strArrSplit[1]);
+                    return new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda251
+                        @Override // app.control.launcher.DeepControlActivity.BridgeCall
+                        public final ShellBridgeClient.Response run() {
+                            return DeepControlActivity.this.lambda$restoreCallFor$219(i, i2);
+                        }
+                    };
                 } catch (Exception e) {
                     return null;
                 }
-            }
-            case "WM_SET_DENSITY":
+            case 6:
                 try {
-                    int d = Integer.parseInt(entry.previous);
-                    return () -> BridgeControl.wmSetDensity(this, BridgeControl.ORIGIN_UI, d);
-                } catch (Exception e) {
+                    final int i3 = Integer.parseInt(entry.previous);
+                    return new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda252
+                        @Override // app.control.launcher.DeepControlActivity.BridgeCall
+                        public final ShellBridgeClient.Response run() {
+                            return DeepControlActivity.this.lambda$restoreCallFor$220(i3);
+                        }
+                    };
+                } catch (Exception e2) {
                     return null;
                 }
-            case "WM_SET_OVERSCAN": {
-                String[] parts = entry.previous.split(",");
-                if (parts.length != 4) return null;
-                try {
-                    int l = Integer.parseInt(parts[0]);
-                    int t = Integer.parseInt(parts[1]);
-                    int r = Integer.parseInt(parts[2]);
-                    int b = Integer.parseInt(parts[3]);
-                    return () -> BridgeControl.wmSetOverscan(this, BridgeControl.ORIGIN_UI,
-                            l, t, r, b);
-                } catch (Exception e) {
+            case 7:
+                String[] strArrSplit2 = entry.previous.split(",");
+                if (strArrSplit2.length != 4) {
                     return null;
                 }
-            }
-            case "NIGHT_SET":
-                return () -> BridgeControl.nightSet(this, BridgeControl.ORIGIN_UI,
-                        entry.previous);
-            case "BATTERY_SET_LEVEL":
-            case "BATTERY_UNPLUG":
-                // Restore is unconditional: reset reports the
-                // real battery state again, whatever it was.
-                return () -> BridgeControl.batteryReset(this, BridgeControl.ORIGIN_UI);
-            case "DOZE":
-                return () -> BridgeControl.doze(this, BridgeControl.ORIGIN_UI, "unforce");
-            case "STANDBY_SET":
-                return () -> BridgeControl.standbySet(this, BridgeControl.ORIGIN_UI,
-                        entry.pkg, entry.previous);
-            case "GRANT_PERMISSION":
-                return () -> BridgeControl.revokePermission(this, BridgeControl.ORIGIN_UI,
-                        entry.pkg, entry.detail);
-            case "REVOKE_PERMISSION":
-                return () -> BridgeControl.grantPermission(this, BridgeControl.ORIGIN_UI,
-                        entry.pkg, entry.detail);
-            case "SET_APP_OP":
-                return () -> BridgeControl.setAppOp(this, BridgeControl.ORIGIN_UI,
-                        entry.pkg, entry.detail, entry.previous);
-            case "SET_PRIVATE_DNS": {
-                String raw = entry.previous == null ? "" : entry.previous;
-                int bar = raw.indexOf('|');
-                String mode = bar < 0 ? raw : raw.substring(0, bar);
-                String host = bar < 0 ? "" : raw.substring(bar + 1);
-                return () -> BridgeControl.setPrivateDns(this, BridgeControl.ORIGIN_UI,
-                        mode, host);
-            }
+                try {
+                    final int i4 = Integer.parseInt(strArrSplit2[0]);
+                    final int i5 = Integer.parseInt(strArrSplit2[1]);
+                    final int i6 = Integer.parseInt(strArrSplit2[2]);
+                    final int i7 = Integer.parseInt(strArrSplit2[3]);
+                    return new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda253
+                        @Override // app.control.launcher.DeepControlActivity.BridgeCall
+                        public final ShellBridgeClient.Response run() {
+                            return DeepControlActivity.this.lambda$restoreCallFor$221(i4, i5, i6, i7);
+                        }
+                    };
+                } catch (Exception e3) {
+                    return null;
+                }
+            case 8:
+                return new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda254
+                    @Override // app.control.launcher.DeepControlActivity.BridgeCall
+                    public final ShellBridgeClient.Response run() {
+                        return DeepControlActivity.this.lambda$restoreCallFor$222(entry);
+                    }
+                };
+            case 9:
+            case 10:
+                return new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda255
+                    @Override // app.control.launcher.DeepControlActivity.BridgeCall
+                    public final ShellBridgeClient.Response run() {
+                        return DeepControlActivity.this.lambda$restoreCallFor$223();
+                    }
+                };
+            case 11:
+                return new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda241
+                    @Override // app.control.launcher.DeepControlActivity.BridgeCall
+                    public final ShellBridgeClient.Response run() {
+                        return DeepControlActivity.this.lambda$restoreCallFor$224();
+                    }
+                };
+            case 12:
+                return new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda242
+                    @Override // app.control.launcher.DeepControlActivity.BridgeCall
+                    public final ShellBridgeClient.Response run() {
+                        return DeepControlActivity.this.lambda$restoreCallFor$225(entry);
+                    }
+                };
+            case 13:
+                return new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda243
+                    @Override // app.control.launcher.DeepControlActivity.BridgeCall
+                    public final ShellBridgeClient.Response run() {
+                        return DeepControlActivity.this.lambda$restoreCallFor$226(entry);
+                    }
+                };
+            case 14:
+                return new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda244
+                    @Override // app.control.launcher.DeepControlActivity.BridgeCall
+                    public final ShellBridgeClient.Response run() {
+                        return DeepControlActivity.this.lambda$restoreCallFor$227(entry);
+                    }
+                };
+            case 15:
+                return new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda245
+                    @Override // app.control.launcher.DeepControlActivity.BridgeCall
+                    public final ShellBridgeClient.Response run() {
+                        return DeepControlActivity.this.lambda$restoreCallFor$228(entry);
+                    }
+                };
+            case 16:
+                String str2 = entry.previous == null ? "" : entry.previous;
+                int iIndexOf = str2.indexOf(124);
+                final String strSubstring = iIndexOf < 0 ? str2 : str2.substring(0, iIndexOf);
+                final String strSubstring2 = iIndexOf >= 0 ? str2.substring(iIndexOf + 1) : "";
+                return new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda246
+                    @Override // app.control.launcher.DeepControlActivity.BridgeCall
+                    public final ShellBridgeClient.Response run() {
+                        return DeepControlActivity.this.lambda$restoreCallFor$229(strSubstring, strSubstring2);
+                    }
+                };
             default:
                 return null;
         }
     }
 
-    /** Replay a restore plan in order (newest first), one
-     *  entry at a time on a worker thread, reporting every
-     *  result honestly. A refused entry does not stop the
-     *  replay — the rest still run, and the failures are
-     *  listed. Restores never append journal entries. */
-    private void replayEntries(List<ChangeJournal.Entry> plan, String title) {
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$restoreCallFor$214(ChangeJournal.Entry entry) {
+        return BridgeControl.setAppEnabled(this, BridgeControl.ORIGIN_UI, entry.pkg, "true".equals(entry.previous));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$restoreCallFor$215(ChangeJournal.Entry entry) {
+        return BridgeControl.installExisting(this, BridgeControl.ORIGIN_UI, entry.pkg);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$restoreCallFor$216(ChangeJournal.Entry entry) {
+        return BridgeControl.settingPut(this, BridgeControl.ORIGIN_UI, entry.namespace, entry.key, entry.previous);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$restoreCallFor$217(ChangeJournal.Entry entry) {
+        return BridgeControl.setLauncherSetting(this, BridgeControl.ORIGIN_UI, entry.key, entry.previous);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$restoreCallFor$218(ChangeJournal.Entry entry) {
+        return BridgeControl.deviceConfigPut(this, BridgeControl.ORIGIN_UI, entry.namespace, entry.key, entry.previous);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$restoreCallFor$219(int i, int i2) {
+        return BridgeControl.wmSetSize(this, BridgeControl.ORIGIN_UI, i, i2);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$restoreCallFor$220(int i) {
+        return BridgeControl.wmSetDensity(this, BridgeControl.ORIGIN_UI, i);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$restoreCallFor$221(int i, int i2, int i3, int i4) {
+        return BridgeControl.wmSetOverscan(this, BridgeControl.ORIGIN_UI, i, i2, i3, i4);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$restoreCallFor$222(ChangeJournal.Entry entry) {
+        return BridgeControl.nightSet(this, BridgeControl.ORIGIN_UI, entry.previous);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$restoreCallFor$223() {
+        return BridgeControl.batteryReset(this, BridgeControl.ORIGIN_UI);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$restoreCallFor$224() {
+        return BridgeControl.doze(this, BridgeControl.ORIGIN_UI, "unforce");
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$restoreCallFor$225(ChangeJournal.Entry entry) {
+        return BridgeControl.standbySet(this, BridgeControl.ORIGIN_UI, entry.pkg, entry.previous);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$restoreCallFor$226(ChangeJournal.Entry entry) {
+        return BridgeControl.revokePermission(this, BridgeControl.ORIGIN_UI, entry.pkg, entry.detail);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$restoreCallFor$227(ChangeJournal.Entry entry) {
+        return BridgeControl.grantPermission(this, BridgeControl.ORIGIN_UI, entry.pkg, entry.detail);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$restoreCallFor$228(ChangeJournal.Entry entry) {
+        return BridgeControl.setAppOp(this, BridgeControl.ORIGIN_UI, entry.pkg, entry.detail, entry.previous);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$restoreCallFor$229(String str, String str2) {
+        return BridgeControl.setPrivateDns(this, BridgeControl.ORIGIN_UI, str, str2);
+    }
+
+    private void replayEntries(final List<ChangeJournal.Entry> list, final String str) {
         scrollToResult();
-        output.setText(title + "\n\nWorking through " + plan.size()
-                + " change" + (plan.size() == 1 ? "" : "s") + "…");
-        new Thread(() -> {
-            StringBuilder report = new StringBuilder();
-            int okCount = 0;
-            for (ChangeJournal.Entry entry : plan) {
-                BridgeCall call = restoreCallFor(entry);
-                if (call == null) {
-                    report.append("✗ ").append(ChangeJournal.opLabel(entry.op))
-                            .append(" — ").append(entry.target)
-                            .append(": no restore available.\n");
-                    continue;
-                }
-                ShellBridgeClient.Response r;
-                try {
-                    r = call.run();
-                } catch (Exception e) {
-                    r = null;
-                }
-                if (r != null && r.ok) {
-                    journal.markRestored(entry.id);
-                    okCount++;
-                    report.append("✓ ").append(ChangeJournal.opLabel(entry.op))
-                            .append(" — ").append(entry.target)
-                            .append(": restored to ")
-                            .append(ChangeJournal.formatValue(entry, entry.previous))
-                            .append(".\n");
-                } else {
-                    report.append("✗ ").append(ChangeJournal.opLabel(entry.op))
-                            .append(" — ").append(entry.target)
-                            .append(": ")
-                            .append(r == null ? "failed" : r.error)
-                            .append("\n");
-                }
+        this.output.setText(str + "\n\nWorking through " + list.size() + " change" + (list.size() == 1 ? "" : "s") + "…");
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda32
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$replayEntries$231(list, str);
             }
-            final String done = report.toString();
-            final int restored = okCount;
-            ui.post(() -> {
-                output.setText(title + "\n\nRestored " + restored + " of " + plan.size()
-                        + ".\n\n" + done);
-                ping();
-                refreshTarget();
-                loadProcesses();
-                loadDisplay();
-                loadPower();
-                loadFlags();
-                loadRemoved();
-                refreshHistory();
-                refreshSettingRestoreButtons();
-            });
         }, "bridge-restore").start();
     }
 
-    /** Restore every unrestored, restorable change, newest
-     *  first, under one strong confirm. */
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$replayEntries$231(final List list, final String str) {
+        ShellBridgeClient.Response responseRun;
+        StringBuilder sb = new StringBuilder();
+        Iterator it = list.iterator();
+        int i = 0;
+        while (it.hasNext()) {
+            ChangeJournal.Entry entry = (ChangeJournal.Entry) it.next();
+            BridgeCall bridgeCallRestoreCallFor = restoreCallFor(entry);
+            if (bridgeCallRestoreCallFor == null) {
+                sb.append("✗ ").append(ChangeJournal.opLabel(entry.op)).append(" — ").append(entry.target).append(": no restore available.\n");
+            } else {
+                try {
+                    responseRun = bridgeCallRestoreCallFor.run();
+                } catch (Exception e) {
+                    responseRun = null;
+                }
+                if (responseRun != null && responseRun.ok) {
+                    this.journal.markRestored(entry.id);
+                    i++;
+                    sb.append("✓ ").append(ChangeJournal.opLabel(entry.op)).append(" — ").append(entry.target).append(": restored to ").append(ChangeJournal.formatValue(entry, entry.previous)).append(".\n");
+                } else {
+                    sb.append("✗ ").append(ChangeJournal.opLabel(entry.op)).append(" — ").append(entry.target).append(": ").append(responseRun == null ? SentReplies.FAILED : responseRun.error).append(StringUtils.LF);
+                }
+            }
+        }
+        final String string = sb.toString();
+        final int iRestored = i;
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda179
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$replayEntries$230(str, iRestored, list, string);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$replayEntries$230(String str, int i, List list, String str2) {
+        this.output.setText(str + "\n\nRestored " + i + " of " + list.size() + ".\n\n" + str2);
+        ping();
+        refreshTarget();
+        loadProcesses();
+        loadDisplay();
+        loadPower();
+        loadFlags();
+        loadRemoved();
+        refreshHistory();
+        refreshSettingRestoreButtons();
+    }
+
     private void restoreAllChanges() {
-        List<ChangeJournal.Entry> plan = journal.restorePlan();
-        int skipped = 0;
-        for (ChangeJournal.Entry e : journal.newestFirst()) {
-            if (!e.restored && !e.restorable) skipped++;
+        String str;
+        final List<ChangeJournal.Entry> listRestorePlan = this.journal.restorePlan();
+        int i = 0;
+        for (ChangeJournal.Entry entry : this.journal.newestFirst()) {
+            if (!entry.restored && !entry.restorable) {
+                i++;
+            }
         }
-        if (plan.isEmpty()) {
-            Toast.makeText(this, "No restorable changes are recorded.",
-                    Toast.LENGTH_LONG).show();
+        if (listRestorePlan.isEmpty()) {
+            Toast.makeText(this, "No restorable changes are recorded.", 1).show();
             return;
         }
-        String message = "This writes the recorded before-value back for "
-                + plan.size() + " change" + (plan.size() == 1 ? "" : "s")
-                + ", newest first, through the same governed controls.";
-        if (skipped > 0) {
-            message += " " + skipped + " recorded change" + (skipped == 1 ? "" : "s")
-                    + " cannot be undone and will be skipped.";
-        }
-        confirmAction(true, "Restore all changes?", message, "Restore all",
-                () -> replayEntries(plan, "Restore all changes"));
-    }
-
-    /** Reset every journaled flag/setting to its recorded
-     *  before-value, newest first, under one strong confirm.
-     *  "Defaults" are the values recorded before the app first
-     *  changed each flag — untouched flags stay untouched. */
-    private void resetAllFlags() {
-        List<ChangeJournal.Entry> plan = journal.flagRestorePlan();
-        int skipped = 0;
-        for (ChangeJournal.Entry e : journal.newestFirst()) {
-            if (!e.restored && !e.restorable && ChangeJournal.isFlagOp(e.op)) skipped++;
-        }
-        if (plan.isEmpty()) {
-            Toast.makeText(this, "No flag or setting change is recorded yet.",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
-        String message = "This restores " + plan.size() + " flag or setting change"
-                + (plan.size() == 1 ? "" : "s")
-                + " to the value recorded before this app first changed each one, "
-                + "newest first. Flags the app never changed are untouched; flags "
-                + "changed outside the app can't be known.";
-        if (skipped > 0) {
-            message += " " + skipped + " recorded flag change" + (skipped == 1 ? "" : "s")
-                    + " cannot be undone and will be skipped.";
-        }
-        confirmAction(true, "Reset all flags to defaults?", message, "Reset all flags",
-                () -> replayEntries(plan, "Reset all flags to defaults"));
-    }
-
-    // ---- v1.37: history + flags UI ----
-
-    /** Rebuild the Change history group from the journal,
-     *  newest first, capped at 100 rendered rows. */
-    private void refreshHistory() {
-        if (historyRows == null) return;
-        List<ChangeJournal.Entry> entries = journal.newestFirst();
-        historyRows.removeAllViews();
-        int shown = Math.min(entries.size(), 100);
-        for (int i = 0; i < shown; i++) {
-            historyRows.addView(historyRowView(entries.get(i)));
-        }
-        if (entries.isEmpty()) {
-            historyStatus.setText("No changes recorded yet.");
+        String str2 = "This writes the recorded before-value back for " + listRestorePlan.size() + " change" + (listRestorePlan.size() == 1 ? "" : "s") + ", newest first, through the same governed controls.";
+        if (i > 0) {
+            str = str2 + StringUtils.SPACE + i + " recorded change" + (i != 1 ? "s" : "") + " cannot be undone and will be skipped.";
         } else {
-            historyStatus.setText(entries.size() + " recorded change"
-                    + (entries.size() == 1 ? "" : "s")
-                    + (entries.size() > shown
-                    ? " — showing the newest " + shown : "")
-                    + ".");
+            str = str2;
         }
-        boolean anyRestorable = false;
-        for (ChangeJournal.Entry e : entries) {
-            if (!e.restored && e.restorable) {
-                anyRestorable = true;
+        confirmAction(true, "Restore all changes?", str, "Restore all", new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda236
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$restoreAllChanges$232(listRestorePlan);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$restoreAllChanges$232(List list) {
+        replayEntries(list, "Restore all changes");
+    }
+
+    private void resetAllFlags() {
+        String str;
+        final List<ChangeJournal.Entry> listFlagRestorePlan = this.journal.flagRestorePlan();
+        int i = 0;
+        for (ChangeJournal.Entry entry : this.journal.newestFirst()) {
+            if (!entry.restored && !entry.restorable && ChangeJournal.isFlagOp(entry.op)) {
+                i++;
+            }
+        }
+        if (listFlagRestorePlan.isEmpty()) {
+            Toast.makeText(this, "No flag or setting change is recorded yet.", 1).show();
+            return;
+        }
+        String str2 = "This restores " + listFlagRestorePlan.size() + " flag or setting change" + (listFlagRestorePlan.size() == 1 ? "" : "s") + " to the value recorded before this app first changed each one, newest first. Flags the app never changed are untouched; flags changed outside the app can't be known.";
+        if (i > 0) {
+            str = str2 + StringUtils.SPACE + i + " recorded flag change" + (i != 1 ? "s" : "") + " cannot be undone and will be skipped.";
+        } else {
+            str = str2;
+        }
+        confirmAction(true, "Reset all flags to defaults?", str, "Reset all flags", new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda187
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$resetAllFlags$233(listFlagRestorePlan);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$resetAllFlags$233(List list) {
+        replayEntries(list, "Reset all flags to defaults");
+    }
+
+    private void refreshHistory() {
+        if (this.historyRows == null) {
+            return;
+        }
+        List<ChangeJournal.Entry> listNewestFirst = this.journal.newestFirst();
+        this.historyRows.removeAllViews();
+        int iMin = Math.min(listNewestFirst.size(), 100);
+        boolean z = false;
+        for (int i = 0; i < iMin; i++) {
+            this.historyRows.addView(historyRowView(listNewestFirst.get(i)));
+        }
+        if (listNewestFirst.isEmpty()) {
+            this.historyStatus.setText("No changes recorded yet.");
+        } else {
+            this.historyStatus.setText(listNewestFirst.size() + " recorded change" + (listNewestFirst.size() == 1 ? "" : "s") + (listNewestFirst.size() > iMin ? " — showing the newest " + iMin : "") + ".");
+        }
+        for (ChangeJournal.Entry entry : listNewestFirst) {
+            if (!entry.restored && entry.restorable) {
+                z = true;
                 break;
             }
         }
-        restoreAllButton.setEnabled(anyRestorable);
+        this.restoreAllButton.setEnabled(z);
     }
 
-    private View historyRowView(ChangeJournal.Entry entry) {
-        LinearLayout row = Ui.row(this);
-        TextView label = Ui.text(this, ChangeJournal.describe(entry), 14, Ui.TEXT);
-        row.addView(label);
+    private View historyRowView(final ChangeJournal.Entry entry) {
+        LinearLayout linearLayoutRow = Ui.row(this);
+        linearLayoutRow.addView(Ui.text(this, ChangeJournal.describe(entry), 14.0f, Ui.TEXT));
         if (!entry.restored && entry.restorable) {
-            Button restore = Ui.smallButton(this, "Restore");
-            restore.setOnClickListener(v -> restoreEntry(entry));
-            row.addView(restore);
-        }
-        return row;
-    }
-
-    /** Show each Display-editor Restore button only while a
-     *  recorded default exists for that key. */
-    private void refreshSettingRestoreButtons() {
-        if (settingRestoreButtons == null) return;
-        for (int i = 0; i < BridgeOps.SETTINGS.length; i++) {
-            BridgeOps.SettingDef def = BridgeOps.SETTINGS[i];
-            String recorded = journal.recordedDefault(def.namespace, def.key);
-            settingRestoreButtons[i].setVisibility(
-                    recorded != null ? View.VISIBLE : View.GONE);
-        }
-    }
-
-    /** Restore one governed setting to its recorded default:
-     *  the earliest before-value the journal holds for it. A
-     *  normal confirm, like other setting changes. The entries
-     *  are marked restored only when the write succeeds — a
-     *  refusal leaves them restorable. */
-    private void restoreSetting(BridgeOps.SettingDef def) {
-        String recorded = journal.recordedDefault(def.namespace, def.key);
-        if (recorded == null) return;
-        String label = BridgeOps.settingDisplay(def, recorded);
-        confirmAction(false, "Restore " + def.label + " to " + label + "?",
-                "This writes the value recorded before this app first changed "
-                + def.label + " back through the same control.",
-                "Restore",
-                () -> runCallWithResult("Restore " + def.label + " to " + label + "?",
-                        () -> BridgeControl.settingPut(this, BridgeControl.ORIGIN_UI,
-                                def.namespace, def.key, recorded),
-                        null, true, (ok, text, error) -> {
-                            if (ok) journal.markRestoredFor(def.namespace, def.key);
-                            refreshHistory();
-                            refreshSettingRestoreButtons();
-                            loadDisplay();
-                        }));
-    }
-
-    /** Fetch the flag list and render it grouped by category.
-     *  The unscoped list may return namespace names only — in
-     *  that case each namespace is fetched separately (capped
-     *  at 200). Unparseable output is shown raw, never guessed. */
-    /** Populate the namespace picker (v1.38): one unscoped
-     *  list call reveals the namespaces — from flag lines or
-     *  bare names, whichever shape the build answers with.
-     *  The picker defaults to the first namespace, or the
-     *  last-picked one when it is still listed, and the
-     *  choice persists. */
-    private void loadFlagNamespaces() {
-        flagStatus.setText("Loading…");
-        flagRows.removeAllViews();
-        flagRaw.setText("");
-        new Thread(() -> {
-            ShellBridgeClient.Response r =
-                    ShellBridgeClient.deviceConfigList(this, "");
-            List<String> names = new ArrayList<>();
-            String error = null;
-            if (!r.ok) {
-                error = r.error;
-            } else {
-                names.addAll(ConfigFlags.sortedNamespaces(
-                        ConfigFlags.parse(r.text, null)));
-            }
-            final List<String> done = names;
-            final String err = error;
-            ui.post(() -> {
-                if (err != null) {
-                    flagStatus.setText("Flags are unavailable.\n" + err);
-                    return;
+            Button buttonSmallButton = Ui.smallButton(this, "Restore");
+            buttonSmallButton.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda193
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    DeepControlActivity.this.lambda$historyRowView$234(entry, view);
                 }
-                if (done.isEmpty()) {
-                    flagStatus.setText("No flag namespaces were listed.");
-                    return;
-                }
-                int shown = Math.min(done.size(), 200);
-                populatingNamespaces = true;
-                flagNamespaceAdapter.clear();
-                for (int i = 0; i < shown; i++) {
-                    flagNamespaceAdapter.add(done.get(i));
-                }
-                String last = Prefs.get(this)
-                        .getString(Prefs.KEY_LAST_FLAG_NAMESPACE, null);
-                int index = last == null ? 0 : flagNamespaceAdapter.getPosition(last);
-                if (index < 0) index = 0;
-                flagNamespaceSpinner.setSelection(index);
-                populatingNamespaces = false;
-                flagNote.setText(done.size() > shown
-                        ? "First 200 of " + done.size() + " namespaces."
-                        : "");
-                currentFlagNamespace = flagNamespaceAdapter.getItem(index);
-                Prefs.get(this).edit()
-                        .putString(Prefs.KEY_LAST_FLAG_NAMESPACE, currentFlagNamespace)
-                        .apply();
-                dcNamespaceInput.setText(currentFlagNamespace);
-                loadFlags();
             });
+            linearLayoutRow.addView(buttonSmallButton);
+        }
+        return linearLayoutRow;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$historyRowView$234(ChangeJournal.Entry entry, View view) {
+        restoreEntry(entry);
+    }
+
+    private void refreshSettingRestoreButtons() {
+        if (this.settingRestoreButtons == null) {
+            return;
+        }
+        for (int i = 0; i < BridgeOps.SETTINGS.length; i++) {
+            BridgeOps.SettingDef settingDef = BridgeOps.SETTINGS[i];
+            this.settingRestoreButtons[i].setVisibility(this.journal.recordedDefault(settingDef.namespace, settingDef.key) != null ? 0 : 8);
+        }
+    }
+
+    private void restoreSetting(final BridgeOps.SettingDef settingDef) {
+        final String strRecordedDefault = this.journal.recordedDefault(settingDef.namespace, settingDef.key);
+        if (strRecordedDefault == null) {
+            return;
+        }
+        final String str = BridgeOps.settingDisplay(settingDef, strRecordedDefault);
+        confirmAction(false, "Restore " + settingDef.label + " to " + str + "?", "This writes the value recorded before this app first changed " + settingDef.label + " back through the same control.", "Restore", new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda227
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$restoreSetting$237(settingDef, str, strRecordedDefault);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$restoreSetting$237(final BridgeOps.SettingDef settingDef, String str, final String str2) {
+        runCallWithResult("Restore " + settingDef.label + " to " + str + "?", new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda220
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$restoreSetting$235(settingDef, str2);
+            }
+        }, null, true, new ResultCallback() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda221
+            @Override // app.control.launcher.DeepControlActivity.ResultCallback
+            public final void onResult(boolean z, String str3, String str4) {
+                DeepControlActivity.this.lambda$restoreSetting$236(settingDef, z, str3, str4);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$restoreSetting$235(BridgeOps.SettingDef settingDef, String str) {
+        return BridgeControl.settingPut(this, BridgeControl.ORIGIN_UI, settingDef.namespace, settingDef.key, str);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$restoreSetting$236(BridgeOps.SettingDef settingDef, boolean z, String str, String str2) {
+        if (z) {
+            this.journal.markRestoredFor(settingDef.namespace, settingDef.key);
+        }
+        refreshHistory();
+        refreshSettingRestoreButtons();
+        loadDisplay();
+    }
+
+    private void loadFlagNamespaces() {
+        this.flagStatus.setText("Loading…");
+        this.flagRows.removeAllViews();
+        this.flagRaw.setText("");
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda7
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$loadFlagNamespaces$239();
+            }
         }, "bridge-deviceconfig").start();
     }
 
-    /** Load the flags of the picker's namespace only (v1.38).
-     *  The namespace comes from the picker, never from the
-     *  manual-form input: picking a namespace lists it. With
-     *  no namespaces loaded yet, this loads the picker first. */
-    private void loadFlags() {
-        String namespace = currentFlagNamespace;
-        if (namespace == null || namespace.isEmpty()) {
-            if (flagNamespaceAdapter != null && flagNamespaceAdapter.getCount() > 0) {
-                namespace = flagNamespaceAdapter.getItem(0);
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadFlagNamespaces$239() {
+        final String str;
+        ShellBridgeClient.Response responseDeviceConfigList = ShellBridgeClient.deviceConfigList(this, "");
+        final ArrayList arrayList = new ArrayList();
+        if (!responseDeviceConfigList.ok) {
+            str = responseDeviceConfigList.error;
+        } else {
+            arrayList.addAll(ConfigFlags.sortedNamespaces(ConfigFlags.parse(responseDeviceConfigList.text, null)));
+            str = null;
+        }
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda269
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$loadFlagNamespaces$238(str, arrayList);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadFlagNamespaces$238(String str, List list) {
+        if (str != null) {
+            this.flagStatus.setText("Flags are unavailable.\n" + str);
+            return;
+        }
+        if (list.isEmpty()) {
+            this.flagStatus.setText("No flag namespaces were listed.");
+            return;
+        }
+        int iMin = Math.min(list.size(), 200);
+        this.populatingNamespaces = true;
+        this.flagNamespaceAdapter.clear();
+        for (int i = 0; i < iMin; i++) {
+            this.flagNamespaceAdapter.add((String) list.get(i));
+        }
+        String string = Prefs.get(this).getString(Prefs.KEY_LAST_FLAG_NAMESPACE, null);
+        int position = string == null ? 0 : this.flagNamespaceAdapter.getPosition(string);
+        if (position < 0) {
+            position = 0;
+        }
+        this.flagNamespaceSpinner.setSelection(position);
+        this.populatingNamespaces = false;
+        this.flagNote.setText(list.size() > iMin ? "First 200 of " + list.size() + " namespaces." : "");
+        this.currentFlagNamespace = this.flagNamespaceAdapter.getItem(position);
+        Prefs.get(this).edit().putString(Prefs.KEY_LAST_FLAG_NAMESPACE, this.currentFlagNamespace).apply();
+        this.dcNamespaceInput.setText(this.currentFlagNamespace);
+        loadFlags();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void loadFlags() {
+        String item = this.currentFlagNamespace;
+        if (item == null || item.isEmpty()) {
+            if (this.flagNamespaceAdapter != null && this.flagNamespaceAdapter.getCount() > 0) {
+                item = this.flagNamespaceAdapter.getItem(0);
             } else {
                 loadFlagNamespaces();
                 return;
             }
         }
-        final String ns = namespace;
-        currentFlagNamespace = ns;
-        flagStatus.setText("Loading…");
-        flagRows.removeAllViews();
-        flagRaw.setText("");
-        new Thread(() -> {
-            ShellBridgeClient.Response r =
-                    ShellBridgeClient.deviceConfigList(this, ns);
-            List<ConfigFlags.Flag> flags = new ArrayList<>();
-            String error = null;
-            String raw = null;
-            if (!r.ok) {
-                error = r.error;
-            } else {
-                ConfigFlags.ParseResult parsed = ConfigFlags.parse(r.text, ns);
-                if (parsed.sawFlags()) {
-                    flags.addAll(parsed.flags);
-                } else if (!r.text.trim().isEmpty()) {
-                    raw = r.text;
-                }
+        this.currentFlagNamespace = item;
+        final String strNamespace = item;
+        this.flagStatus.setText("Loading…");
+        this.flagRows.removeAllViews();
+        this.flagRaw.setText("");
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda171
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$loadFlags$241(strNamespace);
             }
-            final List<ConfigFlags.Flag> done = flags;
-            final String err = error;
-            final String rawOut = raw;
-            ui.post(() -> {
-                if (err != null) {
-                    flagStatus.setText("Flags are unavailable.\n" + err);
-                    return;
-                }
-                if (rawOut != null && done.isEmpty()) {
-                    flagStatus.setText("The flag list could not be parsed.");
-                    flagRaw.setText(rawOut);
-                    return;
-                }
-                renderFlags(done);
-                flagStatus.setText(done.size() + " flag" + (done.size() == 1 ? "" : "s"));
-                if (rawOut != null) flagRaw.setText(rawOut);
-                refreshSettingRestoreButtons();
-            });
         }, "bridge-deviceconfig").start();
     }
 
-    /** Render one namespace's flags (v1.38): alphabetical by
-     *  key, capped at 400 rows. The namespace header is the
-     *  picker itself, so no category headers are rendered. */
-    private void renderFlags(List<ConfigFlags.Flag> flags) {
-        flagRows.removeAllViews();
-        List<ConfigFlags.Group> groups = ConfigFlags.group(flags);
-        int rendered = 0;
-        for (ConfigFlags.Group group : groups) {
-            for (ConfigFlags.Flag flag : group.flags) {
-                if (rendered >= 400) break;
-                flagRows.addView(flagRowView(flag));
-                rendered++;
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadFlags$241(String str) {
+        // M2: dex294 bytecode keeps the raw text in str2 when no flags were
+        // parsed and the text is non-empty (lambda$loadFlags$240 shows it);
+        // jadx appended an unconditional str2 = null that erased it and
+        // made the final variable illegally reassigned.
+        String str2 = null;
+        ShellBridgeClient.Response responseDeviceConfigList = ShellBridgeClient.deviceConfigList(this, str);
+        final ArrayList arrayList = new ArrayList();
+        String str3 = null;
+        if (!responseDeviceConfigList.ok) {
+            str3 = responseDeviceConfigList.error;
+        } else {
+            ConfigFlags.ParseResult parseResult = ConfigFlags.parse(responseDeviceConfigList.text, str);
+            if (parseResult.sawFlags()) {
+                arrayList.addAll(parseResult.flags);
+            } else if (!responseDeviceConfigList.text.trim().isEmpty()) {
+                str2 = responseDeviceConfigList.text;
             }
-            if (rendered >= 400) break;
         }
-        int total = ConfigFlags.totalFlags(groups);
-        if (total > rendered) {
-            flagRows.addView(Ui.body(this,
-                    "Showing " + rendered + " of " + total + " flags."));
+        final String strError = str3;
+        final String strRaw = str2;
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda3
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$loadFlags$240(strError, strRaw, arrayList);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$loadFlags$240(String str, String str2, List list) {
+        if (str != null) {
+            this.flagStatus.setText("Flags are unavailable.\n" + str);
+            return;
+        }
+        if (str2 != null && list.isEmpty()) {
+            this.flagStatus.setText("The flag list could not be parsed.");
+            this.flagRaw.setText(str2);
+            return;
+        }
+        renderFlags(list);
+        this.flagStatus.setText(list.size() + " flag" + (list.size() == 1 ? "" : "s"));
+        if (str2 != null) {
+            this.flagRaw.setText(str2);
+        }
+        refreshSettingRestoreButtons();
+    }
+
+    private void renderFlags(List<ConfigFlags.Flag> list) {
+        this.flagRows.removeAllViews();
+        List<ConfigFlags.Group> listGroup = ConfigFlags.group(list);
+        Iterator<ConfigFlags.Group> it = listGroup.iterator();
+        int i = 0;
+        while (it.hasNext()) {
+            for (ConfigFlags.Flag flag : it.next().flags) {
+                if (i >= 400) {
+                    break;
+                }
+                this.flagRows.addView(flagRowView(flag));
+                i++;
+            }
+            if (i >= 400) {
+                break;
+            }
+        }
+        int i2 = ConfigFlags.totalFlags(listGroup);
+        if (i2 > i) {
+            this.flagRows.addView(Ui.body(this, "Showing " + i + " of " + i2 + " flags."));
         }
     }
 
-    private View flagRowView(ConfigFlags.Flag flag) {
-        LinearLayout row = Ui.row(this);
-        TextView label = Ui.text(this, flag.key + "\n"
-                + ConfigFlags.displayValue(flag.value), 14, Ui.TEXT);
-        label.setTypeface(Typeface.MONOSPACE);
-        label.setLayoutParams(new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        row.addView(label);
+    private View flagRowView(final ConfigFlags.Flag flag) {
+        final LinearLayout linearLayoutRow = Ui.row(this);
+        TextView textViewText = Ui.text(this, flag.key + StringUtils.LF + ConfigFlags.displayValue(flag.value), 14.0f, Ui.TEXT);
+        textViewText.setTypeface(Typeface.MONOSPACE);
+        textViewText.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1.0f));
+        linearLayoutRow.addView(textViewText);
         if (ConfigFlags.isBooleanValue(flag.value)) {
-            Switch toggle = new Switch(this);
-            toggle.setChecked("true".equals(flag.value));
-            // The switch reverts on tap: the flip commits only
-            // through the strong confirm + verified write, and
-            // the list reloads to show the real value.
-            toggle.setOnClickListener(v -> {
-                toggle.setChecked("true".equals(flag.value));
-                toggleFlag(flag);
+            final Switch r1 = new Switch(this);
+            r1.setChecked("true".equals(flag.value));
+            r1.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda212
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    DeepControlActivity.this.lambda$flagRowView$242(r1, flag, view);
+                }
             });
-            row.addView(toggle);
+            linearLayoutRow.addView(r1);
         }
-        row.setOnClickListener(v -> {
-            dcNamespaceInput.setText(flag.namespace);
-            dcKeyInput.setText(flag.key);
-            readDeviceConfig();
+        linearLayoutRow.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda213
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                DeepControlActivity.this.lambda$flagRowView$243(flag, view);
+            }
         });
-        row.setOnLongClickListener(v -> {
-            showFlagMenu(row, flag);
-            return true;
+        linearLayoutRow.setOnLongClickListener(new View.OnLongClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda214
+            @Override // android.view.View.OnLongClickListener
+            public final boolean onLongClick(View view) {
+                return DeepControlActivity.this.lambda$flagRowView$244(linearLayoutRow, flag, view);
+            }
         });
-        return row;
+        return linearLayoutRow;
     }
 
-    /** Flip a true/false flag (v1.38): a FRESH read first —
-     *  the listed value may be stale — then the same strong
-     *  confirm + journaling + re-read verification as Change
-     *  value. A flag that no longer holds true/false reloads
-     *  the list instead of guessing. */
-    private void toggleFlag(ConfigFlags.Flag flag) {
-        new Thread(() -> {
-            ShellBridgeClient.Response r = ShellBridgeClient.deviceConfigGet(
-                    this, flag.namespace, flag.key);
-            final String current = r.ok ? r.text : null;
-            ui.post(() -> {
-                String flipped = ConfigFlags.toggleValue(current);
-                if (flipped == null) {
-                    Toast.makeText(this, "That flag no longer has a true/false value.",
-                            Toast.LENGTH_LONG).show();
-                    loadFlags();
-                    return;
-                }
-                setDeviceConfigWith(flag.namespace, flag.key, flipped, current);
-            });
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$flagRowView$242(Switch r2, ConfigFlags.Flag flag, View view) {
+        r2.setChecked("true".equals(flag.value));
+        toggleFlag(flag);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$flagRowView$243(ConfigFlags.Flag flag, View view) {
+        this.dcNamespaceInput.setText(flag.namespace);
+        this.dcKeyInput.setText(flag.key);
+        readDeviceConfig();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ boolean lambda$flagRowView$244(LinearLayout linearLayout, ConfigFlags.Flag flag, View view) {
+        showFlagMenu(linearLayout, flag);
+        return true;
+    }
+
+    private void toggleFlag(final ConfigFlags.Flag flag) {
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda180
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$toggleFlag$246(flag);
+            }
         }, "bridge-deviceconfig").start();
     }
 
-    /** The flag long-press menu: change the value, or reset
-     *  to the recorded default when the journal holds one. */
-    private void showFlagMenu(View anchor, ConfigFlags.Flag flag) {
-        PopupMenu menu = new PopupMenu(this, anchor);
-        menu.getMenu().add("Change value…").setOnMenuItemClickListener(
-                item -> {
-                    changeFlagValue(flag);
-                    return true;
-                });
-        String recorded = journal.recordedDefault(flag.namespace, flag.key);
-        if (recorded != null) {
-            menu.getMenu().add("Reset to recorded default").setOnMenuItemClickListener(
-                    item -> {
-                        resetFlagToDefault(flag, recorded);
-                        return true;
-                    });
-        }
-        menu.show();
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$toggleFlag$246(final ConfigFlags.Flag flag) {
+        ShellBridgeClient.Response responseDeviceConfigGet = ShellBridgeClient.deviceConfigGet(this, flag.namespace, flag.key);
+        final String str = responseDeviceConfigGet.ok ? responseDeviceConfigGet.text : null;
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda182
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$toggleFlag$245(str, flag);
+            }
+        });
     }
 
-    /** Change one flag from its row: the edit dialog pre-fills
-     *  from a FRESH read, then the existing strong confirm +
-     *  journaling apply. */
-    private void changeFlagValue(ConfigFlags.Flag flag) {
-        new Thread(() -> {
-            ShellBridgeClient.Response r = ShellBridgeClient.deviceConfigGet(
-                    this, flag.namespace, flag.key);
-            final String current = r.ok ? r.text : null;
-            ui.post(() -> {
-                LinearLayout box = Ui.column(this);
-                int p = Ui.dp(this, 18);
-                box.setPadding(p, p, p, p);
-                EditText valueInput = Ui.input(this, "New value (blank clears the flag)");
-                if (current != null && !"null".equals(current)) {
-                    valueInput.setText(current);
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$toggleFlag$245(String str, ConfigFlags.Flag flag) {
+        String str2 = ConfigFlags.toggleValue(str);
+        if (str2 == null) {
+            Toast.makeText(this, "That flag no longer has a true/false value.", 1).show();
+            loadFlags();
+        } else {
+            lambda$setDeviceConfig$176(flag.namespace, flag.key, str2, str);
+        }
+    }
+
+    private void showFlagMenu(View view, final ConfigFlags.Flag flag) {
+        PopupMenu popupMenu = new PopupMenu(this, view);
+        popupMenu.getMenu().add("Change value…").setOnMenuItemClickListener(new MenuItem.OnMenuItemClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda209
+            @Override // android.view.MenuItem.OnMenuItemClickListener
+            public final boolean onMenuItemClick(MenuItem menuItem) {
+                return DeepControlActivity.this.lambda$showFlagMenu$247(flag, menuItem);
+            }
+        });
+        final String strRecordedDefault = this.journal.recordedDefault(flag.namespace, flag.key);
+        if (strRecordedDefault != null) {
+            popupMenu.getMenu().add("Reset to recorded default").setOnMenuItemClickListener(new MenuItem.OnMenuItemClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda210
+                @Override // android.view.MenuItem.OnMenuItemClickListener
+                public final boolean onMenuItemClick(MenuItem menuItem) {
+                    return DeepControlActivity.this.lambda$showFlagMenu$248(flag, strRecordedDefault, menuItem);
                 }
-                box.addView(valueInput);
-                new AlertDialog.Builder(this)
-                        .setTitle(flag.namespace + " / " + flag.key)
-                        .setView(box)
-                        .setNegativeButton("Cancel", null)
-                        .setPositiveButton("Set flag", (d, w) -> {
-                            String value = valueInput.getText().toString();
-                            if (!BridgeOps.validConfigValue(value)) {
-                                Toast.makeText(this, "Value must be a single line of "
-                                        + "at most 512 characters.", Toast.LENGTH_LONG).show();
-                                return;
-                            }
-                            setDeviceConfigWith(flag.namespace, flag.key, value, current);
-                        })
-                        .show();
             });
+        }
+        popupMenu.show();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ boolean lambda$showFlagMenu$247(ConfigFlags.Flag flag, MenuItem menuItem) {
+        changeFlagValue(flag);
+        return true;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ boolean lambda$showFlagMenu$248(ConfigFlags.Flag flag, String str, MenuItem menuItem) {
+        resetFlagToDefault(flag, str);
+        return true;
+    }
+
+    private void changeFlagValue(final ConfigFlags.Flag flag) {
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda271
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$changeFlagValue$251(flag);
+            }
         }, "bridge-deviceconfig").start();
     }
 
-    /** Reset one flag to its recorded default, under the
-     *  strong confirm flag writes always take. The entries
-     *  are marked restored only when the write succeeds. */
-    private void resetFlagToDefault(ConfigFlags.Flag flag, String recorded) {
-        String shown = recorded.isEmpty() ? "(cleared)"
-                : ConfigFlags.displayValue(recorded);
-        confirmAction(true, "Reset " + flag.namespace + " / " + flag.key + "?",
-                "This writes the value recorded before this app first changed "
-                + "this flag back through the same control.\n\nRestore to: " + shown + ".",
-                "Reset",
-                () -> runCallWithResult("Reset " + flag.namespace + " / " + flag.key + "?",
-                        () -> BridgeControl.deviceConfigPut(this, BridgeControl.ORIGIN_UI,
-                                flag.namespace, flag.key, recorded),
-                        null, true, (ok, text, error) -> {
-                            if (ok) journal.markRestoredFor(flag.namespace, flag.key);
-                            refreshHistory();
-                            loadFlags();
-                        }));
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$changeFlagValue$251(final ConfigFlags.Flag flag) {
+        ShellBridgeClient.Response responseDeviceConfigGet = ShellBridgeClient.deviceConfigGet(this, flag.namespace, flag.key);
+        final String str = responseDeviceConfigGet.ok ? responseDeviceConfigGet.text : null;
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda83
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$changeFlagValue$250(str, flag);
+            }
+        });
     }
 
-    /** The shared flag-write path: the manual form and the
-     *  long-press menu both confirm old → new and journal the
-     *  write. {@code readBack} is the fresh read taken before
-     *  the dialog (null when the read failed); "null" is
-     *  Android's unset marker, and an unset-before flag is
-     *  unrestorable — there is no delete to restore it with. */
-    private void setDeviceConfigWith(String namespace, String key, String value,
-                                     String readBack) {
-        String oldShown = readBack == null ? "could not be read"
-                : "null".equals(readBack) ? "not set"
-                : readBack.isEmpty() ? "(empty)" : readBack;
-        String previous = readBack == null || "null".equals(readBack) ? null : readBack;
-        String reason = readBack == null
-                ? "The previous value could not be read."
-                : "The flag was not set before this app changed it — "
-                + "restoring it would need a delete the bridge does not offer.";
-        Draft draft = draft("DEVICE_CONFIG_PUT", namespace + " / " + key,
-                previous, value, reason, null, namespace, key, null);
-        confirmJournaled(true,
-                "Set " + namespace + " / " + key + "?",
-                "System behavior flag — changing it can alter how Android behaves.\n\n"
-                + "Now: " + oldShown + "\nNew: " + (value.isEmpty() ? "(cleared)" : value),
-                "Set flag", draft,
-                () -> BridgeControl.deviceConfigPut(this, BridgeControl.ORIGIN_UI,
-                        namespace, key, value),
-                () -> {
-                    readDeviceConfig();
-                    loadFlags();
-                });
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$changeFlagValue$250(final String str, final ConfigFlags.Flag flag) {
+        LinearLayout linearLayoutColumn = Ui.column(this);
+        int iDp = Ui.dp(this, 18.0f);
+        linearLayoutColumn.setPadding(iDp, iDp, iDp, iDp);
+        final EditText editTextInput = Ui.input(this, "New value (blank clears the flag)");
+        if (str != null && !"null".equals(str)) {
+            editTextInput.setText(str);
+        }
+        linearLayoutColumn.addView(editTextInput);
+        Ui.dialogBuilder(this).setTitle(flag.namespace + " / " + flag.key).setView(linearLayoutColumn).setNegativeButton("Cancel", (DialogInterface.OnClickListener) null).setPositiveButton("Set flag", new DialogInterface.OnClickListener() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda261
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i) {
+                DeepControlActivity.this.lambda$changeFlagValue$249(editTextInput, flag, str, dialogInterface, i);
+            }
+        }).show();
     }
 
-    /** Private DNS with journaling: the current mode and
-     *  hostname are read first from Settings.Global, on the
-     *  UI thread — a local read, no bridge round trip. A null
-     *  mode reads as "opportunistic", the platform default. */
-    private void setPrivateDnsFlow(String mode, String hostname, String title,
-                                   String message, String actionLabel) {
-        // The keys are @hide constants in AOSP, so the literal
-        // names are used: "private_dns_mode" / "private_dns_specifier".
-        String prevMode = Settings.Global.getString(getContentResolver(),
-                "private_dns_mode");
-        String prevHost = Settings.Global.getString(getContentResolver(),
-                "private_dns_specifier");
-        if (prevMode == null) prevMode = "opportunistic";
-        if (prevHost == null) prevHost = "";
-        Draft draft = draft("SET_PRIVATE_DNS", "Private DNS",
-                prevMode + "|" + prevHost, mode + "|" + hostname,
-                null, null, null, null);
-        confirmJournaled(false, title, message, actionLabel, draft,
-                () -> BridgeControl.setPrivateDns(this, BridgeControl.ORIGIN_UI,
-                        mode, hostname));
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$changeFlagValue$249(EditText editText, ConfigFlags.Flag flag, String str, DialogInterface dialogInterface, int i) {
+        String string = editText.getText().toString();
+        if (!BridgeOps.validConfigValue(string)) {
+            Toast.makeText(this, "Value must be a single line of at most 512 characters.", 1).show();
+        } else {
+            lambda$setDeviceConfig$176(flag.namespace, flag.key, string, str);
+        }
     }
 
-    /** Simulate unplug with journaling: the battery state is
-     *  read fresh first; restore is the unconditional reset. */
+    private void resetFlagToDefault(final ConfigFlags.Flag flag, final String str) {
+        confirmAction(true, "Reset " + flag.namespace + " / " + flag.key + "?", "This writes the value recorded before this app first changed this flag back through the same control.\n\nRestore to: " + (str.isEmpty() ? "(cleared)" : ConfigFlags.displayValue(str)) + ".", "Reset", new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda201
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$resetFlagToDefault$254(flag, str);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$resetFlagToDefault$254(final ConfigFlags.Flag flag, final String str) {
+        runCallWithResult("Reset " + flag.namespace + " / " + flag.key + "?", new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda76
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$resetFlagToDefault$252(flag, str);
+            }
+        }, null, true, new ResultCallback() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda77
+            @Override // app.control.launcher.DeepControlActivity.ResultCallback
+            public final void onResult(boolean z, String str2, String str3) {
+                DeepControlActivity.this.lambda$resetFlagToDefault$253(flag, z, str2, str3);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$resetFlagToDefault$252(ConfigFlags.Flag flag, String str) {
+        return BridgeControl.deviceConfigPut(this, BridgeControl.ORIGIN_UI, flag.namespace, flag.key, str);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$resetFlagToDefault$253(ConfigFlags.Flag flag, boolean z, String str, String str2) {
+        if (z) {
+            this.journal.markRestoredFor(flag.namespace, flag.key);
+        }
+        refreshHistory();
+        loadFlags();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX INFO: renamed from: setDeviceConfigWith, reason: merged with bridge method [inline-methods] */
+    public void lambda$setDeviceConfig$176(final String str, final String str2, final String str3, String str4) {
+        String str5;
+        String str6;
+        if (str4 == null) {
+            str5 = "could not be read";
+        } else if ("null".equals(str4)) {
+            str5 = "not set";
+        } else {
+            str5 = str4.isEmpty() ? "(empty)" : str4;
+        }
+        String str7 = (str4 == null || "null".equals(str4)) ? null : str4;
+        if (str4 == null) {
+            str6 = "The previous value could not be read.";
+        } else {
+            str6 = "The flag was not set before this app changed it — restoring it would need a delete the bridge does not offer.";
+        }
+        confirmJournaled(true, "Set " + str + " / " + str2 + "?", "System behavior flag — changing it can alter how Android behaves.\n\nNow: " + str5 + "\nNew: " + (str3.isEmpty() ? "(cleared)" : str3), "Set flag", draft(ChangeJournal.OP_DEVICE_CONFIG_PUT, str + " / " + str2, str7, str3, str6, null, str, str2, null), new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda53
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$setDeviceConfigWith$255(str, str2, str3);
+            }
+        }, new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda54
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$setDeviceConfigWith$256();
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$setDeviceConfigWith$255(String str, String str2, String str3) {
+        return BridgeControl.deviceConfigPut(this, BridgeControl.ORIGIN_UI, str, str2, str3);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$setDeviceConfigWith$256() {
+        readDeviceConfig();
+        loadFlags();
+    }
+
+    private void setPrivateDnsFlow(final String str, final String str2, String str3, String str4, String str5) {
+        String string = Settings.Global.getString(getContentResolver(), "private_dns_mode");
+        String string2 = Settings.Global.getString(getContentResolver(), "private_dns_specifier");
+        if (string == null) {
+            string = "opportunistic";
+        }
+        if (string2 == null) {
+            string2 = "";
+        }
+        confirmJournaled(false, str3, str4, str5, draft("SET_PRIVATE_DNS", "Private DNS", string + "|" + string2, str + "|" + str2, null, null, null, null), new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda216
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$setPrivateDnsFlow$257(str, str2);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$setPrivateDnsFlow$257(String str, String str2) {
+        return BridgeControl.setPrivateDns(this, BridgeControl.ORIGIN_UI, str, str2);
+    }
+
     private void batteryUnplugFlow() {
-        new Thread(() -> {
-            ShellBridgeClient.Response r = ShellBridgeClient.batteryGet(this);
-            final String before = r.ok
-                    ? BridgeOps.batteryDisplay(BridgeOps.parseBattery(r.text)) : null;
-            ui.post(() -> {
-                Draft draft = draft("BATTERY_UNPLUG", "Battery", before, "unplugged",
-                        null, null, null, null);
-                // Restore is the unconditional battery reset,
-                // so the entry stays restorable even when the
-                // before-value could not be read.
-                draft.restorable = true;
-                draft.unrestorableReason = null;
-                confirmJournaled(false, "Simulate unplugging the charger?",
-                        "The battery will report discharging until Reset, even while plugged in. "
-                        + "Testing only.",
-                        "Simulate unplug", draft,
-                        () -> BridgeControl.batteryUnplug(this, BridgeControl.ORIGIN_UI),
-                        this::loadPower);
-            });
+        new Thread(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda8
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$batteryUnplugFlow$260();
+            }
         }, "bridge-power").start();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$batteryUnplugFlow$260() {
+        ShellBridgeClient.Response responseBatteryGet = ShellBridgeClient.batteryGet(this);
+        final String strBatteryDisplay = responseBatteryGet.ok ? BridgeOps.batteryDisplay(BridgeOps.parseBattery(responseBatteryGet.text)) : null;
+        this.ui.post(new Runnable() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda9
+            @Override // java.lang.Runnable
+            public final void run() {
+                DeepControlActivity.this.lambda$batteryUnplugFlow$259(strBatteryDisplay);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$batteryUnplugFlow$259(String str) {
+        Draft draft = draft("BATTERY_UNPLUG", "Battery", str, "unplugged", null, null, null, null);
+        draft.restorable = true;
+        draft.unrestorableReason = null;
+        confirmJournaled(false, "Simulate unplugging the charger?", "The battery will report discharging until Reset, even while plugged in. Testing only.", "Simulate unplug", draft, new BridgeCall() { // from class: app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda218
+            @Override // app.control.launcher.DeepControlActivity.BridgeCall
+            public final ShellBridgeClient.Response run() {
+                return DeepControlActivity.this.lambda$batteryUnplugFlow$258();
+            }
+        }, new DeepControlActivity$$ExternalSyntheticLambda19(this));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ ShellBridgeClient.Response lambda$batteryUnplugFlow$258() {
+        return BridgeControl.batteryUnplug(this, BridgeControl.ORIGIN_UI);
     }
 }

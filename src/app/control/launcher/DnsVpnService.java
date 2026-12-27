@@ -1,3 +1,4 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import android.app.Notification;
@@ -8,205 +9,194 @@ import android.content.Intent;
 import android.net.VpnService;
 import android.os.ParcelFileDescriptor;
 import android.util.Log;
-
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
-import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/**
- * Local VPN DNS filter.
- *
- * Design: the VPN advertises a virtual DNS server (10.0.0.1) and routes
- * only that one address into the tunnel, so the only traffic we ever see
- * is DNS queries. A query for a blocklisted domain is answered locally
- * with NXDOMAIN; anything else is forwarded verbatim to the upstream
- * resolver over a protected socket (so it bypasses the VPN) and the real
- * answer is written back. No browsing traffic passes through us at all.
- */
 public class DnsVpnService extends VpnService {
-
     public static final String ACTION_START = "app.control.launcher.START_FILTER";
     public static final String ACTION_STOP = "app.control.launcher.STOP_FILTER";
-
+    private static final int NOTIF_ID = 1;
     private static final String TAG = "DnsVpnService";
+    private static final String TUN_ADDR = "10.0.0.2";
     private static final byte[] VIRTUAL_DNS = {10, 0, 0, 1};
     private static final String VIRTUAL_DNS_STR = "10.0.0.1";
-    private static final String TUN_ADDR = "10.0.0.2";
-    private static final int NOTIF_ID = 1;
-
+    private Thread readerThread;
+    private volatile boolean running;
     private ParcelFileDescriptor tun;
     private FileOutputStream tunOut;
-    private Thread readerThread;
     private ExecutorService workers;
-    private volatile boolean running;
     private final Object writeLock = new Object();
     private int ipId = 1;
 
-    @Override
-    public int onStartCommand(Intent intent, int flags, int startId) {
+    @Override // android.app.Service
+    public int onStartCommand(Intent intent, int i, int i2) {
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
             shutdown();
-            return START_NOT_STICKY;
+            return 2;
         }
-        if (running) return START_STICKY;
-        startForeground(NOTIF_ID, buildNotification());
+        if (this.running) {
+            return 1;
+        }
+        startForeground(1, buildNotification());
         if (!establish()) {
             shutdown();
-            return START_NOT_STICKY;
+            return 2;
         }
-        running = true;
+        this.running = true;
         Prefs.get(this).edit().putBoolean(Prefs.KEY_FILTER_ON, true).apply();
-        workers = Executors.newCachedThreadPool();
-        readerThread = new Thread(this::readLoop, "dns-reader");
-        readerThread.start();
+        this.workers = Executors.newCachedThreadPool();
+        this.readerThread = new Thread(new Runnable() { // from class: app.control.launcher.DnsVpnService$$ExternalSyntheticLambda0
+            @Override // java.lang.Runnable
+            public final void run() {
+                DnsVpnService.this.readLoop();
+            }
+        }, "dns-reader");
+        this.readerThread.start();
         Log.i(TAG, "filter running");
         OwnLog.log(this, "Ad filter", "Local DNS filter started");
-        return START_STICKY;
+        return 1;
     }
 
     private Notification buildNotification() {
-        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-        if (nm.getNotificationChannel("filter") == null) {
-            nm.createNotificationChannel(new NotificationChannel(
-                    "filter", "Ad filter", NotificationManager.IMPORTANCE_LOW));
+        NotificationManager notificationManager = (NotificationManager) getSystemService("notification");
+        if (notificationManager.getNotificationChannel("control-background") == null) {
+            notificationManager.createNotificationChannel(new NotificationChannel("control-background", "Ad filter", 1));
         }
-        PendingIntent open = PendingIntent.getActivity(this, 0,
-                new Intent(this, MainActivity.class),
-                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        return new Notification.Builder(this, "filter")
-                .setContentTitle("Control ad filter is on")
-                .setContentText("Ad and tracker lookups are being blocked on this device.")
-                .setSmallIcon(R.drawable.ic_launcher_fg)
-                .setContentIntent(open)
-                .setOngoing(true)
-                .build();
+        return new Notification.Builder(this, "control-background").setContentTitle("Control ad filter is on").setContentText("Ad and tracker lookups are being blocked on this device.").setSmallIcon(R.drawable.ic_notify_control).setColor(Ui.alertColor()).setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, (Class<?>) MainActivity.class), 201326592)).setOngoing(true).build();
     }
 
     private boolean establish() {
-        Builder b = new Builder();
-        b.setSession("Control ad filter");
-        b.addAddress(TUN_ADDR, 32);
-        b.addDnsServer(VIRTUAL_DNS_STR);
-        b.addRoute(VIRTUAL_DNS_STR, 32);
-        b.setMtu(1500);
-        // Per-app bypass: those apps' traffic (including their DNS) skips the VPN.
-        Set<String> bypass = Prefs.getSet(this, Prefs.KEY_BYPASS_APPS);
-        for (String pkg : bypass) {
+        VpnService.Builder builder = new Builder();
+        builder.setSession("Control ad filter");
+        builder.addAddress(TUN_ADDR, 32);
+        builder.addDnsServer(VIRTUAL_DNS_STR);
+        builder.addRoute(VIRTUAL_DNS_STR, 32);
+        builder.setMtu(NatEngine.MTU);
+        for (String str : Prefs.getSet(this, Prefs.KEY_BYPASS_APPS)) {
             try {
-                b.addDisallowedApplication(pkg);
+                builder.addDisallowedApplication(str);
             } catch (Exception e) {
-                Log.w(TAG, "bypass failed for " + pkg, e);
+                Log.w(TAG, "bypass failed for " + str, e);
             }
         }
         try {
-            b.addDisallowedApplication(getPackageName());
-        } catch (Exception ignored) {
+            builder.addDisallowedApplication(getPackageName());
+        } catch (Exception e2) {
         }
         try {
-            tun = b.establish();
-        } catch (SecurityException | IllegalStateException e) {
-            // VPN consent revoked, or the interface cannot be created:
-            // fail soft (filter stays OFF) instead of crashing the service.
-            Log.e(TAG, "establish() threw", e);
+            this.tun = builder.establish();
+            if (this.tun == null) {
+                Log.e(TAG, "establish() returned null");
+                return false;
+            }
+            this.tunOut = new FileOutputStream(this.tun.getFileDescriptor());
+            return true;
+        } catch (IllegalStateException | SecurityException e3) {
+            Log.e(TAG, "establish() threw", e3);
             return false;
         }
-        if (tun == null) {
-            Log.e(TAG, "establish() returned null");
-            return false;
-        }
-        tunOut = new FileOutputStream(tun.getFileDescriptor());
-        return true;
     }
 
-    private void readLoop() {
-        FileInputStream in = new FileInputStream(tun.getFileDescriptor());
-        byte[] buf = new byte[32767];
-        while (running) {
-            int n;
+    /* JADX INFO: Access modifiers changed from: private */
+    public void readLoop() {
+        FileInputStream fileInputStream = new FileInputStream(this.tun.getFileDescriptor());
+        byte[] bArr = new byte[32767];
+        while (this.running) {
             try {
-                n = in.read(buf);
+                int i = fileInputStream.read(bArr);
+                if (i > 0) {
+                    byte[] bArr2 = new byte[i];
+                    System.arraycopy(bArr, 0, bArr2, 0, i);
+                    handlePacket(bArr2);
+                }
             } catch (IOException e) {
-                if (running) Log.w(TAG, "tun read failed", e);
-                break;
+                if (this.running) {
+                    Log.w(TAG, "tun read failed", e);
+                    return;
+                }
+                return;
             }
-            if (n <= 0) continue;
-            byte[] packet = new byte[n];
-            System.arraycopy(buf, 0, packet, 0, n);
-            handlePacket(packet);
         }
     }
 
-    private void handlePacket(byte[] p) {
-        // IPv4 + UDP + destination 10.0.0.1:53 only; anything else is dropped
-        // (nothing else is routed into this tunnel by construction).
-        if (p.length < 20 || (p[0] >> 4) != 4) return;
-        int ihl = (p[0] & 0x0F) * 4;
-        if (p.length < ihl + 8) return;
-        if ((p[9] & 0xFF) != 17) return; // UDP
-        if (p[16] != VIRTUAL_DNS[0] || p[17] != VIRTUAL_DNS[1]
-                || p[18] != VIRTUAL_DNS[2] || p[19] != VIRTUAL_DNS[3]) return;
-        int srcPort = u16(p, ihl);
-        int dstPort = u16(p, ihl + 2);
-        if (dstPort != 53) return;
-        int udpLen = u16(p, ihl + 4);
-        int dnsOff = ihl + 8;
-        int dnsLen = Math.min(udpLen - 8, p.length - dnsOff);
-        if (dnsLen < 12) return;
-        byte[] dns = new byte[dnsLen];
-        System.arraycopy(p, dnsOff, dns, 0, dnsLen);
-        byte[] clientIp = {p[12], p[13], p[14], p[15]};
-
-        String qname = parseQName(dns);
-        if (qname != null && Blocklist.isBlocked(this, qname)) {
-            byte[] reply = buildPacket(VIRTUAL_DNS, clientIp, 53, srcPort,
-                    nxDomain(dns));
-            writePacket(reply);
-            long blocked = Prefs.get(this).getLong(Prefs.KEY_BLOCKED_COUNT, 0) + 1;
-            Prefs.get(this).edit().putLong(Prefs.KEY_BLOCKED_COUNT, blocked).apply();
+    private void handlePacket(byte[] bArr) {
+        int i;
+        int i2;
+        int iMin;
+        if (bArr.length < 20 || (bArr[0] >> 4) != 4 || bArr.length < (i2 = (i = (bArr[0] & 15) * 4) + 8) || (bArr[9] & 255) != 17 || bArr[16] != VIRTUAL_DNS[0] || bArr[17] != VIRTUAL_DNS[1] || bArr[18] != VIRTUAL_DNS[2] || bArr[19] != VIRTUAL_DNS[3]) {
             return;
         }
-        if (workers != null) {
-            workers.execute(() -> forward(dns, clientIp, srcPort));
+        final int iU16 = u16(bArr, i);
+        if (u16(bArr, i + 2) == 53 && (iMin = Math.min(u16(bArr, i + 4) - 8, bArr.length - i2)) >= 12) {
+            final byte[] bArr2 = new byte[iMin];
+            System.arraycopy(bArr, i2, bArr2, 0, iMin);
+            final byte[] bArr3 = {bArr[12], bArr[13], bArr[14], bArr[15]};
+            String qName = parseQName(bArr2);
+            if (qName != null && Blocklist.isBlocked(this, qName)) {
+                writePacket(buildPacket(VIRTUAL_DNS, bArr3, 53, iU16, nxDomain(bArr2)));
+                Prefs.get(this).edit().putLong(Prefs.KEY_BLOCKED_COUNT, Prefs.get(this).getLong(Prefs.KEY_BLOCKED_COUNT, 0L) + 1).apply();
+            } else if (this.workers != null) {
+                this.workers.execute(new Runnable() { // from class: app.control.launcher.DnsVpnService$$ExternalSyntheticLambda1
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        DnsVpnService.this.lambda$handlePacket$0(bArr2, bArr3, iU16);
+                    }
+                });
+            }
         }
     }
 
-    private void forward(byte[] dns, byte[] clientIp, int clientPort) {
-        DatagramSocket socket = null;
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX WARN: Multi-variable type inference failed */
+    /* JADX WARN: Type inference failed for: r1v0 */
+    /* JADX WARN: Type inference failed for: r1v1 */
+    /* JADX WARN: Type inference failed for: r1v13 */
+    /* JADX WARN: Type inference failed for: r1v14 */
+    /* JADX WARN: Type inference failed for: r1v15 */
+    /* JADX WARN: Type inference failed for: r1v2, types: [java.net.DatagramSocket] */
+    /* JADX WARN: Type inference failed for: r1v4 */
+    /* JADX WARN: Type inference failed for: r1v5 */
+    /* JADX INFO: renamed from: forward, reason: merged with bridge method [inline-methods] */
+    public void lambda$handlePacket$0(byte[] bArr, byte[] bArr2, int i) {
+        DatagramSocket datagramSocket;
         try {
-            socket = new DatagramSocket();
+            datagramSocket = new DatagramSocket();
+        } catch (Exception e) {
+            return;
+        }
+        try (DatagramSocket socket = datagramSocket) {
             if (!protect(socket)) {
                 Log.w(TAG, "protect() refused");
                 return;
             }
-            socket.setSoTimeout(4000);
-            InetAddress upstream = InetAddress.getByName(Prefs.upstreamDns(this));
-            socket.send(new DatagramPacket(dns, dns.length, upstream, 53));
-            byte[] rbuf = new byte[4096];
-            DatagramPacket resp = new DatagramPacket(rbuf, rbuf.length);
-            socket.receive(resp);
-            byte[] payload = new byte[resp.getLength()];
-            System.arraycopy(rbuf, 0, payload, 0, resp.getLength());
-            writePacket(buildPacket(VIRTUAL_DNS, clientIp, 53, clientPort, payload));
+            socket.setSoTimeout(LiveRelay.CHUNK_SAMPLES);
+            socket.send(new DatagramPacket(bArr, bArr.length, InetAddress.getByName(Prefs.upstreamDns(this)), 53));
+            byte[] bArr3 = new byte[4096];
+            DatagramPacket datagramPacket = new DatagramPacket(bArr3, 4096);
+            socket.receive(datagramPacket);
+            byte[] bArr4 = new byte[datagramPacket.getLength()];
+            System.arraycopy(bArr3, 0, bArr4, 0, datagramPacket.getLength());
+            writePacket(buildPacket(VIRTUAL_DNS, bArr2, 53, i, bArr4));
         } catch (Exception e) {
             Log.w(TAG, "forward failed: " + e.getMessage());
-        } finally {
-            if (socket != null) socket.close();
         }
     }
 
-    private void writePacket(byte[] packet) {
-        if (packet == null) return;
-        synchronized (writeLock) {
+    private void writePacket(byte[] bArr) {
+        if (bArr == null) {
+            return;
+        }
+        synchronized (this.writeLock) {
             try {
-                if (tunOut != null) {
-                    tunOut.write(packet);
-                    tunOut.flush();
+                if (this.tunOut != null) {
+                    this.tunOut.write(bArr);
+                    this.tunOut.flush();
                 }
             } catch (IOException e) {
                 Log.w(TAG, "tun write failed", e);
@@ -215,135 +205,169 @@ public class DnsVpnService extends VpnService {
     }
 
     private void shutdown() {
-        if (running) OwnLog.log(this, "Ad filter", "Local DNS filter stopped");
-        running = false;
-        Prefs.get(this).edit().putBoolean(Prefs.KEY_FILTER_ON, false).apply();
-        if (workers != null) workers.shutdownNow();
-        try {
-            if (tun != null) tun.close();
-        } catch (IOException ignored) {
+        if (this.running) {
+            OwnLog.log(this, "Ad filter", "Local DNS filter stopped");
         }
-        tun = null;
-        tunOut = null;
+        this.running = false;
+        Prefs.get(this).edit().putBoolean(Prefs.KEY_FILTER_ON, false).apply();
+        if (this.workers != null) {
+            this.workers.shutdownNow();
+        }
+        try {
+            if (this.tun != null) {
+                this.tun.close();
+            }
+        } catch (IOException e) {
+        }
+        this.tun = null;
+        this.tunOut = null;
         stopForeground(true);
         stopSelf();
     }
 
-    @Override
+    @Override // android.net.VpnService
     public void onRevoke() {
         shutdown();
         super.onRevoke();
     }
 
-    @Override
+    @Override // android.app.Service
     public void onDestroy() {
-        running = false;
+        this.running = false;
         super.onDestroy();
     }
 
-    // ---- DNS helpers ----
-
-    /** Extracts the query name from a DNS message, or null if unparseable. */
-    static String parseQName(byte[] dns) {
+    static String parseQName(byte[] bArr) {
+        int i;
         try {
-            if (dns.length < 13) return null;
+            if (bArr.length < 13) {
+                return null;
+            }
             StringBuilder sb = new StringBuilder();
-            int i = 12;
-            while (i < dns.length) {
-                int len = dns[i] & 0xFF;
-                if (len == 0) break;
-                if (len > 63) return null; // compression in a query: not expected
-                i++;
-                for (int j = 0; j < len && i < dns.length; j++, i++) {
-                    sb.append((char) (dns[i] & 0xFF));
+            int i2 = 12;
+            while (true) {
+                int i3 = 0;
+                if (i2 >= bArr.length || (i = bArr[i2] & 255) == 0) {
+                    break; // M2: jadx duplicated break removed
+                }
+                if (i > 63) {
+                    return null;
+                }
+                i2++;
+                while (i3 < i && i2 < bArr.length) {
+                    sb.append((char) (bArr[i2] & 255));
+                    i3++;
+                    i2++;
                 }
                 sb.append('.');
             }
-            if (sb.length() == 0) return null;
+            if (sb.length() == 0) {
+                return null;
+            }
             return sb.substring(0, sb.length() - 1);
         } catch (Exception e) {
             return null;
         }
     }
 
-    /** Turns a query into an NXDOMAIN response (keeps header + question). */
-    static byte[] nxDomain(byte[] query) {
-        // Find end of question: labels + null + qtype(2) + qclass(2).
+    static byte[] nxDomain(byte[] bArr) {
         int i = 12;
-        while (i < query.length && query[i] != 0) {
-            i += (query[i] & 0xFF) + 1;
+        while (i < bArr.length && bArr[i] != 0) {
+            i += (bArr[i] & 255) + 1;
         }
-        int qEnd = Math.min(query.length, i + 5);
-        byte[] resp = new byte[qEnd];
-        System.arraycopy(query, 0, resp, 0, qEnd);
-        resp[2] = (byte) (0x80 | (query[2] & 0x01)); // QR=1, keep RD
-        resp[3] = (byte) 0x83;                        // RA=1, RCODE=3 (NXDOMAIN)
-        resp[6] = 0; resp[7] = 0;                     // ANCOUNT
-        resp[8] = 0; resp[9] = 0;                     // NSCOUNT
-        resp[10] = 0; resp[11] = 0;                   // ARCOUNT
-        return resp;
+        int iMin = Math.min(bArr.length, i + 5);
+        byte[] bArr2 = new byte[iMin];
+        System.arraycopy(bArr, 0, bArr2, 0, iMin);
+        bArr2[2] = (byte) ((bArr[2] & 1) | 128);
+        bArr2[3] = -125;
+        bArr2[6] = 0;
+        bArr2[7] = 0;
+        bArr2[8] = 0;
+        bArr2[9] = 0;
+        bArr2[10] = 0;
+        bArr2[11] = 0;
+        return bArr2;
     }
 
-    // ---- IP/UDP packet building ----
-
-    private byte[] buildPacket(byte[] srcIp, byte[] dstIp, int srcPort, int dstPort,
-                               byte[] payload) {
-        int udpLen = 8 + payload.length;
-        int total = 20 + udpLen;
-        byte[] p = new byte[total];
-        p[0] = 0x45;                       // version + IHL(5)
-        p[1] = 0;                          // DSCP/ECN
-        put16(p, 2, total);
-        put16(p, 4, (ipId = (ipId + 1) & 0xFFFF));
-        put16(p, 6, 0);                    // flags/fragment
-        p[8] = 64;                         // TTL
-        p[9] = 17;                         // UDP
-        System.arraycopy(srcIp, 0, p, 12, 4);
-        System.arraycopy(dstIp, 0, p, 16, 4);
-        put16(p, 10, checksum(p, 0, 20));
-        int u = 20;
-        put16(p, u, srcPort);
-        put16(p, u + 2, dstPort);
-        put16(p, u + 4, udpLen);
-        put16(p, u + 6, 0);
-        System.arraycopy(payload, 0, p, u + 8, payload.length);
-        put16(p, u + 6, udpChecksum(p, srcIp, dstIp, payload));
-        return p;
+    private byte[] buildPacket(byte[] bArr, byte[] bArr2, int i, int i2, byte[] bArr3) {
+        int length = bArr3.length + 8;
+        int i3 = length + 20;
+        byte[] bArr4 = new byte[i3];
+        bArr4[0] = 69;
+        bArr4[1] = 0;
+        put16(bArr4, 2, i3);
+        int i4 = (this.ipId + 1) & 65535;
+        this.ipId = i4;
+        put16(bArr4, 4, i4);
+        put16(bArr4, 6, 0);
+        bArr4[8] = 64;
+        bArr4[9] = 17;
+        System.arraycopy(bArr, 0, bArr4, 12, 4);
+        System.arraycopy(bArr2, 0, bArr4, 16, 4);
+        put16(bArr4, 10, checksum(bArr4, 0, 20));
+        put16(bArr4, 20, i);
+        put16(bArr4, 22, i2);
+        put16(bArr4, 24, length);
+        put16(bArr4, 26, 0);
+        System.arraycopy(bArr3, 0, bArr4, 28, bArr3.length);
+        put16(bArr4, 26, udpChecksum(bArr4, bArr, bArr2, bArr3));
+        return bArr4;
     }
 
-    private static int udpChecksum(byte[] packet, byte[] srcIp, byte[] dstIp, byte[] payload) {
-        int udpLen = 8 + payload.length;
-        long sum = 0;
-        sum += u16(srcIp, 0) + u16(srcIp, 2) + u16(dstIp, 0) + u16(dstIp, 2);
-        sum += 17 + udpLen;
-        // UDP header + payload as captured in the packet (checksum field is 0)
-        for (int i = 20; i < 20 + udpLen; i += 2) {
-            int hi = packet[i] & 0xFF;
-            int lo = (i + 1 < 20 + udpLen) ? packet[i + 1] & 0xFF : 0;
-            sum += (hi << 8) | lo;
+    private static int udpChecksum(byte[] bArr, byte[] bArr2, byte[] bArr3, byte[] bArr4) {
+        int length = bArr4.length + 8;
+        long jU16 = ((long) (u16(bArr2, 0) + u16(bArr2, 2) + u16(bArr3, 0) + u16(bArr3, 2))) + 0 + ((long) (length + 17));
+        int i = 20;
+        while (true) {
+            int i2 = length + 20;
+            if (i >= i2) {
+                break;
+            }
+            int i3 = i + 1;
+            jU16 += (long) ((i3 < i2 ? bArr[i3] & 255 : 0) | ((bArr[i] & 255) << 8));
+            i += 2;
         }
-        while ((sum >> 16) != 0) sum = (sum & 0xFFFF) + (sum >> 16);
-        int c = (int) (~sum & 0xFFFF);
-        return c == 0 ? 0xFFFF : c;
-    }
-
-    private static int checksum(byte[] data, int off, int len) {
-        long sum = 0;
-        for (int i = off; i < off + len; i += 2) {
-            int hi = data[i] & 0xFF;
-            int lo = (i + 1 < off + len) ? data[i + 1] & 0xFF : 0;
-            sum += (hi << 8) | lo;
+        while (true) {
+            long j = jU16 >> 16;
+            if (j == 0) {
+                break;
+            }
+            jU16 = (jU16 & 65535) + j;
         }
-        while ((sum >> 16) != 0) sum = (sum & 0xFFFF) + (sum >> 16);
-        return (int) (~sum & 0xFFFF);
+        int i4 = (int) ((~jU16) & 65535);
+        if (i4 == 0) {
+            return 65535;
+        }
+        return i4;
     }
 
-    static int u16(byte[] b, int off) {
-        return ((b[off] & 0xFF) << 8) | (b[off + 1] & 0xFF);
+    private static int checksum(byte[] bArr, int i, int i2) {
+        int i3 = i;
+        long j = 0;
+        while (true) {
+            int i4 = i + i2;
+            if (i3 >= i4) {
+                break;
+            }
+            int i5 = i3 + 1;
+            j += (long) ((i5 < i4 ? bArr[i5] & 255 : 0) | ((bArr[i3] & 255) << 8));
+            i3 += 2;
+        }
+        while (true) {
+            long j2 = j >> 16;
+            if (j2 == 0) {
+                return (int) ((~j) & 65535);
+            }
+            j = (j & 65535) + j2;
+        }
     }
 
-    private static void put16(byte[] b, int off, int v) {
-        b[off] = (byte) (v >> 8);
-        b[off + 1] = (byte) v;
+    static int u16(byte[] bArr, int i) {
+        return (bArr[i + 1] & 255) | ((bArr[i] & 255) << 8);
+    }
+
+    private static void put16(byte[] bArr, int i, int i2) {
+        bArr[i] = (byte) (i2 >> 8);
+        bArr[i + 1] = (byte) i2;
     }
 }
