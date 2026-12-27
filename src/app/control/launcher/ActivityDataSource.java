@@ -1,75 +1,72 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import java.util.List;
 
-/**
- * Seam for the Activity / Control Room data.
- *
- * The v1 implementation is AndroidActivityDataSource and uses only
- * normal, user-granted Android APIs. A future privileged helper (for
- * example a separately approved Shizuku tier) could implement this same
- * interface without changing the screen or implying capabilities v1
- * does not have.
- */
 public interface ActivityDataSource {
-
-    final class AppUsage {
-        public final String pkg;
-        public final String app;
-        public final long foregroundMs;
-        public final long lastUsed;
-
-        AppUsage(String pkg, String app, long foregroundMs, long lastUsed) {
-            this.pkg = pkg;
-            this.app = app;
-            this.foregroundMs = foregroundMs;
-            this.lastUsed = lastUsed;
-        }
-    }
-
-    final class Transition {
-        public final long time;
-        public final String pkg;
-        public final String app;
-        public final boolean foreground;
-
-        Transition(long time, String pkg, String app, boolean foreground) {
-            this.time = time;
-            this.pkg = pkg;
-            this.app = app;
-            this.foreground = foreground;
-        }
-    }
-
-    final class NetworkUsage {
-        public final String id;
-        public final String app;
-        public final long rxBytes;
-        public final long txBytes;
-
-        NetworkUsage(String id, String app, long rxBytes, long txBytes) {
-            this.id = id;
-            this.app = app;
-            this.rxBytes = rxBytes;
-            this.txBytes = txBytes;
-        }
-
-        public long totalBytes() {
-            return rxBytes + txBytes;
-        }
-    }
+    List<AppUsage> appUsageToday() throws Exception;
 
     boolean hasUsageAccess();
 
+    List<NetworkUsage> networkUsage(long j, long j2) throws Exception;
+
     List<NotificationFeedStore.Entry> notifications();
 
-    List<AppUsage> appUsageToday() throws Exception;
-
-    List<Transition> transitionsToday() throws Exception;
-
-    List<NetworkUsage> networkUsage(long start, long end) throws Exception;
+    List<OwnLog.Entry> ownLogs();
 
     List<String> ownStatus();
 
-    List<OwnLog.Entry> ownLogs();
+    List<Transition> transitionsToday() throws Exception;
+
+    public static final class AppUsage {
+
+        /* JADX INFO: renamed from: app, reason: collision with root package name */
+        public final String f0app;
+        public final long foregroundMs;
+        public final long lastUsed;
+        public final String pkg;
+
+        AppUsage(String str, String str2, long j, long j2) {
+            this.pkg = str;
+            this.f0app = str2;
+            this.foregroundMs = j;
+            this.lastUsed = j2;
+        }
+    }
+
+    public static final class Transition {
+
+        /* JADX INFO: renamed from: app, reason: collision with root package name */
+        public final String f2app;
+        public final boolean foreground;
+        public final String pkg;
+        public final long time;
+
+        Transition(long j, String str, String str2, boolean z) {
+            this.time = j;
+            this.pkg = str;
+            this.f2app = str2;
+            this.foreground = z;
+        }
+    }
+
+    public static final class NetworkUsage {
+
+        /* JADX INFO: renamed from: app, reason: collision with root package name */
+        public final String f1app;
+        public final String id;
+        public final long rxBytes;
+        public final long txBytes;
+
+        NetworkUsage(String str, String str2, long j, long j2) {
+            this.id = str;
+            this.f1app = str2;
+            this.rxBytes = j;
+            this.txBytes = j2;
+        }
+
+        public long totalBytes() {
+            return this.rxBytes + this.txBytes;
+        }
+    }
 }

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <public type="color" name="accent" id="0x7f010000" />
+    <public type="color" name="accentDark" id="0x7f010001" />
+    <public type="color" name="accentLight" id="0x7f010002" />
+    <public type="color" name="bg" id="0x7f010003" />
+    <public type="color" name="bgLight" id="0x7f010004" />
+    <public type="color" name="danger" id="0x7f010005" />
+    <public type="color" name="line" id="0x7f010006" />
+    <public type="color" name="surface" id="0x7f010007" />
+    <public type="color" name="surface2" id="0x7f010008" />
+    <public type="color" name="text" id="0x7f010009" />
+    <public type="color" name="textDim" id="0x7f01000a" />
+    <public type="color" name="textDimLight" id="0x7f01000b" />
+    <public type="color" name="textLight" id="0x7f01000c" />
+    <public type="drawable" name="dialog_bg" id="0x7f020000" />
+    <public type="drawable" name="dialog_bg_light" id="0x7f020001" />
+    <public type="drawable" name="ic_dialog_control" id="0x7f020002" />
+    <public type="drawable" name="ic_launcher_bg" id="0x7f020003" />
+    <public type="drawable" name="ic_launcher_fg" id="0x7f020004" />
+    <public type="drawable" name="ic_notify_alarm" id="0x7f020005" />
+    <public type="drawable" name="ic_notify_call" id="0x7f020006" />
+    <public type="drawable" name="ic_notify_chat" id="0x7f020007" />
+    <public type="drawable" name="ic_notify_control" id="0x7f020008" />
+    <public type="drawable" name="ic_notify_download" id="0x7f020009" />
+    <public type="drawable" name="ic_notify_info" id="0x7f02000a" />
+    <public type="drawable" name="ic_notify_missed" id="0x7f02000b" />
+    <public type="drawable" name="ic_notify_sync" id="0x7f02000c" />
+    <public type="drawable" name="ic_notify_upload" id="0x7f02000d" />
+    <public type="mipmap" name="ic_launcher" id="0x7f030000" />
+    <public type="string" name="app_name" id="0x7f040000" />
+    <public type="string" name="nfc_service_description" id="0x7f040001" />
+    <public type="string" name="recents_accessibility_desc" id="0x7f040002" />
+    <public type="style" name="AccentButton" id="0x7f050000" />
+    <public type="style" name="AppTheme" id="0x7f050001" />
+    <public type="style" name="AppTheme.Light" id="0x7f050002" />
+    <public type="style" name="BodyText" id="0x7f050003" />
+    <public type="style" name="ControlDialog" id="0x7f050004" />
+    <public type="style" name="ControlDialog.Light" id="0x7f050005" />
+    <public type="style" name="QuietButton" id="0x7f050006" />
+    <public type="style" name="SectionTitle" id="0x7f050007" />
+    <public type="xml" name="apduservice" id="0x7f060000" />
+    <public type="xml" name="device_admin" id="0x7f060001" />
+    <public type="xml" name="recents_accessibility" id="0x7f060002" />
+    <public type="xml" name="voice_interaction_service" id="0x7f060003" />
+</resources>

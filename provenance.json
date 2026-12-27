@@ -1,0 +1,5614 @@
+{
+ "baseline": "3.294/versionCode 499",
+ "top_level_classes": 527,
+ "counts": {
+  "jadx-no-source": 194,
+  "jadx-evolved-common": 195,
+  "exact-patch-java": 98,
+  "synthetic-regenerate": 40
+ },
+ "extra_synthetic_files": [
+  {
+   "class": "app.control.launcher.AudioKeyPlayActivity$$ExternalSyntheticLambda1",
+   "file": "src/app/control/launcher/AudioKeyPlayActivity$$ExternalSyntheticLambda1.java",
+   "lines": 15
+  },
+  {
+   "class": "app.control.launcher.Bencode$$ExternalSyntheticLambda0",
+   "file": "src/app/control/launcher/Bencode$$ExternalSyntheticLambda0.java",
+   "lines": 11
+  },
+  {
+   "class": "app.control.launcher.BinToolsActivity$$ExternalSyntheticLambda3",
+   "file": "src/app/control/launcher/BinToolsActivity$$ExternalSyntheticLambda3.java",
+   "lines": 15
+  },
+  {
+   "class": "app.control.launcher.ByoSms$$ExternalSyntheticBackport0",
+   "file": "src/app/control/launcher/ByoSms$$ExternalSyntheticBackport0.java",
+   "lines": 20
+  },
+  {
+   "class": "app.control.launcher.ByoSms$$ExternalSyntheticBackport1",
+   "file": "src/app/control/launcher/ByoSms$$ExternalSyntheticBackport1.java",
+   "lines": 5
+  },
+  {
+   "class": "app.control.launcher.ByoSms$$ExternalSyntheticBackport2",
+   "file": "src/app/control/launcher/ByoSms$$ExternalSyntheticBackport2.java",
+   "lines": 5
+  },
+  {
+   "class": "app.control.launcher.CallSession$$ExternalSyntheticLambda2",
+   "file": "src/app/control/launcher/CallSession$$ExternalSyntheticLambda2.java",
+   "lines": 11
+  },
+  {
+   "class": "app.control.launcher.ConnectionsPanel$$ExternalSyntheticLambda27",
+   "file": "src/app/control/launcher/ConnectionsPanel$$ExternalSyntheticLambda27.java",
+   "lines": 15
+  },
+  {
+   "class": "app.control.launcher.ConnectionsPanel$$ExternalSyntheticLambda54",
+   "file": "src/app/control/launcher/ConnectionsPanel$$ExternalSyntheticLambda54.java",
+   "lines": 15
+  },
+  {
+   "class": "app.control.launcher.ContactEditActivity$$ExternalSyntheticLambda9",
+   "file": "src/app/control/launcher/ContactEditActivity$$ExternalSyntheticLambda9.java",
+   "lines": 15
+  },
+  {
+   "class": "app.control.launcher.ControlVoiceInteractionSession$$ExternalSyntheticLambda0",
+   "file": "src/app/control/launcher/ControlVoiceInteractionSession$$ExternalSyntheticLambda0.java",
+   "lines": 11
+  },
+  {
+   "class": "app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda13",
+   "file": "src/app/control/launcher/DeepControlActivity$$ExternalSyntheticLambda13.java",
+   "lines": 15
+  },
+  {
+   "class": "app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda17",
+   "file": "src/app/control/launcher/DeepControlActivity$$ExternalSyntheticLambda17.java",
+   "lines": 15
+  },
+  {
+   "class": "app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda19",
+   "file": "src/app/control/launcher/DeepControlActivity$$ExternalSyntheticLambda19.java",
+   "lines": 15
+  },
+  {
+   "class": "app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda22",
+   "file": "src/app/control/launcher/DeepControlActivity$$ExternalSyntheticLambda22.java",
+   "lines": 15
+  },
+  {
+   "class": "app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda6",
+   "file": "src/app/control/launcher/DeepControlActivity$$ExternalSyntheticLambda6.java",
+   "lines": 15
+  },
+  {
+   "class": "app.control.launcher.DeepControlActivity$$ExternalSyntheticLambda74",
+   "file": "src/app/control/launcher/DeepControlActivity$$ExternalSyntheticLambda74.java",
+   "lines": 15
+  },
+  {
+   "class": "app.control.launcher.DeepSearchSetupActivity$$ExternalSyntheticLambda9",
+   "file": "src/app/control/launcher/DeepSearchSetupActivity$$ExternalSyntheticLambda9.java",
+   "lines": 15
+  },
+  {
+   "class": "app.control.launcher.FileManagerActivity$$ExternalSyntheticLambda38",
+   "file": "src/app/control/launcher/FileManagerActivity$$ExternalSyntheticLambda38.java",
+   "lines": 20
+  },
+  {
+   "class": "app.control.launcher.FinderMessagesActivity$$ExternalSyntheticLambda35",
+   "file": "src/app/control/launcher/FinderMessagesActivity$$ExternalSyntheticLambda35.java",
+   "lines": 19
+  },
+  {
+   "class": "app.control.launcher.GripDisplayService$$ExternalSyntheticLambda1",
+   "file": "src/app/control/launcher/GripDisplayService$$ExternalSyntheticLambda1.java",
+   "lines": 15
+  },
+  {
+   "class": "app.control.launcher.GripDisplayService$$ExternalSyntheticLambda2",
+   "file": "src/app/control/launcher/GripDisplayService$$ExternalSyntheticLambda2.java",
+   "lines": 15
+  },
+  {
+   "class": "app.control.launcher.GripDisplayService$$ExternalSyntheticLambda3",
+   "file": "src/app/control/launcher/GripDisplayService$$ExternalSyntheticLambda3.java",
+   "lines": 17
+  },
+  {
+   "class": "app.control.launcher.MainActivity$$ExternalSyntheticLambda19",
+   "file": "src/app/control/launcher/MainActivity$$ExternalSyntheticLambda19.java",
+   "lines": 15
+  },
+  {
+   "class": "app.control.launcher.MainActivity$$ExternalSyntheticLambda39",
+   "file": "src/app/control/launcher/MainActivity$$ExternalSyntheticLambda39.java",
+   "lines": 15
+  },
+  {
+   "class": "app.control.launcher.MeshInternetService$$ExternalSyntheticLambda0",
+   "file": "src/app/control/launcher/MeshInternetService$$ExternalSyntheticLambda0.java",
+   "lines": 15
+  },
+  {
+   "class": "app.control.launcher.MeshInternetService$$ExternalSyntheticLambda3",
+   "file": "src/app/control/launcher/MeshInternetService$$ExternalSyntheticLambda3.java",
+   "lines": 15
+  },
+  {
+   "class": "app.control.launcher.MeshInternetService$6$$ExternalSyntheticLambda0",
+   "file": "src/app/control/launcher/MeshInternetService$6$$ExternalSyntheticLambda0.java",
+   "lines": 18
+  },
+  {
+   "class": "app.control.launcher.MeshInternetService$7$$ExternalSyntheticLambda0",
+   "file": "src/app/control/launcher/MeshInternetService$7$$ExternalSyntheticLambda0.java",
+   "lines": 17
+  },
+  {
+   "class": "app.control.launcher.OverlayRingService$$ExternalSyntheticLambda0",
+   "file": "src/app/control/launcher/OverlayRingService$$ExternalSyntheticLambda0.java",
+   "lines": 15
+  },
+  {
+   "class": "app.control.launcher.OverlayRingService$$ExternalSyntheticLambda2",
+   "file": "src/app/control/launcher/OverlayRingService$$ExternalSyntheticLambda2.java",
+   "lines": 15
+  },
+  {
+   "class": "app.control.launcher.RecentsKeyService$$ExternalSyntheticLambda4",
+   "file": "src/app/control/launcher/RecentsKeyService$$ExternalSyntheticLambda4.java",
+   "lines": 15
+  },
+  {
+   "class": "app.control.launcher.RecentsKeyService$$ExternalSyntheticLambda6",
+   "file": "src/app/control/launcher/RecentsKeyService$$ExternalSyntheticLambda6.java",
+   "lines": 15
+  },
+  {
+   "class": "app.control.launcher.ResourceEditorActivity$$ExternalSyntheticLambda114",
+   "file": "src/app/control/launcher/ResourceEditorActivity$$ExternalSyntheticLambda114.java",
+   "lines": 11
+  },
+  {
+   "class": "app.control.launcher.SettingsActivity$$ExternalSyntheticLambda4",
+   "file": "src/app/control/launcher/SettingsActivity$$ExternalSyntheticLambda4.java",
+   "lines": 15
+  },
+  {
+   "class": "app.control.launcher.SettingsActivity$$ExternalSyntheticLambda7",
+   "file": "src/app/control/launcher/SettingsActivity$$ExternalSyntheticLambda7.java",
+   "lines": 15
+  }
+ ],
+ "excluded_patch_files": [
+  {
+   "file": "CertScan.java",
+   "reason": "not a defined class in 3.294 (removed from APK)"
+  }
+ ],
+ "removed_144_classes": [
+  "AppsSheetView",
+  "DrawerActivity",
+  "DrawerMenu"
+ ],
+ "restore_candidates_not_restored": [
+  "app.control.launcher.ActivityDataSource",
+  "app.control.launcher.ActivityList",
+  "app.control.launcher.AdbClient",
+  "app.control.launcher.AdbKeyStore",
+  "app.control.launcher.AdbMdns",
+  "app.control.launcher.AdbPairing",
+  "app.control.launcher.AdbShell",
+  "app.control.launcher.AdbTls",
+  "app.control.launcher.AdminControl",
+  "app.control.launcher.AdminReceiver",
+  "app.control.launcher.Adpcm",
+  "app.control.launcher.AndroidActivityDataSource",
+  "app.control.launcher.AndroidPubkey",
+  "app.control.launcher.ApkShareProvider",
+  "app.control.launcher.AppListCodec",
+  "app.control.launcher.AppListStore",
+  "app.control.launcher.AppPickerActivity",
+  "app.control.launcher.AudioKeyAudio",
+  "app.control.launcher.Blocklist",
+  "app.control.launcher.BookmarksActivity",
+  "app.control.launcher.BootReceiver",
+  "app.control.launcher.BridgeGate",
+  "app.control.launcher.BridgeRule",
+  "app.control.launcher.BrowserActivity",
+  "app.control.launcher.BtWalkie",
+  "app.control.launcher.CamDigest",
+  "app.control.launcher.CamDiscovery",
+  "app.control.launcher.CamFeed",
+  "app.control.launcher.CamFetcher",
+  "app.control.launcher.CamHttp",
+  "app.control.launcher.CamOnvif",
+  "app.control.launcher.CamProxy",
+  "app.control.launcher.CamProxyClient",
+  "app.control.launcher.CamProxyServer",
+  "app.control.launcher.CamRecord",
+  "app.control.launcher.CamStore",
+  "app.control.launcher.ChangeJournal",
+  "app.control.launcher.ChannelInvite",
+  "app.control.launcher.ChannelSubscriptions",
+  "app.control.launcher.ChatEnvelope",
+  "app.control.launcher.ConfigFlags",
+  "app.control.launcher.ContactCard",
+  "app.control.launcher.ControlHceService",
+  "app.control.launcher.DeepHub",
+  "app.control.launcher.DeviceMeterReads",
+  "app.control.launcher.DeviceMeters",
+  "app.control.launcher.DictFile",
+  "app.control.launcher.DictStore",
+  "app.control.launcher.DictSubmit",
+  "app.control.launcher.DnsVpnService",
+  "app.control.launcher.Ed25519",
+  "app.control.launcher.EncodedMessageDialog",
+  "app.control.launcher.GatewayAuth",
+  "app.control.launcher.GatewayDiscovery",
+  "app.control.launcher.GatewayRelay",
+  "app.control.launcher.HeldActivity",
+  "app.control.launcher.HeldStore",
+  "app.control.launcher.HistoryRule",
+  "app.control.launcher.HoldCoordinateMapper",
+  "app.control.launcher.HoldEventParser",
+  "app.control.launcher.HoldWatchClient",
+  "app.control.launcher.HoldWatchStatus",
+  "app.control.launcher.HomeRole",
+  "app.control.launcher.ImageShareProvider",
+  "app.control.launcher.LanDiscovery",
+  "app.control.launcher.ListenArm",
+  "app.control.launcher.LowDataEnvelope",
+  "app.control.launcher.LowDataSpeaker",
+  "app.control.launcher.MeshInternet",
+  "app.control.launcher.MjpegParser",
+  "app.control.launcher.NatEngine",
+  "app.control.launcher.NatPackets",
+  "app.control.launcher.NfcArm",
+  "app.control.launcher.NotificationFeedStore",
+  "app.control.launcher.OwnLog",
+  "app.control.launcher.PackageChangeReceiver",
+  "app.control.launcher.PageGlyphs",
+  "app.control.launcher.PairingCipher",
+  "app.control.launcher.PmOutcome",
+  "app.control.launcher.Prefs",
+  "app.control.launcher.ProcessRules",
+  "app.control.launcher.Profile",
+  "app.control.launcher.ProfileCrypto",
+  "app.control.launcher.ProtectedOverride",
+  "app.control.launcher.QrRender",
+  "app.control.launcher.RelayClient",
+  "app.control.launcher.RelayCrypto",
+  "app.control.launcher.RelayIds",
+  "app.control.launcher.RelayIngest",
+  "app.control.launcher.RelayJson",
+  "app.control.launcher.RelayKeys",
+  "app.control.launcher.RelayMembership",
+  "app.control.launcher.RingItems",
+  "app.control.launcher.RingMath",
+  "app.control.launcher.RoomActivity",
+  "app.control.launcher.SentText",
+  "app.control.launcher.SettingsAboutActivity",
+  "app.control.launcher.SettingsSmsActivity",
+  "app.control.launcher.SetupFlow",
+  "app.control.launcher.ShareHotspotState",
+  "app.control.launcher.ShareHttp",
+  "app.control.launcher.ShareHttpServer",
+  "app.control.launcher.SharePayload",
+  "app.control.launcher.SharePicker",
+  "app.control.launcher.ShellBridgeMain",
+  "app.control.launcher.SmsControl",
+  "app.control.launcher.SmsLogActivity",
+  "app.control.launcher.SmsReceiver",
+  "app.control.launcher.Socks5",
+  "app.control.launcher.SocksClient",
+  "app.control.launcher.Spake2",
+  "app.control.launcher.SpeakGate",
+  "app.control.launcher.SpeakerGrilleView",
+  "app.control.launcher.SpeechTranscriber",
+  "app.control.launcher.SubscriptionPolicy",
+  "app.control.launcher.TaughtStore",
+  "app.control.launcher.TcpFlow",
+  "app.control.launcher.TeachBlock",
+  "app.control.launcher.TouchDeviceProbe",
+  "app.control.launcher.TranscriptScroll",
+  "app.control.launcher.UiTheme",
+  "app.control.launcher.UpdateManifest",
+  "app.control.launcher.UpdateVerify",
+  "app.control.launcher.UtteranceCallbacks",
+  "app.control.launcher.VoiceProfile",
+  "app.control.launcher.VoskResult",
+  "app.control.launcher.WalkieActivity",
+  "app.control.launcher.WalkieLayout",
+  "app.control.launcher.WalkieMode",
+  "app.control.launcher.WalkieStore",
+  "app.control.launcher.WalletCards",
+  "app.control.launcher.WalletCrypto",
+  "app.control.launcher.WalletKeyRecovery",
+  "app.control.launcher.WalletStore",
+  "app.control.launcher.WatchdogPolicy",
+  "app.control.launcher.WordDict",
+  "app.control.launcher.WordTable"
+ ],
+ "classes": [
+  {
+   "class": "app.control.launcher.A11yReply",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/A11yReply.java",
+   "dex": "classes.dex",
+   "methods_294": 39,
+   "methods_144": null,
+   "lines": 1183
+  },
+  {
+   "class": "app.control.launcher.ActivityDataSource",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ActivityDataSource.java",
+   "dex": "classes.dex",
+   "methods_294": 7,
+   "methods_144": 7,
+   "lines": 71
+  },
+  {
+   "class": "app.control.launcher.ActivityList",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ActivityList.java",
+   "dex": "classes.dex",
+   "methods_294": 9,
+   "methods_144": 6,
+   "lines": 173
+  },
+  {
+   "class": "app.control.launcher.AdScan",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/AdScan.java",
+   "file": "src/app/control/launcher/AdScan.java",
+   "dex": "classes3.dex",
+   "methods_294": 12,
+   "methods_144": null,
+   "lines": 207
+  },
+  {
+   "class": "app.control.launcher.AdbClient",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AdbClient.java",
+   "dex": "classes.dex",
+   "methods_294": 16,
+   "methods_144": 11,
+   "lines": 1122
+  },
+  {
+   "class": "app.control.launcher.AdbClient-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.AdbEndpoints",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AdbEndpoints.java",
+   "dex": "classes.dex",
+   "methods_294": 4,
+   "methods_144": null,
+   "lines": 29
+  },
+  {
+   "class": "app.control.launcher.AdbKeyStore",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AdbKeyStore.java",
+   "dex": "classes.dex",
+   "methods_294": 12,
+   "methods_144": 11,
+   "lines": 172
+  },
+  {
+   "class": "app.control.launcher.AdbMdns",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AdbMdns.java",
+   "dex": "classes.dex",
+   "methods_294": 2,
+   "methods_144": 2,
+   "lines": 209
+  },
+  {
+   "class": "app.control.launcher.AdbPairing",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AdbPairing.java",
+   "dex": "classes.dex",
+   "methods_294": 11,
+   "methods_144": 9,
+   "lines": 233
+  },
+  {
+   "class": "app.control.launcher.AdbProbeService",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AdbProbeService.java",
+   "dex": "classes.dex",
+   "methods_294": 5,
+   "methods_144": null,
+   "lines": 59
+  },
+  {
+   "class": "app.control.launcher.AdbShell",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AdbShell.java",
+   "dex": "classes.dex",
+   "methods_294": 4,
+   "methods_144": 4,
+   "lines": 29
+  },
+  {
+   "class": "app.control.launcher.AdbStarter",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AdbStarter.java",
+   "dex": "classes.dex",
+   "methods_294": 36,
+   "methods_144": 16,
+   "lines": 956
+  },
+  {
+   "class": "app.control.launcher.AdbStarter-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.AdbTls",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AdbTls.java",
+   "dex": "classes.dex",
+   "methods_294": 3,
+   "methods_144": 2,
+   "lines": 166
+  },
+  {
+   "class": "app.control.launcher.AdbTls-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.AdbWifiBoot",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AdbWifiBoot.java",
+   "dex": "classes.dex",
+   "methods_294": 10,
+   "methods_144": null,
+   "lines": 125
+  },
+  {
+   "class": "app.control.launcher.AdminAccount",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/AdminAccount.java",
+   "file": "src/app/control/launcher/AdminAccount.java",
+   "dex": "classes3.dex",
+   "methods_294": 21,
+   "methods_144": null,
+   "lines": 394
+  },
+  {
+   "class": "app.control.launcher.AdminControl",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AdminControl.java",
+   "dex": "classes.dex",
+   "methods_294": 8,
+   "methods_144": 8,
+   "lines": 79
+  },
+  {
+   "class": "app.control.launcher.AdminReceiver",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AdminReceiver.java",
+   "dex": "classes.dex",
+   "methods_294": 3,
+   "methods_144": 1,
+   "lines": 32
+  },
+  {
+   "class": "app.control.launcher.Adpcm",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/Adpcm.java",
+   "dex": "classes.dex",
+   "methods_294": 10,
+   "methods_144": 9,
+   "lines": 138
+  },
+  {
+   "class": "app.control.launcher.AiKeys",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AiKeys.java",
+   "dex": "classes.dex",
+   "methods_294": 9,
+   "methods_144": null,
+   "lines": 140
+  },
+  {
+   "class": "app.control.launcher.AllPermissions",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AllPermissions.java",
+   "dex": "classes.dex",
+   "methods_294": 10,
+   "methods_144": null,
+   "lines": 223
+  },
+  {
+   "class": "app.control.launcher.AmActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AmActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 92,
+   "methods_144": null,
+   "lines": 1512
+  },
+  {
+   "class": "app.control.launcher.AndroidActivityDataSource",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AndroidActivityDataSource.java",
+   "dex": "classes.dex",
+   "methods_294": 18,
+   "methods_144": 18,
+   "lines": 286
+  },
+  {
+   "class": "app.control.launcher.AndroidActivityDataSource-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.AndroidPubkey",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AndroidPubkey.java",
+   "dex": "classes.dex",
+   "methods_294": 4,
+   "methods_144": 5,
+   "lines": 37
+  },
+  {
+   "class": "app.control.launcher.ApkRepack",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ApkRepack.java",
+   "dex": "classes.dex",
+   "methods_294": 47,
+   "methods_144": null,
+   "lines": 979
+  },
+  {
+   "class": "app.control.launcher.ApkRepack-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.ApkShareProvider",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ApkShareProvider.java",
+   "dex": "classes.dex",
+   "methods_294": 11,
+   "methods_144": 10,
+   "lines": 115
+  },
+  {
+   "class": "app.control.launcher.AppActivitiesActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AppActivitiesActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 44,
+   "methods_144": 18,
+   "lines": 527
+  },
+  {
+   "class": "app.control.launcher.AppInspectorActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AppInspectorActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 67,
+   "methods_144": null,
+   "lines": 1265
+  },
+  {
+   "class": "app.control.launcher.AppListCodec",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AppListCodec.java",
+   "dex": "classes.dex",
+   "methods_294": 6,
+   "methods_144": 6,
+   "lines": 397
+  },
+  {
+   "class": "app.control.launcher.AppListStore",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AppListStore.java",
+   "dex": "classes.dex",
+   "methods_294": 14,
+   "methods_144": 13,
+   "lines": 258
+  },
+  {
+   "class": "app.control.launcher.AppMask",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/AppMask.java",
+   "file": "src/app/control/launcher/AppMask.java",
+   "dex": "classes3.dex",
+   "methods_294": 96,
+   "methods_144": null,
+   "lines": 2856
+  },
+  {
+   "class": "app.control.launcher.AppPickerActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AppPickerActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 9,
+   "methods_144": 5,
+   "lines": 137
+  },
+  {
+   "class": "app.control.launcher.AppPickerActivity-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.AppScan",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/AppScan.java",
+   "file": "src/app/control/launcher/AppScan.java",
+   "dex": "classes3.dex",
+   "methods_294": 8,
+   "methods_144": null,
+   "lines": 126
+  },
+  {
+   "class": "app.control.launcher.ArchiveAdvance",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/ArchiveAdvance.java",
+   "file": "src/app/control/launcher/ArchiveAdvance.java",
+   "dex": "classes3.dex",
+   "methods_294": 12,
+   "methods_144": null,
+   "lines": 216
+  },
+  {
+   "class": "app.control.launcher.ArchiveExtractor",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ArchiveExtractor.java",
+   "dex": "classes.dex",
+   "methods_294": 8,
+   "methods_144": null,
+   "lines": 258
+  },
+  {
+   "class": "app.control.launcher.ArchiveOrder",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/ArchiveOrder.java",
+   "file": "src/app/control/launcher/ArchiveOrder.java",
+   "dex": "classes3.dex",
+   "methods_294": 2,
+   "methods_144": null,
+   "lines": 25
+  },
+  {
+   "class": "app.control.launcher.Arsc",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/Arsc.java",
+   "dex": "classes.dex",
+   "methods_294": 36,
+   "methods_144": null,
+   "lines": 2685
+  },
+  {
+   "class": "app.control.launcher.AssistantRole",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AssistantRole.java",
+   "dex": "classes.dex",
+   "methods_294": 11,
+   "methods_144": null,
+   "lines": 135
+  },
+  {
+   "class": "app.control.launcher.AudioKeyAudio",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AudioKeyAudio.java",
+   "dex": "classes.dex",
+   "methods_294": 3,
+   "methods_144": 1,
+   "lines": 430
+  },
+  {
+   "class": "app.control.launcher.AudioKeyListenActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AudioKeyListenActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 51,
+   "methods_144": 22,
+   "lines": 682
+  },
+  {
+   "class": "app.control.launcher.AudioKeyPayload",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AudioKeyPayload.java",
+   "dex": "classes.dex",
+   "methods_294": 36,
+   "methods_144": 16,
+   "lines": 1172
+  },
+  {
+   "class": "app.control.launcher.AudioKeyPlayActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AudioKeyPlayActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 48,
+   "methods_144": 13,
+   "lines": 627
+  },
+  {
+   "class": "app.control.launcher.AudioModem",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AudioModem.java",
+   "dex": "classes.dex",
+   "methods_294": 42,
+   "methods_144": 9,
+   "lines": 1372
+  },
+  {
+   "class": "app.control.launcher.AutoRoads",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AutoRoads.java",
+   "dex": "classes.dex",
+   "methods_294": 3,
+   "methods_144": null,
+   "lines": 29
+  },
+  {
+   "class": "app.control.launcher.AvatarImages",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/AvatarImages.java",
+   "dex": "classes.dex",
+   "methods_294": 5,
+   "methods_144": null,
+   "lines": 96
+  },
+  {
+   "class": "app.control.launcher.BackgroundActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/BackgroundActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 5,
+   "methods_144": 19,
+   "lines": 46
+  },
+  {
+   "class": "app.control.launcher.BackgroundNotifications",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/BackgroundNotifications.java",
+   "dex": "classes.dex",
+   "methods_294": 4,
+   "methods_144": null,
+   "lines": 80
+  },
+  {
+   "class": "app.control.launcher.BackgroundView",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/BackgroundView.java",
+   "dex": "classes.dex",
+   "methods_294": 80,
+   "methods_144": 4,
+   "lines": 676
+  },
+  {
+   "class": "app.control.launcher.Backgrounds",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/Backgrounds.java",
+   "dex": "classes.dex",
+   "methods_294": 30,
+   "methods_144": 16,
+   "lines": 236
+  },
+  {
+   "class": "app.control.launcher.BadgeDepth",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/BadgeDepth.java",
+   "file": "src/app/control/launcher/BadgeDepth.java",
+   "dex": "classes3.dex",
+   "methods_294": 9,
+   "methods_144": null,
+   "lines": 182
+  },
+  {
+   "class": "app.control.launcher.BatteryDiagnosticsActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/BatteryDiagnosticsActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 23,
+   "methods_144": null,
+   "lines": 358
+  },
+  {
+   "class": "app.control.launcher.Bencode",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/Bencode.java",
+   "dex": "classes.dex",
+   "methods_294": 10,
+   "methods_144": null,
+   "lines": 193
+  },
+  {
+   "class": "app.control.launcher.BinToolsActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/BinToolsActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 24,
+   "methods_144": null,
+   "lines": 262
+  },
+  {
+   "class": "app.control.launcher.BinXml",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/BinXml.java",
+   "dex": "classes.dex",
+   "methods_294": 41,
+   "methods_144": null,
+   "lines": 989
+  },
+  {
+   "class": "app.control.launcher.BinaryRunActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/BinaryRunActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 14,
+   "methods_144": null,
+   "lines": 148
+  },
+  {
+   "class": "app.control.launcher.Blocklist",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/Blocklist.java",
+   "dex": "classes.dex",
+   "methods_294": 4,
+   "methods_144": 4,
+   "lines": 101
+  },
+  {
+   "class": "app.control.launcher.BookmarksActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/BookmarksActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 8,
+   "methods_144": 5,
+   "lines": 114
+  },
+  {
+   "class": "app.control.launcher.BookmarksActivity-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.BootReceiver",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/BootReceiver.java",
+   "dex": "classes.dex",
+   "methods_294": 2,
+   "methods_144": 2,
+   "lines": 74
+  },
+  {
+   "class": "app.control.launcher.BridgeAutoStart",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/BridgeAutoStart.java",
+   "file": "src/app/control/launcher/BridgeAutoStart.java",
+   "dex": "classes3.dex",
+   "methods_294": 17,
+   "methods_144": null,
+   "lines": 516
+  },
+  {
+   "class": "app.control.launcher.BridgeControl",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/BridgeControl.java",
+   "dex": "classes.dex",
+   "methods_294": 77,
+   "methods_144": 65,
+   "lines": 1039
+  },
+  {
+   "class": "app.control.launcher.BridgeGate",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/BridgeGate.java",
+   "dex": "classes.dex",
+   "methods_294": 9,
+   "methods_144": 8,
+   "lines": 81
+  },
+  {
+   "class": "app.control.launcher.BridgeOps",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/BridgeOps.java",
+   "dex": "classes.dex",
+   "methods_294": 130,
+   "methods_144": 123,
+   "lines": 1307
+  },
+  {
+   "class": "app.control.launcher.BridgeRule",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/BridgeRule.java",
+   "dex": "classes.dex",
+   "methods_294": 26,
+   "methods_144": 26,
+   "lines": 544
+  },
+  {
+   "class": "app.control.launcher.BridgeTcpFallback",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/BridgeTcpFallback.java",
+   "file": "src/app/control/launcher/BridgeTcpFallback.java",
+   "dex": "classes3.dex",
+   "methods_294": 15,
+   "methods_144": null,
+   "lines": 323
+  },
+  {
+   "class": "app.control.launcher.BridgeWatchdogService",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/BridgeWatchdogService.java",
+   "dex": "classes.dex",
+   "methods_294": 31,
+   "methods_144": 12,
+   "lines": 432
+  },
+  {
+   "class": "app.control.launcher.BrowserActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/BrowserActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 3,
+   "methods_144": 3,
+   "lines": 24
+  },
+  {
+   "class": "app.control.launcher.BrowserPage",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/BrowserPage.java",
+   "dex": "classes.dex",
+   "methods_294": 117,
+   "methods_144": 26,
+   "lines": 1451
+  },
+  {
+   "class": "app.control.launcher.BrowserPage-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.BrowserSearchPanel",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/BrowserSearchPanel.java",
+   "dex": "classes.dex",
+   "methods_294": 121,
+   "methods_144": null,
+   "lines": 1528
+  },
+  {
+   "class": "app.control.launcher.BtWalkie",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/BtWalkie.java",
+   "dex": "classes.dex",
+   "methods_294": 25,
+   "methods_144": 21,
+   "lines": 353
+  },
+  {
+   "class": "app.control.launcher.BulkExport",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/BulkExport.java",
+   "file": "src/app/control/launcher/BulkExport.java",
+   "dex": "classes3.dex",
+   "methods_294": 7,
+   "methods_144": null,
+   "lines": 284
+  },
+  {
+   "class": "app.control.launcher.BulkExporter",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/BulkExporter.java",
+   "file": "src/app/control/launcher/BulkExporter.java",
+   "dex": "classes3.dex",
+   "methods_294": 12,
+   "methods_144": null,
+   "lines": 277
+  },
+  {
+   "class": "app.control.launcher.ByoSms",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ByoSms.java",
+   "dex": "classes.dex",
+   "methods_294": 63,
+   "methods_144": null,
+   "lines": 840
+  },
+  {
+   "class": "app.control.launcher.ByoSms-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.CalibrationActivity",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/CalibrationActivity.java",
+   "file": "src/app/control/launcher/CalibrationActivity.java",
+   "dex": "classes3.dex",
+   "methods_294": 57,
+   "methods_144": null,
+   "lines": 1808
+  },
+  {
+   "class": "app.control.launcher.CallActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/CallActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 29,
+   "methods_144": null,
+   "lines": 336
+  },
+  {
+   "class": "app.control.launcher.CallEngineService",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/CallEngineService.java",
+   "dex": "classes.dex",
+   "methods_294": 5,
+   "methods_144": null,
+   "lines": 115
+  },
+  {
+   "class": "app.control.launcher.CallManager",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/CallManager.java",
+   "dex": "classes.dex",
+   "methods_294": 28,
+   "methods_144": null,
+   "lines": 339
+  },
+  {
+   "class": "app.control.launcher.CallSession",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/CallSession.java",
+   "dex": "classes.dex",
+   "methods_294": 71,
+   "methods_144": null,
+   "lines": 1042
+  },
+  {
+   "class": "app.control.launcher.CallSession-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.CallTones",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/CallTones.java",
+   "dex": "classes.dex",
+   "methods_294": 21,
+   "methods_144": null,
+   "lines": 412
+  },
+  {
+   "class": "app.control.launcher.CamDigest",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/CamDigest.java",
+   "dex": "classes.dex",
+   "methods_294": 13,
+   "methods_144": 13,
+   "lines": 233
+  },
+  {
+   "class": "app.control.launcher.CamDiscovery",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/CamDiscovery.java",
+   "dex": "classes.dex",
+   "methods_294": 11,
+   "methods_144": 10,
+   "lines": 223
+  },
+  {
+   "class": "app.control.launcher.CamFeed",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/CamFeed.java",
+   "dex": "classes.dex",
+   "methods_294": 14,
+   "methods_144": 13,
+   "lines": 187
+  },
+  {
+   "class": "app.control.launcher.CamFetcher",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/CamFetcher.java",
+   "dex": "classes.dex",
+   "methods_294": 19,
+   "methods_144": 18,
+   "lines": 498
+  },
+  {
+   "class": "app.control.launcher.CamFetcher-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.CamHttp",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/CamHttp.java",
+   "dex": "classes.dex",
+   "methods_294": 16,
+   "methods_144": 16,
+   "lines": 476
+  },
+  {
+   "class": "app.control.launcher.CamOnvif",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/CamOnvif.java",
+   "dex": "classes.dex",
+   "methods_294": 15,
+   "methods_144": 15,
+   "lines": 212
+  },
+  {
+   "class": "app.control.launcher.CamProxy",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/CamProxy.java",
+   "dex": "classes.dex",
+   "methods_294": 6,
+   "methods_144": 6,
+   "lines": 155
+  },
+  {
+   "class": "app.control.launcher.CamProxyClient",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/CamProxyClient.java",
+   "dex": "classes.dex",
+   "methods_294": 14,
+   "methods_144": 11,
+   "lines": 233
+  },
+  {
+   "class": "app.control.launcher.CamProxyServer",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/CamProxyServer.java",
+   "dex": "classes.dex",
+   "methods_294": 17,
+   "methods_144": 14,
+   "lines": 332
+  },
+  {
+   "class": "app.control.launcher.CamRecord",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/CamRecord.java",
+   "dex": "classes.dex",
+   "methods_294": 10,
+   "methods_144": 10,
+   "lines": 123
+  },
+  {
+   "class": "app.control.launcher.CamScanner",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/CamScanner.java",
+   "dex": "classes.dex",
+   "methods_294": 35,
+   "methods_144": 23,
+   "lines": 609
+  },
+  {
+   "class": "app.control.launcher.CamStore",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/CamStore.java",
+   "dex": "classes.dex",
+   "methods_294": 15,
+   "methods_144": 15,
+   "lines": 283
+  },
+  {
+   "class": "app.control.launcher.CameraActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/CameraActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 12,
+   "methods_144": null,
+   "lines": 84
+  },
+  {
+   "class": "app.control.launcher.CameraMenu294",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/CameraMenu294.java",
+   "file": "src/app/control/launcher/CameraMenu294.java",
+   "dex": "classes3.dex",
+   "methods_294": 31,
+   "methods_144": null,
+   "lines": 780
+  },
+  {
+   "class": "app.control.launcher.CameraPage",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/CameraPage.java",
+   "dex": "classes.dex",
+   "methods_294": 82,
+   "methods_144": 53,
+   "lines": 1450
+  },
+  {
+   "class": "app.control.launcher.CameraPage-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.CameraViewfinder294",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/CameraViewfinder294.java",
+   "file": "src/app/control/launcher/CameraViewfinder294.java",
+   "dex": "classes3.dex",
+   "methods_294": 86,
+   "methods_144": null,
+   "lines": 2149
+  },
+  {
+   "class": "app.control.launcher.CardDetails",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/CardDetails.java",
+   "dex": "classes.dex",
+   "methods_294": 13,
+   "methods_144": null,
+   "lines": 155
+  },
+  {
+   "class": "app.control.launcher.CardSync",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/CardSync.java",
+   "dex": "classes.dex",
+   "methods_294": 9,
+   "methods_144": null,
+   "lines": 102
+  },
+  {
+   "class": "app.control.launcher.ChangeJournal",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ChangeJournal.java",
+   "dex": "classes.dex",
+   "methods_294": 27,
+   "methods_144": 27,
+   "lines": 661
+  },
+  {
+   "class": "app.control.launcher.ChangeTrackingActivity",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/ChangeTrackingActivity.java",
+   "file": "src/app/control/launcher/ChangeTrackingActivity.java",
+   "dex": "classes3.dex",
+   "methods_294": 21,
+   "methods_144": null,
+   "lines": 279
+  },
+  {
+   "class": "app.control.launcher.ChannelEditActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ChannelEditActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 24,
+   "methods_144": 14,
+   "lines": 302
+  },
+  {
+   "class": "app.control.launcher.ChannelInvite",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ChannelInvite.java",
+   "dex": "classes.dex",
+   "methods_294": 9,
+   "methods_144": 7,
+   "lines": 147
+  },
+  {
+   "class": "app.control.launcher.ChannelListGroups",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ChannelListGroups.java",
+   "dex": "classes.dex",
+   "methods_294": 4,
+   "methods_144": null,
+   "lines": 54
+  },
+  {
+   "class": "app.control.launcher.ChannelSubscriptions",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ChannelSubscriptions.java",
+   "dex": "classes.dex",
+   "methods_294": 6,
+   "methods_144": 6,
+   "lines": 70
+  },
+  {
+   "class": "app.control.launcher.ChannelsActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ChannelsActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 13,
+   "methods_144": 7,
+   "lines": 257
+  },
+  {
+   "class": "app.control.launcher.ChannelsActivity-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.ChatActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ChatActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 14,
+   "methods_144": 2,
+   "lines": 112
+  },
+  {
+   "class": "app.control.launcher.ChatEnvelope",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ChatEnvelope.java",
+   "dex": "classes.dex",
+   "methods_294": 5,
+   "methods_144": 3,
+   "lines": 127
+  },
+  {
+   "class": "app.control.launcher.ChatIngest",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ChatIngest.java",
+   "dex": "classes.dex",
+   "methods_294": 3,
+   "methods_144": null,
+   "lines": 81
+  },
+  {
+   "class": "app.control.launcher.ChatInviteUi",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ChatInviteUi.java",
+   "dex": "classes.dex",
+   "methods_294": 6,
+   "methods_144": null,
+   "lines": 128
+  },
+  {
+   "class": "app.control.launcher.ChatPage",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ChatPage.java",
+   "dex": "classes.dex",
+   "methods_294": 59,
+   "methods_144": 29,
+   "lines": 744
+  },
+  {
+   "class": "app.control.launcher.ChatPage-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.ChatStore",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ChatStore.java",
+   "dex": "classes.dex",
+   "methods_294": 27,
+   "methods_144": null,
+   "lines": 459
+  },
+  {
+   "class": "app.control.launcher.ChatThreadView",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ChatThreadView.java",
+   "dex": "classes.dex",
+   "methods_294": 45,
+   "methods_144": 20,
+   "lines": 630
+  },
+  {
+   "class": "app.control.launcher.ChatThreadView-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.CircleMenuView",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/CircleMenuView.java",
+   "dex": "classes.dex",
+   "methods_294": 199,
+   "methods_144": 37,
+   "lines": 4767
+  },
+  {
+   "class": "app.control.launcher.CircleMenuView-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.ClassEditorActivity",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/ClassEditorActivity.java",
+   "file": "src/app/control/launcher/ClassEditorActivity.java",
+   "dex": "classes3.dex",
+   "methods_294": 35,
+   "methods_144": null,
+   "lines": 547
+  },
+  {
+   "class": "app.control.launcher.ClassEditorStaging",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/ClassEditorStaging.java",
+   "file": "src/app/control/launcher/ClassEditorStaging.java",
+   "dex": "classes3.dex",
+   "methods_294": 4,
+   "methods_144": null,
+   "lines": 125
+  },
+  {
+   "class": "app.control.launcher.CleanupActivity",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/CleanupActivity.java",
+   "file": "src/app/control/launcher/CleanupActivity.java",
+   "dex": "classes3.dex",
+   "methods_294": 33,
+   "methods_144": null,
+   "lines": 590
+  },
+  {
+   "class": "app.control.launcher.CleanupEntry",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/CleanupEntry.java",
+   "file": "src/app/control/launcher/CleanupEntry.java",
+   "dex": "classes3.dex",
+   "methods_294": 2,
+   "methods_144": null,
+   "lines": 41
+  },
+  {
+   "class": "app.control.launcher.CleanupScan",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/CleanupScan.java",
+   "file": "src/app/control/launcher/CleanupScan.java",
+   "dex": "classes3.dex",
+   "methods_294": 13,
+   "methods_144": null,
+   "lines": 275
+  },
+  {
+   "class": "app.control.launcher.CodeEditor",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/CodeEditor.java",
+   "dex": "classes.dex",
+   "methods_294": 19,
+   "methods_144": null,
+   "lines": 729
+  },
+  {
+   "class": "app.control.launcher.CodeModuleHost",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/CodeModuleHost.java",
+   "dex": "classes.dex",
+   "methods_294": 13,
+   "methods_144": null,
+   "lines": 446
+  },
+  {
+   "class": "app.control.launcher.CodeModuleVerify",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/CodeModuleVerify.java",
+   "dex": "classes.dex",
+   "methods_294": 8,
+   "methods_144": null,
+   "lines": 161
+  },
+  {
+   "class": "app.control.launcher.CommandsActivity",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/CommandsActivity.java",
+   "file": "src/app/control/launcher/CommandsActivity.java",
+   "dex": "classes3.dex",
+   "methods_294": 19,
+   "methods_144": null,
+   "lines": 430
+  },
+  {
+   "class": "app.control.launcher.ComponentInteract",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/ComponentInteract.java",
+   "file": "src/app/control/launcher/ComponentInteract.java",
+   "dex": "classes3.dex",
+   "methods_294": 18,
+   "methods_144": null,
+   "lines": 517
+  },
+  {
+   "class": "app.control.launcher.ComponentInteractActivity",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/ComponentInteractActivity.java",
+   "file": "src/app/control/launcher/ComponentInteractActivity.java",
+   "dex": "classes3.dex",
+   "methods_294": 73,
+   "methods_144": null,
+   "lines": 1489
+  },
+  {
+   "class": "app.control.launcher.ConfigFlags",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ConfigFlags.java",
+   "dex": "classes.dex",
+   "methods_294": 8,
+   "methods_144": 8,
+   "lines": 163
+  },
+  {
+   "class": "app.control.launcher.ConnectionsActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ConnectionsActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 8,
+   "methods_144": 152,
+   "lines": 89
+  },
+  {
+   "class": "app.control.launcher.ConnectionsPanel",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ConnectionsPanel.java",
+   "dex": "classes.dex",
+   "methods_294": 359,
+   "methods_144": null,
+   "lines": 3711
+  },
+  {
+   "class": "app.control.launcher.ContactCard",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ContactCard.java",
+   "dex": "classes.dex",
+   "methods_294": 8,
+   "methods_144": 6,
+   "lines": 182
+  },
+  {
+   "class": "app.control.launcher.ContactChannelShare",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ContactChannelShare.java",
+   "dex": "classes.dex",
+   "methods_294": 18,
+   "methods_144": null,
+   "lines": 389
+  },
+  {
+   "class": "app.control.launcher.ContactEditActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ContactEditActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 55,
+   "methods_144": 12,
+   "lines": 614
+  },
+  {
+   "class": "app.control.launcher.ContactSubmenu",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ContactSubmenu.java",
+   "dex": "classes.dex",
+   "methods_294": 27,
+   "methods_144": null,
+   "lines": 510
+  },
+  {
+   "class": "app.control.launcher.ContactsActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ContactsActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 25,
+   "methods_144": 9,
+   "lines": 335
+  },
+  {
+   "class": "app.control.launcher.ContactsActivity-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.ControlConnectionService",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ControlConnectionService.java",
+   "dex": "classes.dex",
+   "methods_294": 5,
+   "methods_144": null,
+   "lines": 268
+  },
+  {
+   "class": "app.control.launcher.ControlHceService",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ControlHceService.java",
+   "dex": "classes.dex",
+   "methods_294": 6,
+   "methods_144": 3,
+   "lines": 101
+  },
+  {
+   "class": "app.control.launcher.ControlRecognitionService",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ControlRecognitionService.java",
+   "dex": "classes.dex",
+   "methods_294": 4,
+   "methods_144": null,
+   "lines": 23
+  },
+  {
+   "class": "app.control.launcher.ControlRoomActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ControlRoomActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 48,
+   "methods_144": 31,
+   "lines": 565
+  },
+  {
+   "class": "app.control.launcher.ControlRoomActivity-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.ControlVoiceInteractionService",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ControlVoiceInteractionService.java",
+   "dex": "classes.dex",
+   "methods_294": 1,
+   "methods_144": null,
+   "lines": 6
+  },
+  {
+   "class": "app.control.launcher.ControlVoiceInteractionSession",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ControlVoiceInteractionSession.java",
+   "dex": "classes.dex",
+   "methods_294": 9,
+   "methods_144": null,
+   "lines": 111
+  },
+  {
+   "class": "app.control.launcher.ControlVoiceInteractionSessionService",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ControlVoiceInteractionSessionService.java",
+   "dex": "classes.dex",
+   "methods_294": 2,
+   "methods_144": null,
+   "lines": 12
+  },
+  {
+   "class": "app.control.launcher.CrashGuard",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/CrashGuard.java",
+   "file": "src/app/control/launcher/CrashGuard.java",
+   "dex": "classes3.dex",
+   "methods_294": 11,
+   "methods_144": null,
+   "lines": 244
+  },
+  {
+   "class": "app.control.launcher.CustomIcons291",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/CustomIcons291.java",
+   "file": "src/app/control/launcher/CustomIcons291.java",
+   "dex": "classes3.dex",
+   "methods_294": 57,
+   "methods_144": null,
+   "lines": 1986
+  },
+  {
+   "class": "app.control.launcher.DataBackup",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/DataBackup.java",
+   "file": "src/app/control/launcher/DataBackup.java",
+   "dex": "classes3.dex",
+   "methods_294": 16,
+   "methods_144": null,
+   "lines": 182
+  },
+  {
+   "class": "app.control.launcher.DatabaseViewerActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/DatabaseViewerActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 63,
+   "methods_144": null,
+   "lines": 1024
+  },
+  {
+   "class": "app.control.launcher.DebugBadgeFix",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/DebugBadgeFix.java",
+   "file": "src/app/control/launcher/DebugBadgeFix.java",
+   "dex": "classes3.dex",
+   "methods_294": 36,
+   "methods_144": null,
+   "lines": 833
+  },
+  {
+   "class": "app.control.launcher.DebugCommandReceiver",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/DebugCommandReceiver.java",
+   "file": "src/app/control/launcher/DebugCommandReceiver.java",
+   "dex": "classes3.dex",
+   "methods_294": 42,
+   "methods_144": null,
+   "lines": 1016
+  },
+  {
+   "class": "app.control.launcher.DebuggableChangeTracker",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/DebuggableChangeTracker.java",
+   "file": "src/app/control/launcher/DebuggableChangeTracker.java",
+   "dex": "classes3.dex",
+   "methods_294": 17,
+   "methods_144": null,
+   "lines": 366
+  },
+  {
+   "class": "app.control.launcher.DecompilerExtras",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/DecompilerExtras.java",
+   "file": "src/app/control/launcher/DecompilerExtras.java",
+   "dex": "classes3.dex",
+   "methods_294": 11,
+   "methods_144": null,
+   "lines": 326
+  },
+  {
+   "class": "app.control.launcher.DeepControlActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/DeepControlActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 686,
+   "methods_144": 392,
+   "lines": 6535
+  },
+  {
+   "class": "app.control.launcher.DeepControlActivity-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.DeepHub",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/DeepHub.java",
+   "dex": "classes.dex",
+   "methods_294": 3,
+   "methods_144": 2,
+   "lines": 16
+  },
+  {
+   "class": "app.control.launcher.DeepLinks",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/DeepLinks.java",
+   "file": "src/app/control/launcher/DeepLinks.java",
+   "dex": "classes3.dex",
+   "methods_294": 7,
+   "methods_144": null,
+   "lines": 97
+  },
+  {
+   "class": "app.control.launcher.DeepSearch",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/DeepSearch.java",
+   "dex": "classes.dex",
+   "methods_294": 68,
+   "methods_144": null,
+   "lines": 1212
+  },
+  {
+   "class": "app.control.launcher.DeepSearchSetupActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/DeepSearchSetupActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 74,
+   "methods_144": null,
+   "lines": 636
+  },
+  {
+   "class": "app.control.launcher.DeepViewActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/DeepViewActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 139,
+   "methods_144": 45,
+   "lines": 1508
+  },
+  {
+   "class": "app.control.launcher.DeepViewSettingsActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/DeepViewSettingsActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 12,
+   "methods_144": null,
+   "lines": 129
+  },
+  {
+   "class": "app.control.launcher.DeltaPatch",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/DeltaPatch.java",
+   "dex": "classes.dex",
+   "methods_294": 6,
+   "methods_144": null,
+   "lines": 162
+  },
+  {
+   "class": "app.control.launcher.DemoCall",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/DemoCall.java",
+   "dex": "classes.dex",
+   "methods_294": 60,
+   "methods_144": null,
+   "lines": 1021
+  },
+  {
+   "class": "app.control.launcher.DemoCall-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.DeviceMeterReads",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/DeviceMeterReads.java",
+   "dex": "classes.dex",
+   "methods_294": 7,
+   "methods_144": 7,
+   "lines": 163
+  },
+  {
+   "class": "app.control.launcher.DeviceMeters",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/DeviceMeters.java",
+   "dex": "classes.dex",
+   "methods_294": 12,
+   "methods_144": 12,
+   "lines": 164
+  },
+  {
+   "class": "app.control.launcher.DeviceOwnerPoliciesActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/DeviceOwnerPoliciesActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 145,
+   "methods_144": null,
+   "lines": 1321
+  },
+  {
+   "class": "app.control.launcher.DeviceOwnerSetup",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/DeviceOwnerSetup.java",
+   "dex": "classes.dex",
+   "methods_294": 10,
+   "methods_144": null,
+   "lines": 643
+  },
+  {
+   "class": "app.control.launcher.DexDis",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/DexDis.java",
+   "dex": "classes.dex",
+   "methods_294": 5,
+   "methods_144": null,
+   "lines": 27
+  },
+  {
+   "class": "app.control.launcher.DexFile",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/DexFile.java",
+   "file": "src/app/control/launcher/DexFile.java",
+   "dex": "classes3.dex",
+   "methods_294": 39,
+   "methods_144": null,
+   "lines": 856
+  },
+  {
+   "class": "app.control.launcher.DictFile",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/DictFile.java",
+   "dex": "classes.dex",
+   "methods_294": 8,
+   "methods_144": 7,
+   "lines": 182
+  },
+  {
+   "class": "app.control.launcher.DictStore",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/DictStore.java",
+   "dex": "classes.dex",
+   "methods_294": 34,
+   "methods_144": 30,
+   "lines": 687
+  },
+  {
+   "class": "app.control.launcher.DictSubmit",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/DictSubmit.java",
+   "dex": "classes.dex",
+   "methods_294": 4,
+   "methods_144": 4,
+   "lines": 97
+  },
+  {
+   "class": "app.control.launcher.DirtyState",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/DirtyState.java",
+   "file": "src/app/control/launcher/DirtyState.java",
+   "dex": "classes3.dex",
+   "methods_294": 2,
+   "methods_144": null,
+   "lines": 12
+  },
+  {
+   "class": "app.control.launcher.DisplayLockActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/DisplayLockActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 89,
+   "methods_144": null,
+   "lines": 1213
+  },
+  {
+   "class": "app.control.launcher.DnsVpnService",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/DnsVpnService.java",
+   "dex": "classes.dex",
+   "methods_294": 22,
+   "methods_144": 19,
+   "lines": 395
+  },
+  {
+   "class": "app.control.launcher.DomeKeyboard",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/DomeKeyboard.java",
+   "file": "src/app/control/launcher/DomeKeyboard.java",
+   "dex": "classes3.dex",
+   "methods_294": 14,
+   "methods_144": null,
+   "lines": 515
+  },
+  {
+   "class": "app.control.launcher.DomeKeyboardActivity",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/DomeKeyboardActivity.java",
+   "file": "src/app/control/launcher/DomeKeyboardActivity.java",
+   "dex": "classes3.dex",
+   "methods_294": 10,
+   "methods_144": null,
+   "lines": 244
+  },
+  {
+   "class": "app.control.launcher.DomeKeyboardService",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/DomeKeyboardService.java",
+   "file": "src/app/control/launcher/DomeKeyboardService.java",
+   "dex": "classes3.dex",
+   "methods_294": 8,
+   "methods_144": null,
+   "lines": 169
+  },
+  {
+   "class": "app.control.launcher.DomeKeyboardView",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/DomeKeyboardView.java",
+   "file": "src/app/control/launcher/DomeKeyboardView.java",
+   "dex": "classes3.dex",
+   "methods_294": 32,
+   "methods_144": null,
+   "lines": 1092
+  },
+  {
+   "class": "app.control.launcher.DownloadsProvider",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/DownloadsProvider.java",
+   "dex": "classes.dex",
+   "methods_294": 10,
+   "methods_144": null,
+   "lines": 87
+  },
+  {
+   "class": "app.control.launcher.Ed25519",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/Ed25519.java",
+   "dex": "classes.dex",
+   "methods_294": 9,
+   "methods_144": 8,
+   "lines": 122
+  },
+  {
+   "class": "app.control.launcher.EditorSaveBar",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/EditorSaveBar.java",
+   "file": "src/app/control/launcher/EditorSaveBar.java",
+   "dex": "classes3.dex",
+   "methods_294": 17,
+   "methods_144": null,
+   "lines": 319
+  },
+  {
+   "class": "app.control.launcher.ElfSo",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ElfSo.java",
+   "dex": "classes.dex",
+   "methods_294": 18,
+   "methods_144": null,
+   "lines": 333
+  },
+  {
+   "class": "app.control.launcher.EncodedMessageDialog",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/EncodedMessageDialog.java",
+   "dex": "classes.dex",
+   "methods_294": 2,
+   "methods_144": 2,
+   "lines": 45
+  },
+  {
+   "class": "app.control.launcher.EnergyManager",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/EnergyManager.java",
+   "dex": "classes.dex",
+   "methods_294": 10,
+   "methods_144": null,
+   "lines": 140
+  },
+  {
+   "class": "app.control.launcher.EnergyPolicy",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/EnergyPolicy.java",
+   "dex": "classes.dex",
+   "methods_294": 4,
+   "methods_144": null,
+   "lines": 90
+  },
+  {
+   "class": "app.control.launcher.ExternalProviders",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/ExternalProviders.java",
+   "file": "src/app/control/launcher/ExternalProviders.java",
+   "dex": "classes3.dex",
+   "methods_294": 8,
+   "methods_144": null,
+   "lines": 238
+  },
+  {
+   "class": "app.control.launcher.FileAccess",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/FileAccess.java",
+   "file": "src/app/control/launcher/FileAccess.java",
+   "dex": "classes3.dex",
+   "methods_294": 18,
+   "methods_144": null,
+   "lines": 289
+  },
+  {
+   "class": "app.control.launcher.FileAccessActivity",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/FileAccessActivity.java",
+   "file": "src/app/control/launcher/FileAccessActivity.java",
+   "dex": "classes3.dex",
+   "methods_294": 45,
+   "methods_144": null,
+   "lines": 719
+  },
+  {
+   "class": "app.control.launcher.FileCoverFlowView",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/FileCoverFlowView.java",
+   "dex": "classes.dex",
+   "methods_294": 37,
+   "methods_144": null,
+   "lines": 788
+  },
+  {
+   "class": "app.control.launcher.FileEditorActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/FileEditorActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 115,
+   "methods_144": null,
+   "lines": 1789
+  },
+  {
+   "class": "app.control.launcher.FileHotspotShareActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/FileHotspotShareActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 35,
+   "methods_144": null,
+   "lines": 370
+  },
+  {
+   "class": "app.control.launcher.FileKinds",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/FileKinds.java",
+   "dex": "classes.dex",
+   "methods_294": 9,
+   "methods_144": null,
+   "lines": 434
+  },
+  {
+   "class": "app.control.launcher.FileManagerActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/FileManagerActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 187,
+   "methods_144": null,
+   "lines": 2860
+  },
+  {
+   "class": "app.control.launcher.FileShareServer",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/FileShareServer.java",
+   "dex": "classes.dex",
+   "methods_294": 37,
+   "methods_144": null,
+   "lines": 859
+  },
+  {
+   "class": "app.control.launcher.FilterPanel",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/FilterPanel.java",
+   "dex": "classes.dex",
+   "methods_294": 19,
+   "methods_144": null,
+   "lines": 242
+  },
+  {
+   "class": "app.control.launcher.FinderChrome",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/FinderChrome.java",
+   "dex": "classes.dex",
+   "methods_294": 21,
+   "methods_144": null,
+   "lines": 532
+  },
+  {
+   "class": "app.control.launcher.FinderEmbed",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/FinderEmbed.java",
+   "file": "src/app/control/launcher/FinderEmbed.java",
+   "dex": "classes3.dex",
+   "methods_294": 143,
+   "methods_144": null,
+   "lines": 2784
+  },
+  {
+   "class": "app.control.launcher.FinderFiles",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/FinderFiles.java",
+   "file": "src/app/control/launcher/FinderFiles.java",
+   "dex": "classes3.dex",
+   "methods_294": 36,
+   "methods_144": null,
+   "lines": 803
+  },
+  {
+   "class": "app.control.launcher.FinderMessagesActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/FinderMessagesActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 193,
+   "methods_144": null,
+   "lines": 2640
+  },
+  {
+   "class": "app.control.launcher.FinderMessagesActivity-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.FingerprintDisplay277",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/FingerprintDisplay277.java",
+   "file": "src/app/control/launcher/FingerprintDisplay277.java",
+   "dex": "classes3.dex",
+   "methods_294": 25,
+   "methods_144": null,
+   "lines": 686
+  },
+  {
+   "class": "app.control.launcher.FingerprintEnrollActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/FingerprintEnrollActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 2,
+   "methods_144": null,
+   "lines": 16
+  },
+  {
+   "class": "app.control.launcher.GatewayAuth",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/GatewayAuth.java",
+   "dex": "classes.dex",
+   "methods_294": 8,
+   "methods_144": 7,
+   "lines": 80
+  },
+  {
+   "class": "app.control.launcher.GatewayDiscovery",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/GatewayDiscovery.java",
+   "dex": "classes.dex",
+   "methods_294": 11,
+   "methods_144": 8,
+   "lines": 207
+  },
+  {
+   "class": "app.control.launcher.GatewayRelay",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/GatewayRelay.java",
+   "dex": "classes.dex",
+   "methods_294": 24,
+   "methods_144": 19,
+   "lines": 677
+  },
+  {
+   "class": "app.control.launcher.GripDisplayService",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/GripDisplayService.java",
+   "dex": "classes.dex",
+   "methods_294": 54,
+   "methods_144": null,
+   "lines": 680
+  },
+  {
+   "class": "app.control.launcher.GripSensorRing",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/GripSensorRing.java",
+   "dex": "classes.dex",
+   "methods_294": 16,
+   "methods_144": null,
+   "lines": 560
+  },
+  {
+   "class": "app.control.launcher.HardwarePower",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/HardwarePower.java",
+   "dex": "classes.dex",
+   "methods_294": 28,
+   "methods_144": null,
+   "lines": 521
+  },
+  {
+   "class": "app.control.launcher.HardwarePowerActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/HardwarePowerActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 46,
+   "methods_144": null,
+   "lines": 359
+  },
+  {
+   "class": "app.control.launcher.HeightFusion",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/HeightFusion.java",
+   "file": "src/app/control/launcher/HeightFusion.java",
+   "dex": "classes3.dex",
+   "methods_294": 31,
+   "methods_144": null,
+   "lines": 500
+  },
+  {
+   "class": "app.control.launcher.HeldActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/HeldActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 4,
+   "methods_144": 3,
+   "lines": 56
+  },
+  {
+   "class": "app.control.launcher.HeldStore",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/HeldStore.java",
+   "dex": "classes.dex",
+   "methods_294": 7,
+   "methods_144": 7,
+   "lines": 89
+  },
+  {
+   "class": "app.control.launcher.HelperBinderProvider",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/HelperBinderProvider.java",
+   "dex": "classes.dex",
+   "methods_294": 8,
+   "methods_144": null,
+   "lines": 78
+  },
+  {
+   "class": "app.control.launcher.HelperPanel",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/HelperPanel.java",
+   "file": "src/app/control/launcher/HelperPanel.java",
+   "dex": "classes3.dex",
+   "methods_294": 47,
+   "methods_144": null,
+   "lines": 593
+  },
+  {
+   "class": "app.control.launcher.HistoryRule",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/HistoryRule.java",
+   "dex": "classes.dex",
+   "methods_294": 7,
+   "methods_144": 7,
+   "lines": 52
+  },
+  {
+   "class": "app.control.launcher.HoldCoordinateMapper",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/HoldCoordinateMapper.java",
+   "dex": "classes.dex",
+   "methods_294": 3,
+   "methods_144": 3,
+   "lines": 32
+  },
+  {
+   "class": "app.control.launcher.HoldEventParser",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/HoldEventParser.java",
+   "dex": "classes.dex",
+   "methods_294": 15,
+   "methods_144": 14,
+   "lines": 237
+  },
+  {
+   "class": "app.control.launcher.HoldWatchClient",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/HoldWatchClient.java",
+   "dex": "classes.dex",
+   "methods_294": 12,
+   "methods_144": 9,
+   "lines": 210
+  },
+  {
+   "class": "app.control.launcher.HoldWatchClient-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.HoldWatchStatus",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/HoldWatchStatus.java",
+   "dex": "classes.dex",
+   "methods_294": 6,
+   "methods_144": 6,
+   "lines": 132
+  },
+  {
+   "class": "app.control.launcher.HomePage",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/HomePage.java",
+   "dex": "classes.dex",
+   "methods_294": 25,
+   "methods_144": 11,
+   "lines": 317
+  },
+  {
+   "class": "app.control.launcher.HomeRole",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/HomeRole.java",
+   "dex": "classes.dex",
+   "methods_294": 3,
+   "methods_144": 3,
+   "lines": 46
+  },
+  {
+   "class": "app.control.launcher.HomeScene280",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/HomeScene280.java",
+   "file": "src/app/control/launcher/HomeScene280.java",
+   "dex": "classes3.dex",
+   "methods_294": 91,
+   "methods_144": null,
+   "lines": 2688
+  },
+  {
+   "class": "app.control.launcher.HomeWindowGuard",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/HomeWindowGuard.java",
+   "file": "src/app/control/launcher/HomeWindowGuard.java",
+   "dex": "classes3.dex",
+   "methods_294": 7,
+   "methods_144": null,
+   "lines": 185
+  },
+  {
+   "class": "app.control.launcher.HttpInterceptProxy",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/HttpInterceptProxy.java",
+   "file": "src/app/control/launcher/HttpInterceptProxy.java",
+   "dex": "classes3.dex",
+   "methods_294": 41,
+   "methods_144": null,
+   "lines": 771
+  },
+  {
+   "class": "app.control.launcher.IconPacks",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/IconPacks.java",
+   "dex": "classes.dex",
+   "methods_294": 26,
+   "methods_144": null,
+   "lines": 793
+  },
+  {
+   "class": "app.control.launcher.ImageShareProvider",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ImageShareProvider.java",
+   "dex": "classes.dex",
+   "methods_294": 11,
+   "methods_144": 10,
+   "lines": 116
+  },
+  {
+   "class": "app.control.launcher.ImportActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ImportActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 53,
+   "methods_144": 32,
+   "lines": 529
+  },
+  {
+   "class": "app.control.launcher.InjectBridgeActivity",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/InjectBridgeActivity.java",
+   "file": "src/app/control/launcher/InjectBridgeActivity.java",
+   "dex": "classes3.dex",
+   "methods_294": 48,
+   "methods_144": null,
+   "lines": 290
+  },
+  {
+   "class": "app.control.launcher.InjectedBridge",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/InjectedBridge.java",
+   "file": "src/app/control/launcher/InjectedBridge.java",
+   "dex": "classes3.dex",
+   "methods_294": 31,
+   "methods_144": null,
+   "lines": 836
+  },
+  {
+   "class": "app.control.launcher.InspectorGuard",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/InspectorGuard.java",
+   "file": "src/app/control/launcher/InspectorGuard.java",
+   "dex": "classes3.dex",
+   "methods_294": 11,
+   "methods_144": null,
+   "lines": 345
+  },
+  {
+   "class": "app.control.launcher.InstalledAppTruth",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/InstalledAppTruth.java",
+   "dex": "classes.dex",
+   "methods_294": 4,
+   "methods_144": null,
+   "lines": 91
+  },
+  {
+   "class": "app.control.launcher.InstalledApps",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/InstalledApps.java",
+   "dex": "classes.dex",
+   "methods_294": 28,
+   "methods_144": 7,
+   "lines": 384
+  },
+  {
+   "class": "app.control.launcher.IntegrityGuard",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/IntegrityGuard.java",
+   "file": "src/app/control/launcher/IntegrityGuard.java",
+   "dex": "classes3.dex",
+   "methods_294": 10,
+   "methods_144": null,
+   "lines": 236
+  },
+  {
+   "class": "app.control.launcher.InterferenceDebug",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/InterferenceDebug.java",
+   "file": "src/app/control/launcher/InterferenceDebug.java",
+   "dex": "classes3.dex",
+   "methods_294": 20,
+   "methods_144": null,
+   "lines": 406
+  },
+  {
+   "class": "app.control.launcher.KeyInvite",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/KeyInvite.java",
+   "dex": "classes.dex",
+   "methods_294": 8,
+   "methods_144": null,
+   "lines": 164
+  },
+  {
+   "class": "app.control.launcher.KioskLock277",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/KioskLock277.java",
+   "file": "src/app/control/launcher/KioskLock277.java",
+   "dex": "classes3.dex",
+   "methods_294": 9,
+   "methods_144": null,
+   "lines": 236
+  },
+  {
+   "class": "app.control.launcher.LanDiscovery",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/LanDiscovery.java",
+   "dex": "classes.dex",
+   "methods_294": 8,
+   "methods_144": 6,
+   "lines": 93
+  },
+  {
+   "class": "app.control.launcher.ListenArm",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ListenArm.java",
+   "dex": "classes.dex",
+   "methods_294": 8,
+   "methods_144": 8,
+   "lines": 48
+  },
+  {
+   "class": "app.control.launcher.LiveRelay",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/LiveRelay.java",
+   "dex": "classes.dex",
+   "methods_294": 7,
+   "methods_144": null,
+   "lines": 223
+  },
+  {
+   "class": "app.control.launcher.LiveSensorsActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/LiveSensorsActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 55,
+   "methods_144": null,
+   "lines": 964
+  },
+  {
+   "class": "app.control.launcher.LocationPin287",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/LocationPin287.java",
+   "file": "src/app/control/launcher/LocationPin287.java",
+   "dex": "classes3.dex",
+   "methods_294": 35,
+   "methods_144": null,
+   "lines": 1031
+  },
+  {
+   "class": "app.control.launcher.LockActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/LockActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 13,
+   "methods_144": 5,
+   "lines": 113
+  },
+  {
+   "class": "app.control.launcher.LockedApps",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/LockedApps.java",
+   "dex": "classes.dex",
+   "methods_294": 4,
+   "methods_144": null,
+   "lines": 37
+  },
+  {
+   "class": "app.control.launcher.LogPopup",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/LogPopup.java",
+   "dex": "classes.dex",
+   "methods_294": 23,
+   "methods_144": null,
+   "lines": 429
+  },
+  {
+   "class": "app.control.launcher.LongPressRingMenu",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/LongPressRingMenu.java",
+   "file": "src/app/control/launcher/LongPressRingMenu.java",
+   "dex": "classes3.dex",
+   "methods_294": 19,
+   "methods_144": null,
+   "lines": 664
+  },
+  {
+   "class": "app.control.launcher.LowDataEnvelope",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/LowDataEnvelope.java",
+   "dex": "classes.dex",
+   "methods_294": 7,
+   "methods_144": 7,
+   "lines": 142
+  },
+  {
+   "class": "app.control.launcher.LowDataSpeaker",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/LowDataSpeaker.java",
+   "dex": "classes.dex",
+   "methods_294": 17,
+   "methods_144": 14,
+   "lines": 254
+  },
+  {
+   "class": "app.control.launcher.MainActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/MainActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 186,
+   "methods_144": 31,
+   "lines": 2543
+  },
+  {
+   "class": "app.control.launcher.MeshHotspotGuard",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/MeshHotspotGuard.java",
+   "file": "src/app/control/launcher/MeshHotspotGuard.java",
+   "dex": "classes3.dex",
+   "methods_294": 165,
+   "methods_144": null,
+   "lines": 3458
+  },
+  {
+   "class": "app.control.launcher.MeshInternet",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/MeshInternet.java",
+   "dex": "classes.dex",
+   "methods_294": 20,
+   "methods_144": 18,
+   "lines": 265
+  },
+  {
+   "class": "app.control.launcher.MeshInternetService",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/MeshInternetService.java",
+   "dex": "classes.dex",
+   "methods_294": 76,
+   "methods_144": 36,
+   "lines": 1180
+  },
+  {
+   "class": "app.control.launcher.MeshInternetService-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.MeshNet",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/MeshNet.java",
+   "dex": "classes.dex",
+   "methods_294": 41,
+   "methods_144": 31,
+   "lines": 663
+  },
+  {
+   "class": "app.control.launcher.MeshRouter",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/MeshRouter.java",
+   "file": "src/app/control/launcher/MeshRouter.java",
+   "dex": "classes3.dex",
+   "methods_294": 41,
+   "methods_144": null,
+   "lines": 747
+  },
+  {
+   "class": "app.control.launcher.MessageLogs",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/MessageLogs.java",
+   "dex": "classes.dex",
+   "methods_294": 11,
+   "methods_144": null,
+   "lines": 273
+  },
+  {
+   "class": "app.control.launcher.MessageNotifier",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/MessageNotifier.java",
+   "dex": "classes.dex",
+   "methods_294": 20,
+   "methods_144": null,
+   "lines": 200
+  },
+  {
+   "class": "app.control.launcher.MessageRingActivity",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/MessageRingActivity.java",
+   "file": "src/app/control/launcher/MessageRingActivity.java",
+   "dex": "classes3.dex",
+   "methods_294": 223,
+   "methods_144": null,
+   "lines": 5639
+  },
+  {
+   "class": "app.control.launcher.MessagesActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/MessagesActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 16,
+   "methods_144": null,
+   "lines": 183
+  },
+  {
+   "class": "app.control.launcher.MessagesPage",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/MessagesPage.java",
+   "dex": "classes.dex",
+   "methods_294": 261,
+   "methods_144": null,
+   "lines": 4028
+  },
+  {
+   "class": "app.control.launcher.MessagesPage-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.MethodInventoryActivity",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/MethodInventoryActivity.java",
+   "file": "src/app/control/launcher/MethodInventoryActivity.java",
+   "dex": "classes3.dex",
+   "methods_294": 32,
+   "methods_144": null,
+   "lines": 585
+  },
+  {
+   "class": "app.control.launcher.MitmCertificates",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/MitmCertificates.java",
+   "file": "src/app/control/launcher/MitmCertificates.java",
+   "dex": "classes3.dex",
+   "methods_294": 16,
+   "methods_144": null,
+   "lines": 253
+  },
+  {
+   "class": "app.control.launcher.MjpegParser",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/MjpegParser.java",
+   "dex": "classes.dex",
+   "methods_294": 9,
+   "methods_144": 9,
+   "lines": 244
+  },
+  {
+   "class": "app.control.launcher.MmsDownloadReceiver",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/MmsDownloadReceiver.java",
+   "dex": "classes.dex",
+   "methods_294": 2,
+   "methods_144": null,
+   "lines": 40
+  },
+  {
+   "class": "app.control.launcher.MmsWapReceiver",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/MmsWapReceiver.java",
+   "dex": "classes.dex",
+   "methods_294": 4,
+   "methods_144": null,
+   "lines": 78
+  },
+  {
+   "class": "app.control.launcher.MmscIms",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/MmscIms.java",
+   "dex": "classes.dex",
+   "methods_294": 18,
+   "methods_144": null,
+   "lines": 361
+  },
+  {
+   "class": "app.control.launcher.ModuleAdmin",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ModuleAdmin.java",
+   "dex": "classes.dex",
+   "methods_294": 13,
+   "methods_144": null,
+   "lines": 187
+  },
+  {
+   "class": "app.control.launcher.ModuleDockService",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ModuleDockService.java",
+   "dex": "classes.dex",
+   "methods_294": 19,
+   "methods_144": null,
+   "lines": 213
+  },
+  {
+   "class": "app.control.launcher.ModuleStore",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ModuleStore.java",
+   "dex": "classes.dex",
+   "methods_294": 29,
+   "methods_144": null,
+   "lines": 611
+  },
+  {
+   "class": "app.control.launcher.Modules",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/Modules.java",
+   "file": "src/app/control/launcher/Modules.java",
+   "dex": "classes3.dex",
+   "methods_294": 30,
+   "methods_144": null,
+   "lines": 635
+  },
+  {
+   "class": "app.control.launcher.ModulesActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ModulesActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 75,
+   "methods_144": null,
+   "lines": 747
+  },
+  {
+   "class": "app.control.launcher.MotionDebug",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/MotionDebug.java",
+   "file": "src/app/control/launcher/MotionDebug.java",
+   "dex": "classes3.dex",
+   "methods_294": 13,
+   "methods_144": null,
+   "lines": 226
+  },
+  {
+   "class": "app.control.launcher.NatEngine",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/NatEngine.java",
+   "dex": "classes.dex",
+   "methods_294": 18,
+   "methods_144": 16,
+   "lines": 274
+  },
+  {
+   "class": "app.control.launcher.NatPackets",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/NatPackets.java",
+   "dex": "classes.dex",
+   "methods_294": 21,
+   "methods_144": 21,
+   "lines": 364
+  },
+  {
+   "class": "app.control.launcher.NatVpnService",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/NatVpnService.java",
+   "dex": "classes.dex",
+   "methods_294": 25,
+   "methods_144": 17,
+   "lines": 422
+  },
+  {
+   "class": "app.control.launcher.NativeAdb",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/NativeAdb.java",
+   "dex": "classes.dex",
+   "methods_294": 11,
+   "methods_144": null,
+   "lines": 309
+  },
+  {
+   "class": "app.control.launcher.NetworkCa",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/NetworkCa.java",
+   "dex": "classes.dex",
+   "methods_294": 28,
+   "methods_144": null,
+   "lines": 367
+  },
+  {
+   "class": "app.control.launcher.NetworkMonitorActivity",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/NetworkMonitorActivity.java",
+   "file": "src/app/control/launcher/NetworkMonitorActivity.java",
+   "dex": "classes3.dex",
+   "methods_294": 18,
+   "methods_144": null,
+   "lines": 263
+  },
+  {
+   "class": "app.control.launcher.NfcArm",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/NfcArm.java",
+   "dex": "classes.dex",
+   "methods_294": 9,
+   "methods_144": 8,
+   "lines": 71
+  },
+  {
+   "class": "app.control.launcher.NfcChannelSelection",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/NfcChannelSelection.java",
+   "dex": "classes.dex",
+   "methods_294": 6,
+   "methods_144": null,
+   "lines": 88
+  },
+  {
+   "class": "app.control.launcher.NfcExchangeApplier",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/NfcExchangeApplier.java",
+   "dex": "classes.dex",
+   "methods_294": 11,
+   "methods_144": null,
+   "lines": 190
+  },
+  {
+   "class": "app.control.launcher.NfcExchangeClient",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/NfcExchangeClient.java",
+   "dex": "classes.dex",
+   "methods_294": 6,
+   "methods_144": null,
+   "lines": 148
+  },
+  {
+   "class": "app.control.launcher.NfcShare",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/NfcShare.java",
+   "dex": "classes.dex",
+   "methods_294": 70,
+   "methods_144": null,
+   "lines": 753
+  },
+  {
+   "class": "app.control.launcher.NotificationCommandPanel",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/NotificationCommandPanel.java",
+   "dex": "classes.dex",
+   "methods_294": 10,
+   "methods_144": null,
+   "lines": 174
+  },
+  {
+   "class": "app.control.launcher.NotificationCommands",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/NotificationCommands.java",
+   "dex": "classes.dex",
+   "methods_294": 33,
+   "methods_144": null,
+   "lines": 525
+  },
+  {
+   "class": "app.control.launcher.NotificationFeedStore",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/NotificationFeedStore.java",
+   "dex": "classes.dex",
+   "methods_294": 10,
+   "methods_144": 8,
+   "lines": 135
+  },
+  {
+   "class": "app.control.launcher.NotificationHoldService",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/NotificationHoldService.java",
+   "dex": "classes.dex",
+   "methods_294": 9,
+   "methods_144": 3,
+   "lines": 152
+  },
+  {
+   "class": "app.control.launcher.NotificationReplyActions",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/NotificationReplyActions.java",
+   "dex": "classes.dex",
+   "methods_294": 9,
+   "methods_144": null,
+   "lines": 169
+  },
+  {
+   "class": "app.control.launcher.NotifyPolicy",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/NotifyPolicy.java",
+   "dex": "classes.dex",
+   "methods_294": 2,
+   "methods_144": null,
+   "lines": 165
+  },
+  {
+   "class": "app.control.launcher.OneTimeCodes",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/OneTimeCodes.java",
+   "dex": "classes.dex",
+   "methods_294": 10,
+   "methods_144": null,
+   "lines": 175
+  },
+  {
+   "class": "app.control.launcher.OpenApps",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/OpenApps.java",
+   "dex": "classes.dex",
+   "methods_294": 20,
+   "methods_144": null,
+   "lines": 557
+  },
+  {
+   "class": "app.control.launcher.OpenWifi",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/OpenWifi.java",
+   "dex": "classes.dex",
+   "methods_294": 41,
+   "methods_144": null,
+   "lines": 904
+  },
+  {
+   "class": "app.control.launcher.OpenWifi-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.OrientationDisplayService",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/OrientationDisplayService.java",
+   "dex": "classes.dex",
+   "methods_294": 52,
+   "methods_144": null,
+   "lines": 774
+  },
+  {
+   "class": "app.control.launcher.OverlayRingService",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/OverlayRingService.java",
+   "dex": "classes.dex",
+   "methods_294": 48,
+   "methods_144": 18,
+   "lines": 734
+  },
+  {
+   "class": "app.control.launcher.OverlayRingSource",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/OverlayRingSource.java",
+   "dex": "classes.dex",
+   "methods_294": 30,
+   "methods_144": 24,
+   "lines": 580
+  },
+  {
+   "class": "app.control.launcher.OwnLog",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/OwnLog.java",
+   "dex": "classes.dex",
+   "methods_294": 7,
+   "methods_144": 7,
+   "lines": 171
+  },
+  {
+   "class": "app.control.launcher.PackageChangeReceiver",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/PackageChangeReceiver.java",
+   "dex": "classes.dex",
+   "methods_294": 2,
+   "methods_144": 2,
+   "lines": 24
+  },
+  {
+   "class": "app.control.launcher.PageGlyphs",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/PageGlyphs.java",
+   "dex": "classes.dex",
+   "methods_294": 9,
+   "methods_144": 4,
+   "lines": 564
+  },
+  {
+   "class": "app.control.launcher.PagerLayout",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/PagerLayout.java",
+   "dex": "classes.dex",
+   "methods_294": 26,
+   "methods_144": 19,
+   "lines": 454
+  },
+  {
+   "class": "app.control.launcher.PairingCipher",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/PairingCipher.java",
+   "dex": "classes.dex",
+   "methods_294": 6,
+   "methods_144": 5,
+   "lines": 53
+  },
+  {
+   "class": "app.control.launcher.PairingNotifier",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/PairingNotifier.java",
+   "dex": "classes.dex",
+   "methods_294": 9,
+   "methods_144": null,
+   "lines": 100
+  },
+  {
+   "class": "app.control.launcher.PairingReplyReceiver",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/PairingReplyReceiver.java",
+   "dex": "classes.dex",
+   "methods_294": 2,
+   "methods_144": null,
+   "lines": 69
+  },
+  {
+   "class": "app.control.launcher.PermissionEdit",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/PermissionEdit.java",
+   "file": "src/app/control/launcher/PermissionEdit.java",
+   "dex": "classes3.dex",
+   "methods_294": 11,
+   "methods_144": null,
+   "lines": 253
+  },
+  {
+   "class": "app.control.launcher.PermissionEditor",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/PermissionEditor.java",
+   "file": "src/app/control/launcher/PermissionEditor.java",
+   "dex": "classes3.dex",
+   "methods_294": 42,
+   "methods_144": null,
+   "lines": 810
+  },
+  {
+   "class": "app.control.launcher.PermissionsActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/PermissionsActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 13,
+   "methods_144": null,
+   "lines": 232
+  },
+  {
+   "class": "app.control.launcher.PhotoTheme",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/PhotoTheme.java",
+   "dex": "classes.dex",
+   "methods_294": 12,
+   "methods_144": null,
+   "lines": 252
+  },
+  {
+   "class": "app.control.launcher.PhotoTheme-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.PmOutcome",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/PmOutcome.java",
+   "dex": "classes.dex",
+   "methods_294": 6,
+   "methods_144": 6,
+   "lines": 58
+  },
+  {
+   "class": "app.control.launcher.PowerEfficiency",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/PowerEfficiency.java",
+   "dex": "classes.dex",
+   "methods_294": 52,
+   "methods_144": null,
+   "lines": 743
+  },
+  {
+   "class": "app.control.launcher.PowerEfficiencyActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/PowerEfficiencyActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 77,
+   "methods_144": null,
+   "lines": 524
+  },
+  {
+   "class": "app.control.launcher.PowerEfficiencyJobService",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/PowerEfficiencyJobService.java",
+   "dex": "classes.dex",
+   "methods_294": 5,
+   "methods_144": null,
+   "lines": 33
+  },
+  {
+   "class": "app.control.launcher.PowerHold",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/PowerHold.java",
+   "file": "src/app/control/launcher/PowerHold.java",
+   "dex": "classes3.dex",
+   "methods_294": 11,
+   "methods_144": null,
+   "lines": 244
+  },
+  {
+   "class": "app.control.launcher.PowerSaver",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/PowerSaver.java",
+   "dex": "classes.dex",
+   "methods_294": 12,
+   "methods_144": null,
+   "lines": 193
+  },
+  {
+   "class": "app.control.launcher.PowerSaverPolicy",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/PowerSaverPolicy.java",
+   "dex": "classes.dex",
+   "methods_294": 5,
+   "methods_144": null,
+   "lines": 38
+  },
+  {
+   "class": "app.control.launcher.PowerSuspension",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/PowerSuspension.java",
+   "dex": "classes.dex",
+   "methods_294": 32,
+   "methods_144": null,
+   "lines": 380
+  },
+  {
+   "class": "app.control.launcher.Prefs",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/Prefs.java",
+   "dex": "classes.dex",
+   "methods_294": 11,
+   "methods_144": 7,
+   "lines": 278
+  },
+  {
+   "class": "app.control.launcher.Presence",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/Presence.java",
+   "dex": "classes.dex",
+   "methods_294": 10,
+   "methods_144": null,
+   "lines": 149
+  },
+  {
+   "class": "app.control.launcher.PresenceBook",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/PresenceBook.java",
+   "dex": "classes.dex",
+   "methods_294": 6,
+   "methods_144": null,
+   "lines": 62
+  },
+  {
+   "class": "app.control.launcher.PresenceStore",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/PresenceStore.java",
+   "dex": "classes.dex",
+   "methods_294": 5,
+   "methods_144": null,
+   "lines": 67
+  },
+  {
+   "class": "app.control.launcher.PressureResolution",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/PressureResolution.java",
+   "file": "src/app/control/launcher/PressureResolution.java",
+   "dex": "classes3.dex",
+   "methods_294": 7,
+   "methods_144": null,
+   "lines": 268
+  },
+  {
+   "class": "app.control.launcher.PrivateWalkie271",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/PrivateWalkie271.java",
+   "file": "src/app/control/launcher/PrivateWalkie271.java",
+   "dex": "classes3.dex",
+   "methods_294": 21,
+   "methods_144": null,
+   "lines": 464
+  },
+  {
+   "class": "app.control.launcher.PrivilegedHelperClient",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/PrivilegedHelperClient.java",
+   "dex": "classes.dex",
+   "methods_294": 34,
+   "methods_144": null,
+   "lines": 491
+  },
+  {
+   "class": "app.control.launcher.PrivilegedHelperMain",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/PrivilegedHelperMain.java",
+   "dex": "classes.dex",
+   "methods_294": 54,
+   "methods_144": null,
+   "lines": 1668
+  },
+  {
+   "class": "app.control.launcher.ProcessRules",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ProcessRules.java",
+   "dex": "classes.dex",
+   "methods_294": 17,
+   "methods_144": 14,
+   "lines": 342
+  },
+  {
+   "class": "app.control.launcher.Profile",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/Profile.java",
+   "dex": "classes.dex",
+   "methods_294": 74,
+   "methods_144": 70,
+   "lines": 904
+  },
+  {
+   "class": "app.control.launcher.ProfileCrypto",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ProfileCrypto.java",
+   "dex": "classes.dex",
+   "methods_294": 19,
+   "methods_144": 19,
+   "lines": 185
+  },
+  {
+   "class": "app.control.launcher.ProtectedOverride",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ProtectedOverride.java",
+   "dex": "classes.dex",
+   "methods_294": 17,
+   "methods_144": 16,
+   "lines": 134
+  },
+  {
+   "class": "app.control.launcher.ProvisioningProfiles",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ProvisioningProfiles.java",
+   "dex": "classes.dex",
+   "methods_294": 41,
+   "methods_144": null,
+   "lines": 673
+  },
+  {
+   "class": "app.control.launcher.ProvisioningQr",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ProvisioningQr.java",
+   "dex": "classes.dex",
+   "methods_294": 5,
+   "methods_144": null,
+   "lines": 111
+  },
+  {
+   "class": "app.control.launcher.PsiphonShare",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/PsiphonShare.java",
+   "dex": "classes.dex",
+   "methods_294": 35,
+   "methods_144": null,
+   "lines": 523
+  },
+  {
+   "class": "app.control.launcher.PsiphonShareActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/PsiphonShareActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 20,
+   "methods_144": null,
+   "lines": 215
+  },
+  {
+   "class": "app.control.launcher.PsiphonShareService",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/PsiphonShareService.java",
+   "dex": "classes.dex",
+   "methods_294": 4,
+   "methods_144": null,
+   "lines": 33
+  },
+  {
+   "class": "app.control.launcher.QrRender",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/QrRender.java",
+   "dex": "classes.dex",
+   "methods_294": 2,
+   "methods_144": 2,
+   "lines": 34
+  },
+  {
+   "class": "app.control.launcher.R",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/R.java",
+   "dex": "classes.dex",
+   "methods_294": 1,
+   "methods_144": null,
+   "lines": 65
+  },
+  {
+   "class": "app.control.launcher.RadioSurveyActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/RadioSurveyActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 126,
+   "methods_144": null,
+   "lines": 1884
+  },
+  {
+   "class": "app.control.launcher.RadioSurveyActivity-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.ReceiverTrace",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/ReceiverTrace.java",
+   "file": "src/app/control/launcher/ReceiverTrace.java",
+   "dex": "classes3.dex",
+   "methods_294": 16,
+   "methods_144": null,
+   "lines": 738
+  },
+  {
+   "class": "app.control.launcher.ReceiverTraceActivity",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/ReceiverTraceActivity.java",
+   "file": "src/app/control/launcher/ReceiverTraceActivity.java",
+   "dex": "classes3.dex",
+   "methods_294": 28,
+   "methods_144": null,
+   "lines": 419
+  },
+  {
+   "class": "app.control.launcher.RecentsKeyService",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/RecentsKeyService.java",
+   "dex": "classes.dex",
+   "methods_294": 55,
+   "methods_144": null,
+   "lines": 809
+  },
+  {
+   "class": "app.control.launcher.RelayClient",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/RelayClient.java",
+   "dex": "classes.dex",
+   "methods_294": 31,
+   "methods_144": 30,
+   "lines": 230
+  },
+  {
+   "class": "app.control.launcher.RelayCore",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/RelayCore.java",
+   "dex": "classes.dex",
+   "methods_294": 53,
+   "methods_144": 13,
+   "lines": 582
+  },
+  {
+   "class": "app.control.launcher.RelayCrypto",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/RelayCrypto.java",
+   "dex": "classes.dex",
+   "methods_294": 3,
+   "methods_144": 3,
+   "lines": 46
+  },
+  {
+   "class": "app.control.launcher.RelayIds",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/RelayIds.java",
+   "dex": "classes.dex",
+   "methods_294": 6,
+   "methods_144": 6,
+   "lines": 61
+  },
+  {
+   "class": "app.control.launcher.RelayIngest",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/RelayIngest.java",
+   "dex": "classes.dex",
+   "methods_294": 5,
+   "methods_144": 4,
+   "lines": 131
+  },
+  {
+   "class": "app.control.launcher.RelayJoinQueue",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/RelayJoinQueue.java",
+   "dex": "classes.dex",
+   "methods_294": 11,
+   "methods_144": null,
+   "lines": 154
+  },
+  {
+   "class": "app.control.launcher.RelayJson",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/RelayJson.java",
+   "dex": "classes.dex",
+   "methods_294": 14,
+   "methods_144": 14,
+   "lines": 223
+  },
+  {
+   "class": "app.control.launcher.RelayKeys",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/RelayKeys.java",
+   "dex": "classes.dex",
+   "methods_294": 16,
+   "methods_144": 13,
+   "lines": 148
+  },
+  {
+   "class": "app.control.launcher.RelayMembership",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/RelayMembership.java",
+   "dex": "classes.dex",
+   "methods_294": 3,
+   "methods_144": 3,
+   "lines": 48
+  },
+  {
+   "class": "app.control.launcher.RelayPresence",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/RelayPresence.java",
+   "dex": "classes.dex",
+   "methods_294": 12,
+   "methods_144": null,
+   "lines": 218
+  },
+  {
+   "class": "app.control.launcher.RepackInstallReceiver",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/RepackInstallReceiver.java",
+   "dex": "classes.dex",
+   "methods_294": 2,
+   "methods_144": null,
+   "lines": 37
+  },
+  {
+   "class": "app.control.launcher.ResEditLoad",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/ResEditLoad.java",
+   "file": "src/app/control/launcher/ResEditLoad.java",
+   "dex": "classes3.dex",
+   "methods_294": 16,
+   "methods_144": null,
+   "lines": 257
+  },
+  {
+   "class": "app.control.launcher.RescueActivity",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/RescueActivity.java",
+   "file": "src/app/control/launcher/RescueActivity.java",
+   "dex": "classes3.dex",
+   "methods_294": 34,
+   "methods_144": null,
+   "lines": 574
+  },
+  {
+   "class": "app.control.launcher.RescueGuards",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/RescueGuards.java",
+   "file": "src/app/control/launcher/RescueGuards.java",
+   "dex": "classes3.dex",
+   "methods_294": 22,
+   "methods_144": null,
+   "lines": 487
+  },
+  {
+   "class": "app.control.launcher.ResidentService",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ResidentService.java",
+   "dex": "classes.dex",
+   "methods_294": 18,
+   "methods_144": null,
+   "lines": 200
+  },
+  {
+   "class": "app.control.launcher.ResidentWatchdogReceiver",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ResidentWatchdogReceiver.java",
+   "dex": "classes.dex",
+   "methods_294": 2,
+   "methods_144": null,
+   "lines": 44
+  },
+  {
+   "class": "app.control.launcher.ResourceEditorActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ResourceEditorActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 566,
+   "methods_144": null,
+   "lines": 7148
+  },
+  {
+   "class": "app.control.launcher.ResourceEditorActivity-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.RespondViaMessageService",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/RespondViaMessageService.java",
+   "dex": "classes.dex",
+   "methods_294": 3,
+   "methods_144": null,
+   "lines": 31
+  },
+  {
+   "class": "app.control.launcher.RingCommandActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/RingCommandActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 4,
+   "methods_144": null,
+   "lines": 47
+  },
+  {
+   "class": "app.control.launcher.RingItems",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/RingItems.java",
+   "dex": "classes.dex",
+   "methods_294": 3,
+   "methods_144": 1,
+   "lines": 241
+  },
+  {
+   "class": "app.control.launcher.RingMath",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/RingMath.java",
+   "dex": "classes.dex",
+   "methods_294": 6,
+   "methods_144": 10,
+   "lines": 282
+  },
+  {
+   "class": "app.control.launcher.RingPreload",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/RingPreload.java",
+   "dex": "classes.dex",
+   "methods_294": 16,
+   "methods_144": null,
+   "lines": 201
+  },
+  {
+   "class": "app.control.launcher.RingScale",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/RingScale.java",
+   "file": "src/app/control/launcher/RingScale.java",
+   "dex": "classes3.dex",
+   "methods_294": 16,
+   "methods_144": null,
+   "lines": 229
+  },
+  {
+   "class": "app.control.launcher.RingScaleSettings",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/RingScaleSettings.java",
+   "file": "src/app/control/launcher/RingScaleSettings.java",
+   "dex": "classes3.dex",
+   "methods_294": 2,
+   "methods_144": null,
+   "lines": 30
+  },
+  {
+   "class": "app.control.launcher.RingSearchBox",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/RingSearchBox.java",
+   "dex": "classes.dex",
+   "methods_294": 24,
+   "methods_144": null,
+   "lines": 318
+  },
+  {
+   "class": "app.control.launcher.RingVolumeKeys",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/RingVolumeKeys.java",
+   "dex": "classes.dex",
+   "methods_294": 13,
+   "methods_144": null,
+   "lines": 183
+  },
+  {
+   "class": "app.control.launcher.RingZoom",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/RingZoom.java",
+   "file": "src/app/control/launcher/RingZoom.java",
+   "dex": "classes3.dex",
+   "methods_294": 453,
+   "methods_144": null,
+   "lines": 17279
+  },
+  {
+   "class": "app.control.launcher.RoomActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/RoomActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 3,
+   "methods_144": 3,
+   "lines": 28
+  },
+  {
+   "class": "app.control.launcher.ScanActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ScanActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 18,
+   "methods_144": 11,
+   "lines": 257
+  },
+  {
+   "class": "app.control.launcher.SceneStats",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SceneStats.java",
+   "dex": "classes.dex",
+   "methods_294": 19,
+   "methods_144": null,
+   "lines": 380
+  },
+  {
+   "class": "app.control.launcher.SceneTimeOverlayView",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SceneTimeOverlayView.java",
+   "dex": "classes.dex",
+   "methods_294": 10,
+   "methods_144": null,
+   "lines": 158
+  },
+  {
+   "class": "app.control.launcher.SceneToast",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SceneToast.java",
+   "dex": "classes.dex",
+   "methods_294": 4,
+   "methods_144": null,
+   "lines": 417
+  },
+  {
+   "class": "app.control.launcher.SearchIdle",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/SearchIdle.java",
+   "file": "src/app/control/launcher/SearchIdle.java",
+   "dex": "classes3.dex",
+   "methods_294": 1,
+   "methods_144": null,
+   "lines": 16
+  },
+  {
+   "class": "app.control.launcher.SearchRingFit",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/SearchRingFit.java",
+   "file": "src/app/control/launcher/SearchRingFit.java",
+   "dex": "classes3.dex",
+   "methods_294": 10,
+   "methods_144": null,
+   "lines": 266
+  },
+  {
+   "class": "app.control.launcher.SensorServiceDump",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SensorServiceDump.java",
+   "dex": "classes.dex",
+   "methods_294": 10,
+   "methods_144": null,
+   "lines": 532
+  },
+  {
+   "class": "app.control.launcher.SensorSpaceActivity",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/SensorSpaceActivity.java",
+   "file": "src/app/control/launcher/SensorSpaceActivity.java",
+   "dex": "classes3.dex",
+   "methods_294": 45,
+   "methods_144": null,
+   "lines": 776
+  },
+  {
+   "class": "app.control.launcher.SensorsActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SensorsActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 4,
+   "methods_144": null,
+   "lines": 871
+  },
+  {
+   "class": "app.control.launcher.SentReplies",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SentReplies.java",
+   "dex": "classes.dex",
+   "methods_294": 15,
+   "methods_144": null,
+   "lines": 220
+  },
+  {
+   "class": "app.control.launcher.SentText",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SentText.java",
+   "dex": "classes.dex",
+   "methods_294": 1,
+   "methods_144": 1,
+   "lines": 17
+  },
+  {
+   "class": "app.control.launcher.ServicesActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ServicesActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 4,
+   "methods_144": null,
+   "lines": 662
+  },
+  {
+   "class": "app.control.launcher.ServicesActivity-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.SettingsAboutActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SettingsAboutActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 5,
+   "methods_144": 2,
+   "lines": 67
+  },
+  {
+   "class": "app.control.launcher.SettingsActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SettingsActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 284,
+   "methods_144": 63,
+   "lines": 3186
+  },
+  {
+   "class": "app.control.launcher.SettingsActivity-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.SettingsAdminActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SettingsAdminActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 31,
+   "methods_144": 7,
+   "lines": 398
+  },
+  {
+   "class": "app.control.launcher.SettingsFilterActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SettingsFilterActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 11,
+   "methods_144": 21,
+   "lines": 121
+  },
+  {
+   "class": "app.control.launcher.SettingsFinderActivity",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/SettingsFinderActivity.java",
+   "file": "src/app/control/launcher/SettingsFinderActivity.java",
+   "dex": "classes3.dex",
+   "methods_294": 1,
+   "methods_144": null,
+   "lines": 26
+  },
+  {
+   "class": "app.control.launcher.SettingsItemPolicy",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SettingsItemPolicy.java",
+   "dex": "classes.dex",
+   "methods_294": 4,
+   "methods_144": null,
+   "lines": 32
+  },
+  {
+   "class": "app.control.launcher.SettingsProfileActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SettingsProfileActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 25,
+   "methods_144": 7,
+   "lines": 355
+  },
+  {
+   "class": "app.control.launcher.SettingsRing",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/SettingsRing.java",
+   "file": "src/app/control/launcher/SettingsRing.java",
+   "dex": "classes3.dex",
+   "methods_294": 95,
+   "methods_144": null,
+   "lines": 3904
+  },
+  {
+   "class": "app.control.launcher.SettingsRingView",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SettingsRingView.java",
+   "dex": "classes.dex",
+   "methods_294": 32,
+   "methods_144": null,
+   "lines": 556
+  },
+  {
+   "class": "app.control.launcher.SettingsRingView-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.SettingsRomActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SettingsRomActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 15,
+   "methods_144": null,
+   "lines": 168
+  },
+  {
+   "class": "app.control.launcher.SettingsSmsActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SettingsSmsActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 6,
+   "methods_144": 8,
+   "lines": 73
+  },
+  {
+   "class": "app.control.launcher.SettingsStripView",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SettingsStripView.java",
+   "dex": "classes.dex",
+   "methods_294": 9,
+   "methods_144": null,
+   "lines": 200
+  },
+  {
+   "class": "app.control.launcher.SetupActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SetupActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 99,
+   "methods_144": 32,
+   "lines": 1266
+  },
+  {
+   "class": "app.control.launcher.SetupActivity-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.SetupEnableAll",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SetupEnableAll.java",
+   "dex": "classes.dex",
+   "methods_294": 23,
+   "methods_144": null,
+   "lines": 488
+  },
+  {
+   "class": "app.control.launcher.SetupFlow",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SetupFlow.java",
+   "dex": "classes.dex",
+   "methods_294": 10,
+   "methods_144": 7,
+   "lines": 104
+  },
+  {
+   "class": "app.control.launcher.SfuWalkie",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SfuWalkie.java",
+   "dex": "classes.dex",
+   "methods_294": 44,
+   "methods_144": null,
+   "lines": 648
+  },
+  {
+   "class": "app.control.launcher.SfuWalkie-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.ShareAppActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ShareAppActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 5,
+   "methods_144": 37,
+   "lines": 45
+  },
+  {
+   "class": "app.control.launcher.ShareAppPanel",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ShareAppPanel.java",
+   "dex": "classes.dex",
+   "methods_294": 66,
+   "methods_144": null,
+   "lines": 1006
+  },
+  {
+   "class": "app.control.launcher.ShareHotspotState",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ShareHotspotState.java",
+   "dex": "classes.dex",
+   "methods_294": 10,
+   "methods_144": 10,
+   "lines": 138
+  },
+  {
+   "class": "app.control.launcher.ShareHttp",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ShareHttp.java",
+   "dex": "classes.dex",
+   "methods_294": 5,
+   "methods_144": 4,
+   "lines": 77
+  },
+  {
+   "class": "app.control.launcher.ShareHttpServer",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ShareHttpServer.java",
+   "dex": "classes.dex",
+   "methods_294": 14,
+   "methods_144": 11,
+   "lines": 275
+  },
+  {
+   "class": "app.control.launcher.SharePayload",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SharePayload.java",
+   "dex": "classes.dex",
+   "methods_294": 9,
+   "methods_144": 9,
+   "lines": 138
+  },
+  {
+   "class": "app.control.launcher.SharePicker",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SharePicker.java",
+   "dex": "classes.dex",
+   "methods_294": 3,
+   "methods_144": 3,
+   "lines": 76
+  },
+  {
+   "class": "app.control.launcher.ShellBridgeClient",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ShellBridgeClient.java",
+   "dex": "classes.dex",
+   "methods_294": 92,
+   "methods_144": 86,
+   "lines": 891
+  },
+  {
+   "class": "app.control.launcher.ShellBridgeClient-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.ShellBridgeMain",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ShellBridgeMain.java",
+   "dex": "classes.dex",
+   "methods_294": 46,
+   "methods_144": 42,
+   "lines": 2651
+  },
+  {
+   "class": "app.control.launcher.ShizukuTransport",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ShizukuTransport.java",
+   "dex": "classes.dex",
+   "methods_294": 16,
+   "methods_144": null,
+   "lines": 256
+  },
+  {
+   "class": "app.control.launcher.ShizukuUserService",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ShizukuUserService.java",
+   "dex": "classes.dex",
+   "methods_294": 3,
+   "methods_144": null,
+   "lines": 16
+  },
+  {
+   "class": "app.control.launcher.SignalGrass",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SignalGrass.java",
+   "dex": "classes.dex",
+   "methods_294": 8,
+   "methods_144": null,
+   "lines": 113
+  },
+  {
+   "class": "app.control.launcher.SkyCycle",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SkyCycle.java",
+   "dex": "classes.dex",
+   "methods_294": 109,
+   "methods_144": null,
+   "lines": 5219
+  },
+  {
+   "class": "app.control.launcher.SkyGuideActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SkyGuideActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 12,
+   "methods_144": null,
+   "lines": 212
+  },
+  {
+   "class": "app.control.launcher.SkyIntroView",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SkyIntroView.java",
+   "dex": "classes.dex",
+   "methods_294": 26,
+   "methods_144": null,
+   "lines": 312
+  },
+  {
+   "class": "app.control.launcher.SkyLandmark",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SkyLandmark.java",
+   "dex": "classes.dex",
+   "methods_294": 48,
+   "methods_144": null,
+   "lines": 1521
+  },
+  {
+   "class": "app.control.launcher.SkyWeather",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SkyWeather.java",
+   "dex": "classes.dex",
+   "methods_294": 15,
+   "methods_144": null,
+   "lines": 337
+  },
+  {
+   "class": "app.control.launcher.SmsControl",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SmsControl.java",
+   "dex": "classes.dex",
+   "methods_294": 25,
+   "methods_144": 21,
+   "lines": 449
+  },
+  {
+   "class": "app.control.launcher.SmsDeliverReceiver",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SmsDeliverReceiver.java",
+   "dex": "classes.dex",
+   "methods_294": 4,
+   "methods_144": null,
+   "lines": 75
+  },
+  {
+   "class": "app.control.launcher.SmsLogActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SmsLogActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 6,
+   "methods_144": 4,
+   "lines": 109
+  },
+  {
+   "class": "app.control.launcher.SmsLogActivity-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.SmsPanel",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SmsPanel.java",
+   "dex": "classes.dex",
+   "methods_294": 5,
+   "methods_144": null,
+   "lines": 111
+  },
+  {
+   "class": "app.control.launcher.SmsReceiver",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SmsReceiver.java",
+   "dex": "classes.dex",
+   "methods_294": 5,
+   "methods_144": 4,
+   "lines": 85
+  },
+  {
+   "class": "app.control.launcher.SmsRole",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SmsRole.java",
+   "dex": "classes.dex",
+   "methods_294": 6,
+   "methods_144": null,
+   "lines": 83
+  },
+  {
+   "class": "app.control.launcher.SmsSentReceiver",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SmsSentReceiver.java",
+   "dex": "classes.dex",
+   "methods_294": 3,
+   "methods_144": null,
+   "lines": 46
+  },
+  {
+   "class": "app.control.launcher.Socks5",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/Socks5.java",
+   "dex": "classes.dex",
+   "methods_294": 12,
+   "methods_144": 12,
+   "lines": 210
+  },
+  {
+   "class": "app.control.launcher.SocksClient",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SocksClient.java",
+   "dex": "classes.dex",
+   "methods_294": 13,
+   "methods_144": 9,
+   "lines": 481
+  },
+  {
+   "class": "app.control.launcher.SoundCardPackage",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SoundCardPackage.java",
+   "dex": "classes.dex",
+   "methods_294": 4,
+   "methods_144": null,
+   "lines": 110
+  },
+  {
+   "class": "app.control.launcher.SoundExchange",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SoundExchange.java",
+   "dex": "classes.dex",
+   "methods_294": 4,
+   "methods_144": null,
+   "lines": 27
+  },
+  {
+   "class": "app.control.launcher.SoundPackageAssembler",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SoundPackageAssembler.java",
+   "dex": "classes.dex",
+   "methods_294": 6,
+   "methods_144": null,
+   "lines": 78
+  },
+  {
+   "class": "app.control.launcher.Spake2",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/Spake2.java",
+   "dex": "classes.dex",
+   "methods_294": 6,
+   "methods_144": 5,
+   "lines": 78
+  },
+  {
+   "class": "app.control.launcher.SpeakGate",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SpeakGate.java",
+   "dex": "classes.dex",
+   "methods_294": 2,
+   "methods_144": 2,
+   "lines": 23
+  },
+  {
+   "class": "app.control.launcher.SpeakerGrilleView",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SpeakerGrilleView.java",
+   "dex": "classes.dex",
+   "methods_294": 2,
+   "methods_144": 2,
+   "lines": 47
+  },
+  {
+   "class": "app.control.launcher.SpeechTranscriber",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SpeechTranscriber.java",
+   "dex": "classes.dex",
+   "methods_294": 27,
+   "methods_144": 23,
+   "lines": 486
+  },
+  {
+   "class": "app.control.launcher.SpeechTranscriber-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.StartupGuard",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/StartupGuard.java",
+   "file": "src/app/control/launcher/StartupGuard.java",
+   "dex": "classes3.dex",
+   "methods_294": 19,
+   "methods_144": null,
+   "lines": 310
+  },
+  {
+   "class": "app.control.launcher.SubscriptionPolicy",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SubscriptionPolicy.java",
+   "dex": "classes.dex",
+   "methods_294": 9,
+   "methods_144": 9,
+   "lines": 88
+  },
+  {
+   "class": "app.control.launcher.SubscriptionService",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SubscriptionService.java",
+   "dex": "classes.dex",
+   "methods_294": 49,
+   "methods_144": 19,
+   "lines": 1039
+  },
+  {
+   "class": "app.control.launcher.Surfaces289",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/Surfaces289.java",
+   "file": "src/app/control/launcher/Surfaces289.java",
+   "dex": "classes3.dex",
+   "methods_294": 40,
+   "methods_144": null,
+   "lines": 975
+  },
+  {
+   "class": "app.control.launcher.SuspendRecovery281",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/SuspendRecovery281.java",
+   "file": "src/app/control/launcher/SuspendRecovery281.java",
+   "dex": "classes3.dex",
+   "methods_294": 36,
+   "methods_144": null,
+   "lines": 869
+  },
+  {
+   "class": "app.control.launcher.SystemContacts",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/SystemContacts.java",
+   "dex": "classes.dex",
+   "methods_294": 20,
+   "methods_144": null,
+   "lines": 712
+  },
+  {
+   "class": "app.control.launcher.TaskShots",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/TaskShots.java",
+   "file": "src/app/control/launcher/TaskShots.java",
+   "dex": "classes3.dex",
+   "methods_294": 16,
+   "methods_144": null,
+   "lines": 401
+  },
+  {
+   "class": "app.control.launcher.TaughtStore",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/TaughtStore.java",
+   "dex": "classes.dex",
+   "methods_294": 6,
+   "methods_144": 6,
+   "lines": 115
+  },
+  {
+   "class": "app.control.launcher.TcpFlow",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/TcpFlow.java",
+   "dex": "classes.dex",
+   "methods_294": 35,
+   "methods_144": 35,
+   "lines": 455
+  },
+  {
+   "class": "app.control.launcher.TeachBlock",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/TeachBlock.java",
+   "dex": "classes.dex",
+   "methods_294": 3,
+   "methods_144": 3,
+   "lines": 68
+  },
+  {
+   "class": "app.control.launcher.TelecomCalls",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/TelecomCalls.java",
+   "dex": "classes.dex",
+   "methods_294": 25,
+   "methods_144": null,
+   "lines": 335
+  },
+  {
+   "class": "app.control.launcher.TerminalActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/TerminalActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 51,
+   "methods_144": 32,
+   "lines": 549
+  },
+  {
+   "class": "app.control.launcher.TextingNumberActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/TextingNumberActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 45,
+   "methods_144": null,
+   "lines": 441
+  },
+  {
+   "class": "app.control.launcher.ThemeShape",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/ThemeShape.java",
+   "file": "src/app/control/launcher/ThemeShape.java",
+   "dex": "classes3.dex",
+   "methods_294": 7,
+   "methods_144": null,
+   "lines": 215
+  },
+  {
+   "class": "app.control.launcher.ThemedActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ThemedActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 33,
+   "methods_144": 4,
+   "lines": 419
+  },
+  {
+   "class": "app.control.launcher.ThemesPanel",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ThemesPanel.java",
+   "dex": "classes.dex",
+   "methods_294": 118,
+   "methods_144": null,
+   "lines": 1662
+  },
+  {
+   "class": "app.control.launcher.TiltRing",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/TiltRing.java",
+   "dex": "classes.dex",
+   "methods_294": 7,
+   "methods_144": null,
+   "lines": 236
+  },
+  {
+   "class": "app.control.launcher.ToneRecorder",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/ToneRecorder.java",
+   "dex": "classes.dex",
+   "methods_294": 9,
+   "methods_144": null,
+   "lines": 369
+  },
+  {
+   "class": "app.control.launcher.TorrentActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/TorrentActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 23,
+   "methods_144": null,
+   "lines": 306
+  },
+  {
+   "class": "app.control.launcher.TorrentEngine",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/TorrentEngine.java",
+   "dex": "classes.dex",
+   "methods_294": 49,
+   "methods_144": null,
+   "lines": 1577
+  },
+  {
+   "class": "app.control.launcher.TorrentService",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/TorrentService.java",
+   "dex": "classes.dex",
+   "methods_294": 7,
+   "methods_144": null,
+   "lines": 67
+  },
+  {
+   "class": "app.control.launcher.TouchDeviceProbe",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/TouchDeviceProbe.java",
+   "dex": "classes.dex",
+   "methods_294": 4,
+   "methods_144": 3,
+   "lines": 165
+  },
+  {
+   "class": "app.control.launcher.TouchGuard",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/TouchGuard.java",
+   "file": "src/app/control/launcher/TouchGuard.java",
+   "dex": "classes3.dex",
+   "methods_294": 8,
+   "methods_144": null,
+   "lines": 169
+  },
+  {
+   "class": "app.control.launcher.TrafficMonitorActivity",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/TrafficMonitorActivity.java",
+   "file": "src/app/control/launcher/TrafficMonitorActivity.java",
+   "dex": "classes3.dex",
+   "methods_294": 48,
+   "methods_144": null,
+   "lines": 971
+  },
+  {
+   "class": "app.control.launcher.TrafficMonitorVpnService",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/TrafficMonitorVpnService.java",
+   "file": "src/app/control/launcher/TrafficMonitorVpnService.java",
+   "dex": "classes3.dex",
+   "methods_294": 56,
+   "methods_144": null,
+   "lines": 1533
+  },
+  {
+   "class": "app.control.launcher.TrafficRules",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/TrafficRules.java",
+   "file": "src/app/control/launcher/TrafficRules.java",
+   "dex": "classes3.dex",
+   "methods_294": 23,
+   "methods_144": null,
+   "lines": 505
+  },
+  {
+   "class": "app.control.launcher.TranscriptScroll",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/TranscriptScroll.java",
+   "dex": "classes.dex",
+   "methods_294": 3,
+   "methods_144": 3,
+   "lines": 24
+  },
+  {
+   "class": "app.control.launcher.TransferActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/TransferActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 39,
+   "methods_144": 24,
+   "lines": 395
+  },
+  {
+   "class": "app.control.launcher.TunerView",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/TunerView.java",
+   "dex": "classes.dex",
+   "methods_294": 34,
+   "methods_144": 15,
+   "lines": 364
+  },
+  {
+   "class": "app.control.launcher.Ui",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/Ui.java",
+   "dex": "classes.dex",
+   "methods_294": 63,
+   "methods_144": 22,
+   "lines": 671
+  },
+  {
+   "class": "app.control.launcher.UiTheme",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/UiTheme.java",
+   "dex": "classes.dex",
+   "methods_294": 7,
+   "methods_144": 3,
+   "lines": 101
+  },
+  {
+   "class": "app.control.launcher.UiTheme-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.UnlockTimeline",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/UnlockTimeline.java",
+   "dex": "classes.dex",
+   "methods_294": 5,
+   "methods_144": null,
+   "lines": 49
+  },
+  {
+   "class": "app.control.launcher.UpdateInstallReceiver",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/UpdateInstallReceiver.java",
+   "dex": "classes.dex",
+   "methods_294": 2,
+   "methods_144": null,
+   "lines": 12
+  },
+  {
+   "class": "app.control.launcher.UpdateManager",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/UpdateManager.java",
+   "dex": "classes.dex",
+   "methods_294": 64,
+   "methods_144": 39,
+   "lines": 1543
+  },
+  {
+   "class": "app.control.launcher.UpdateManifest",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/UpdateManifest.java",
+   "dex": "classes.dex",
+   "methods_294": 11,
+   "methods_144": 10,
+   "lines": 238
+  },
+  {
+   "class": "app.control.launcher.UpdateVerify",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/UpdateVerify.java",
+   "dex": "classes.dex",
+   "methods_294": 6,
+   "methods_144": 6,
+   "lines": 82
+  },
+  {
+   "class": "app.control.launcher.UsbAdbSetupActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/UsbAdbSetupActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 26,
+   "methods_144": null,
+   "lines": 716
+  },
+  {
+   "class": "app.control.launcher.UsbAdbSetupActivity-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.UtteranceCallbacks",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/UtteranceCallbacks.java",
+   "dex": "classes.dex",
+   "methods_294": 6,
+   "methods_144": 6,
+   "lines": 37
+  },
+  {
+   "class": "app.control.launcher.VoiceAutoplay",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/VoiceAutoplay.java",
+   "dex": "classes.dex",
+   "methods_294": 3,
+   "methods_144": null,
+   "lines": 14
+  },
+  {
+   "class": "app.control.launcher.VoicePlayer",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/VoicePlayer.java",
+   "dex": "classes.dex",
+   "methods_294": 13,
+   "methods_144": null,
+   "lines": 208
+  },
+  {
+   "class": "app.control.launcher.VoiceProfile",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/VoiceProfile.java",
+   "dex": "classes.dex",
+   "methods_294": 14,
+   "methods_144": 14,
+   "lines": 241
+  },
+  {
+   "class": "app.control.launcher.VoiceProfileActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/VoiceProfileActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 21,
+   "methods_144": 15,
+   "lines": 238
+  },
+  {
+   "class": "app.control.launcher.Voicemail",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/Voicemail.java",
+   "dex": "classes.dex",
+   "methods_294": 66,
+   "methods_144": null,
+   "lines": 991
+  },
+  {
+   "class": "app.control.launcher.Voicemail-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.VoskResult",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/VoskResult.java",
+   "dex": "classes.dex",
+   "methods_294": 6,
+   "methods_144": 6,
+   "lines": 116
+  },
+  {
+   "class": "app.control.launcher.VpnAlwaysOn268",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/VpnAlwaysOn268.java",
+   "file": "src/app/control/launcher/VpnAlwaysOn268.java",
+   "dex": "classes3.dex",
+   "methods_294": 16,
+   "methods_144": null,
+   "lines": 325
+  },
+  {
+   "class": "app.control.launcher.VpnAutoConfig269",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/VpnAutoConfig269.java",
+   "file": "src/app/control/launcher/VpnAutoConfig269.java",
+   "dex": "classes3.dex",
+   "methods_294": 11,
+   "methods_144": null,
+   "lines": 295
+  },
+  {
+   "class": "app.control.launcher.VpnChain274",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/VpnChain274.java",
+   "file": "src/app/control/launcher/VpnChain274.java",
+   "dex": "classes3.dex",
+   "methods_294": 7,
+   "methods_144": null,
+   "lines": 128
+  },
+  {
+   "class": "app.control.launcher.VpnRemove280",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/VpnRemove280.java",
+   "file": "src/app/control/launcher/VpnRemove280.java",
+   "dex": "classes3.dex",
+   "methods_294": 16,
+   "methods_144": null,
+   "lines": 458
+  },
+  {
+   "class": "app.control.launcher.WakeService",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/WakeService.java",
+   "dex": "classes.dex",
+   "methods_294": 32,
+   "methods_144": null,
+   "lines": 541
+  },
+  {
+   "class": "app.control.launcher.WakeSocket",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/WakeSocket.java",
+   "dex": "classes.dex",
+   "methods_294": 12,
+   "methods_144": null,
+   "lines": 309
+  },
+  {
+   "class": "app.control.launcher.WalkieActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/WalkieActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 2,
+   "methods_144": 2,
+   "lines": 15
+  },
+  {
+   "class": "app.control.launcher.WalkieLayout",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/WalkieLayout.java",
+   "dex": "classes.dex",
+   "methods_294": 4,
+   "methods_144": 4,
+   "lines": 33
+  },
+  {
+   "class": "app.control.launcher.WalkieLcd",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/WalkieLcd.java",
+   "dex": "classes.dex",
+   "methods_294": 4,
+   "methods_144": null,
+   "lines": 32
+  },
+  {
+   "class": "app.control.launcher.WalkieLiveFix",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/WalkieLiveFix.java",
+   "file": "src/app/control/launcher/WalkieLiveFix.java",
+   "dex": "classes3.dex",
+   "methods_294": 23,
+   "methods_144": null,
+   "lines": 414
+  },
+  {
+   "class": "app.control.launcher.WalkieMode",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/WalkieMode.java",
+   "dex": "classes.dex",
+   "methods_294": 7,
+   "methods_144": 7,
+   "lines": 131
+  },
+  {
+   "class": "app.control.launcher.WalkiePage",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/WalkiePage.java",
+   "dex": "classes.dex",
+   "methods_294": 392,
+   "methods_144": 209,
+   "lines": 4652
+  },
+  {
+   "class": "app.control.launcher.WalkiePage-IA",
+   "origin": "synthetic-regenerate",
+   "source": "D8 interface adapter; no file, compiler regenerates",
+   "file": "",
+   "dex": "classes.dex",
+   "methods_294": 0,
+   "methods_144": null,
+   "lines": 0
+  },
+  {
+   "class": "app.control.launcher.WalkieStore",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/WalkieStore.java",
+   "dex": "classes.dex",
+   "methods_294": 20,
+   "methods_144": 20,
+   "lines": 274
+  },
+  {
+   "class": "app.control.launcher.WalletActivity",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/WalletActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 64,
+   "methods_144": 44,
+   "lines": 719
+  },
+  {
+   "class": "app.control.launcher.WalletCards",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/WalletCards.java",
+   "dex": "classes.dex",
+   "methods_294": 12,
+   "methods_144": 11,
+   "lines": 146
+  },
+  {
+   "class": "app.control.launcher.WalletCrypto",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/WalletCrypto.java",
+   "dex": "classes.dex",
+   "methods_294": 10,
+   "methods_144": 9,
+   "lines": 162
+  },
+  {
+   "class": "app.control.launcher.WalletKeyRecovery",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/WalletKeyRecovery.java",
+   "dex": "classes.dex",
+   "methods_294": 4,
+   "methods_144": 4,
+   "lines": 28
+  },
+  {
+   "class": "app.control.launcher.WalletStore",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/WalletStore.java",
+   "dex": "classes.dex",
+   "methods_294": 15,
+   "methods_144": 15,
+   "lines": 224
+  },
+  {
+   "class": "app.control.launcher.WatchdogPolicy",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/WatchdogPolicy.java",
+   "dex": "classes.dex",
+   "methods_294": 9,
+   "methods_144": 8,
+   "lines": 96
+  },
+  {
+   "class": "app.control.launcher.WhaleUpdateView",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/WhaleUpdateView.java",
+   "dex": "classes.dex",
+   "methods_294": 22,
+   "methods_144": null,
+   "lines": 466
+  },
+  {
+   "class": "app.control.launcher.WidgetOrder",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/WidgetOrder.java",
+   "dex": "classes.dex",
+   "methods_294": 8,
+   "methods_144": null,
+   "lines": 101
+  },
+  {
+   "class": "app.control.launcher.WidgetSupport",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/WidgetSupport.java",
+   "dex": "classes.dex",
+   "methods_294": 23,
+   "methods_144": null,
+   "lines": 467
+  },
+  {
+   "class": "app.control.launcher.WindowCommands",
+   "origin": "exact-patch-java",
+   "source": "patches/src/app/control/launcher/WindowCommands.java",
+   "file": "src/app/control/launcher/WindowCommands.java",
+   "dex": "classes3.dex",
+   "methods_294": 16,
+   "methods_144": null,
+   "lines": 319
+  },
+  {
+   "class": "app.control.launcher.WindowIcons",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/WindowIcons.java",
+   "dex": "classes.dex",
+   "methods_294": 8,
+   "methods_144": null,
+   "lines": 140
+  },
+  {
+   "class": "app.control.launcher.WmActivity",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/WmActivity.java",
+   "dex": "classes.dex",
+   "methods_294": 66,
+   "methods_144": null,
+   "lines": 761
+  },
+  {
+   "class": "app.control.launcher.WordDict",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/WordDict.java",
+   "dex": "classes.dex",
+   "methods_294": 37,
+   "methods_144": 36,
+   "lines": 640
+  },
+  {
+   "class": "app.control.launcher.WordTable",
+   "origin": "jadx-evolved-common",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/WordTable.java",
+   "dex": "classes.dex",
+   "methods_294": 19,
+   "methods_144": 19,
+   "lines": 357
+  },
+  {
+   "class": "app.control.launcher.moduleapi.ControlModule",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/moduleapi/ControlModule.java",
+   "dex": "classes.dex",
+   "methods_294": 3,
+   "methods_144": null,
+   "lines": 9
+  },
+  {
+   "class": "app.control.launcher.moduleapi.ModuleApi",
+   "origin": "jadx-no-source",
+   "source": "jadx-294/out-classes (classes.dex)",
+   "file": "src/app/control/launcher/moduleapi/ModuleApi.java",
+   "dex": "classes.dex",
+   "methods_294": 13,
+   "methods_144": null,
+   "lines": 42
+  }
+ ]
+}

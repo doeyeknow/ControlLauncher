@@ -2,4 +2,7 @@
 <resources>
     <string name="app_name">Control</string>
     <string name="nfc_service_description">Control listen-mode tap</string>
+    <string name="recents_accessibility_desc">"App switch ring: opens Control's open-apps ring when you press the app-switch button. The ring shows app icons and names only — it takes no screenshots. When one-time code auto-copy is on, it also pastes a copied code into the first textbox you focus."</string>
+    <string name="rescue_shortcut_short">Rescue</string>
+    <string name="rescue_shortcut_long">Control Rescue</string>
 </resources>
