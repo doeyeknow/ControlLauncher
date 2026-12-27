@@ -1,166 +1,222 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.apache.commons.io.IOUtils;
+import org.apache.commons.lang3.CharUtils;
+import org.bouncycastle.crypto.params.Ed448PrivateKeyParameters;
 
-/**
- * A tiny JSON reader for relay responses — just enough to parse the
- * protocol's fixed shapes ({channels:[…]}, {messages:[…]}, error
- * bodies) without org.json, so {@link RelayCore} runs identically in
- * the app and in the plain-JVM harness (android.jar's org.json stubs
- * throw off-device). Values come back as Map / List / String / Long /
- * Double / Boolean / null.
- */
 public final class RelayJson {
-
-    private final String s;
     private int pos;
+    private final String s;
 
-    private RelayJson(String s) {
-        this.s = s == null ? "" : s;
+    private RelayJson(String str) {
+        this.s = str == null ? "" : str;
     }
 
-    public static Object parse(String text) {
-        RelayJson p = new RelayJson(text);
-        p.ws();
-        Object v = p.value();
-        p.ws();
-        return v;
+    public static Object parse(String str) {
+        RelayJson relayJson = new RelayJson(str);
+        relayJson.ws();
+        Object objValue = relayJson.value();
+        relayJson.ws();
+        return objValue;
     }
 
-    @SuppressWarnings("unchecked")
-    public static Map<String, Object> obj(Object v) {
-        return v instanceof Map ? (Map<String, Object>) v : new LinkedHashMap<>();
+    public static Map<String, Object> obj(Object obj) {
+        return obj instanceof Map ? (Map) obj : new LinkedHashMap();
     }
 
-    @SuppressWarnings("unchecked")
-    public static List<Object> arr(Object v) {
-        return v instanceof List ? (List<Object>) v : new ArrayList<>();
+    public static List<Object> arr(Object obj) {
+        return obj instanceof List ? (List) obj : new ArrayList();
     }
 
-    public static String str(Map<String, Object> m, String key) {
-        Object v = m.get(key);
-        return v == null ? "" : String.valueOf(v);
+    public static String str(Map<String, Object> map, String str) {
+        Object obj = map.get(str);
+        return obj == null ? "" : String.valueOf(obj);
     }
 
-    public static long lng(Map<String, Object> m, String key, long fallback) {
-        Object v = m.get(key);
-        if (v instanceof Number) return ((Number) v).longValue();
+    public static long lng(Map<String, Object> map, String str, long j) {
+        Object obj = map.get(str);
+        if (obj instanceof Number) {
+            return ((Number) obj).longValue();
+        }
+        if (obj == null) {
+            return j;
+        }
         try {
-            return v == null ? fallback : Long.parseLong(String.valueOf(v));
+            return Long.parseLong(String.valueOf(obj));
         } catch (Exception e) {
-            return fallback;
+            return j;
         }
     }
 
-    public static boolean bool(Map<String, Object> m, String key) {
-        Object v = m.get(key);
-        return v instanceof Boolean ? (Boolean) v : Boolean.parseBoolean(str(m, key));
+    public static boolean bool(Map<String, Object> map, String str) {
+        Object obj = map.get(str);
+        return obj instanceof Boolean ? ((Boolean) obj).booleanValue() : Boolean.parseBoolean(str(map, str));
     }
 
-    // ---- recursive descent ----
-
     private void ws() {
-        while (pos < s.length() && Character.isWhitespace(s.charAt(pos))) pos++;
+        while (this.pos < this.s.length() && Character.isWhitespace(this.s.charAt(this.pos))) {
+            this.pos++;
+        }
     }
 
     private Object value() {
-        if (pos >= s.length()) return null;
-        char c = s.charAt(pos);
-        switch (c) {
-            case '{': return object();
-            case '[': return array();
-            case '"': return string();
-            case 't': expect("true"); return Boolean.TRUE;
-            case 'f': expect("false"); return Boolean.FALSE;
-            case 'n': expect("null"); return null;
-            default: return number();
+        if (this.pos >= this.s.length()) {
+            return null;
+        }
+        switch (this.s.charAt(this.pos)) {
+            case '\"':
+                return string();
+            case '[':
+                return array();
+            case 'f':
+                expect("false");
+                return Boolean.FALSE;
+            case 'n':
+                expect("null");
+                return null;
+            case 't':
+                expect("true");
+                return Boolean.TRUE;
+            case '{':
+                return object();
+            default:
+                return number();
         }
     }
 
-    private void expect(String word) {
-        if (s.startsWith(word, pos)) pos += word.length();
-        else throw new IllegalArgumentException("bad JSON at " + pos);
+    private void expect(String str) {
+        if (!this.s.startsWith(str, this.pos)) {
+            throw new IllegalArgumentException("bad JSON at " + this.pos);
+        }
+        this.pos += str.length();
     }
 
     private Map<String, Object> object() {
-        Map<String, Object> m = new LinkedHashMap<>();
-        pos++; // {
+        LinkedHashMap linkedHashMap = new LinkedHashMap();
+        this.pos++;
         ws();
-        if (pos < s.length() && s.charAt(pos) == '}') { pos++; return m; }
+        if (this.pos < this.s.length() && this.s.charAt(this.pos) == '}') {
+            this.pos++;
+            return linkedHashMap;
+        }
         while (true) {
             ws();
-            String key = string();
+            String strString = string();
             ws();
-            if (pos < s.length() && s.charAt(pos) == ':') pos++;
+            if (this.pos < this.s.length() && this.s.charAt(this.pos) == ':') {
+                this.pos++;
+            }
             ws();
-            m.put(key, value());
+            linkedHashMap.put(strString, value());
             ws();
-            if (pos < s.length() && s.charAt(pos) == ',') { pos++; continue; }
-            if (pos < s.length() && s.charAt(pos) == '}') pos++;
-            return m;
+            if (this.pos >= this.s.length() || this.s.charAt(this.pos) != ',') {
+                break;
+            }
+            this.pos++;
         }
+        if (this.pos < this.s.length() && this.s.charAt(this.pos) == '}') {
+            this.pos++;
+        }
+        return linkedHashMap;
     }
 
     private List<Object> array() {
-        List<Object> list = new ArrayList<>();
-        pos++; // [
+        ArrayList arrayList = new ArrayList();
+        this.pos++;
         ws();
-        if (pos < s.length() && s.charAt(pos) == ']') { pos++; return list; }
+        if (this.pos < this.s.length() && this.s.charAt(this.pos) == ']') {
+            this.pos++;
+            return arrayList;
+        }
         while (true) {
             ws();
-            list.add(value());
+            arrayList.add(value());
             ws();
-            if (pos < s.length() && s.charAt(pos) == ',') { pos++; continue; }
-            if (pos < s.length() && s.charAt(pos) == ']') pos++;
-            return list;
+            if (this.pos >= this.s.length() || this.s.charAt(this.pos) != ',') {
+                break;
+            }
+            this.pos++;
         }
+        if (this.pos < this.s.length() && this.s.charAt(this.pos) == ']') {
+            this.pos++;
+        }
+        return arrayList;
     }
 
     private String string() {
         StringBuilder sb = new StringBuilder();
-        pos++; // opening quote
-        while (pos < s.length()) {
-            char c = s.charAt(pos++);
-            if (c == '"') return sb.toString();
-            if (c == '\\' && pos < s.length()) {
-                char e = s.charAt(pos++);
-                switch (e) {
-                    case '"': sb.append('"'); break;
-                    case '\\': sb.append('\\'); break;
-                    case '/': sb.append('/'); break;
-                    case 'b': sb.append('\b'); break;
-                    case 'f': sb.append('\f'); break;
-                    case 'n': sb.append('\n'); break;
-                    case 'r': sb.append('\r'); break;
-                    case 't': sb.append('\t'); break;
+        this.pos++;
+        while (this.pos < this.s.length()) {
+            String str = this.s;
+            int i = this.pos;
+            this.pos = i + 1;
+            char cCharAt = str.charAt(i);
+            if (cCharAt == '\"') {
+                return sb.toString();
+            }
+            if (cCharAt == '\\' && this.pos < this.s.length()) {
+                String str2 = this.s;
+                int i2 = this.pos;
+                this.pos = i2 + 1;
+                char cCharAt2 = str2.charAt(i2);
+                switch (cCharAt2) {
+                    case '\"':
+                        sb.append('\"');
+                        break;
+                    case '/':
+                        sb.append(IOUtils.DIR_SEPARATOR_UNIX);
+                        break;
+                    case '\\':
+                        sb.append(IOUtils.DIR_SEPARATOR_WINDOWS);
+                        break;
+                    case 'b':
+                        sb.append('\b');
+                        break;
+                    case 'f':
+                        sb.append('\f');
+                        break;
+                    case 'n':
+                        sb.append('\n');
+                        break;
+                    case Ed448PrivateKeyParameters.SIGNATURE_SIZE /* 114 */:
+                        sb.append(CharUtils.CR);
+                        break;
+                    case 't':
+                        sb.append('\t');
+                        break;
                     case 'u':
-                        if (pos + 4 <= s.length()) {
-                            sb.append((char) Integer.parseInt(
-                                    s.substring(pos, pos + 4), 16));
-                            pos += 4;
+                        if (this.pos + 4 <= this.s.length()) {
+                            sb.append((char) Integer.parseInt(this.s.substring(this.pos, this.pos + 4), 16));
+                            this.pos += 4;
                         }
                         break;
-                    default: sb.append(e); break;
+                    default:
+                        sb.append(cCharAt2);
+                        break;
                 }
             } else {
-                sb.append(c);
+                sb.append(cCharAt);
             }
         }
         return sb.toString();
     }
 
     private Object number() {
-        int start = pos;
-        while (pos < s.length() && "+-0123456789.eE".indexOf(s.charAt(pos)) >= 0) pos++;
-        String n = s.substring(start, pos);
+        int i = this.pos;
+        while (this.pos < this.s.length() && "+-0123456789.eE".indexOf(this.s.charAt(this.pos)) >= 0) {
+            this.pos++;
+        }
+        String strSubstring = this.s.substring(i, this.pos);
         try {
-            if (n.contains(".") || n.contains("e") || n.contains("E")) {
-                return Double.parseDouble(n);
+            if (!strSubstring.contains(".") && !strSubstring.contains("e") && !strSubstring.contains("E")) {
+                return Long.valueOf(Long.parseLong(strSubstring));
             }
-            return Long.parseLong(n);
+            return Double.valueOf(Double.parseDouble(strSubstring));
         } catch (Exception e) {
             return 0L;
         }

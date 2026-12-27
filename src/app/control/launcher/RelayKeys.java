@@ -1,116 +1,149 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
-
-import org.bouncycastle.crypto.AsymmetricCipherKeyPair;
-import org.bouncycastle.crypto.generators.Ed25519KeyPairGenerator;
-import org.bouncycastle.crypto.params.Ed25519KeyGenerationParameters;
-import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters;
-import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters;
-import org.bouncycastle.crypto.signers.Ed25519Signer;
 
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Base64;
+import org.bouncycastle.crypto.AsymmetricCipherKeyPair;
+import org.bouncycastle.crypto.agreement.X25519Agreement;
+import org.bouncycastle.crypto.generators.Ed25519KeyPairGenerator;
+import org.bouncycastle.crypto.generators.X25519KeyPairGenerator;
+import org.bouncycastle.crypto.params.Ed25519KeyGenerationParameters;
+import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters;
+import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters;
+import org.bouncycastle.crypto.params.X25519KeyGenerationParameters;
+import org.bouncycastle.crypto.params.X25519PrivateKeyParameters;
+import org.bouncycastle.crypto.params.X25519PublicKeyParameters;
+import org.bouncycastle.crypto.signers.Ed25519Signer;
 
-/**
- * Relay identity + encoding helpers (Control Relay protocol §2–§3,
- * §5). Pure Java + Bouncy Castle's lightweight API — no Android, no
- * org.json — so the exact code that ships in the app also runs in the
- * off-device JVM harness against the live relay.
- *
- * Encodings, per protocol:
- *  - public keys: base64url (RFC 4648 §5) WITHOUT padding of the raw
- *    32 bytes — always 43 chars;
- *  - signatures: same encoding of the 64-byte signature — 86 chars;
- *  - fingerprints: hex(first 8 bytes of SHA-256(bytes)) — 16 chars.
- */
 public final class RelayKeys {
+    private RelayKeys() {
+    }
 
-    private RelayKeys() {}
-
-    // ---- keypairs ----
-
-    /** A fresh identity: returns {seed(32), pub(32)}. The seed IS the
-     *  private key material stored in the profile. */
     public static byte[][] generate() {
-        Ed25519KeyPairGenerator gen = new Ed25519KeyPairGenerator();
-        gen.init(new Ed25519KeyGenerationParameters(new SecureRandom()));
-        AsymmetricCipherKeyPair kp = gen.generateKeyPair();
-        byte[] seed = ((Ed25519PrivateKeyParameters) kp.getPrivate()).getEncoded();
-        byte[] pub = ((Ed25519PublicKeyParameters) kp.getPublic()).getEncoded();
-        return new byte[][]{seed, pub};
+        Ed25519KeyPairGenerator ed25519KeyPairGenerator = new Ed25519KeyPairGenerator();
+        ed25519KeyPairGenerator.init(new Ed25519KeyGenerationParameters(new SecureRandom()));
+        AsymmetricCipherKeyPair asymmetricCipherKeyPairGenerateKeyPair = ed25519KeyPairGenerator.generateKeyPair();
+        return new byte[][]{((Ed25519PrivateKeyParameters) asymmetricCipherKeyPairGenerateKeyPair.getPrivate()).getEncoded(), ((Ed25519PublicKeyParameters) asymmetricCipherKeyPairGenerateKeyPair.getPublic()).getEncoded()};
     }
 
-    /** Public key for a stored 32-byte seed. */
-    public static byte[] publicFromSeed(byte[] seed) {
-        Ed25519PrivateKeyParameters priv = new Ed25519PrivateKeyParameters(seed, 0);
-        return priv.generatePublicKey().getEncoded();
+    public static byte[] publicFromSeed(byte[] bArr) {
+        return new Ed25519PrivateKeyParameters(bArr, 0).generatePublicKey().getEncoded();
     }
 
-    public static byte[] sign(byte[] seed, byte[] message) {
-        Ed25519Signer signer = new Ed25519Signer();
-        signer.init(true, new Ed25519PrivateKeyParameters(seed, 0));
-        signer.update(message, 0, message.length);
+    public static byte[] sign(byte[] bArr, byte[] bArr2) {
+        Ed25519Signer ed25519Signer = new Ed25519Signer();
+        ed25519Signer.init(true, new Ed25519PrivateKeyParameters(bArr, 0));
+        ed25519Signer.update(bArr2, 0, bArr2.length);
         try {
-            return signer.generateSignature();
+            return ed25519Signer.generateSignature();
         } catch (Exception e) {
             throw new IllegalStateException("Ed25519 sign failed", e);
         }
     }
 
-    public static boolean verify(byte[] pub, byte[] message, byte[] signature) {
+    public static boolean verify(byte[] bArr, byte[] bArr2, byte[] bArr3) {
         try {
-            Ed25519Signer signer = new Ed25519Signer();
-            signer.init(false, new Ed25519PublicKeyParameters(pub, 0));
-            signer.update(message, 0, message.length);
-            return signer.verifySignature(signature);
+            Ed25519Signer ed25519Signer = new Ed25519Signer();
+            ed25519Signer.init(false, new Ed25519PublicKeyParameters(bArr, 0));
+            ed25519Signer.update(bArr2, 0, bArr2.length);
+            return ed25519Signer.verifySignature(bArr3);
         } catch (Exception e) {
             return false;
         }
     }
 
-    // ---- encodings ----
-
-    public static String b64Url(byte[] bytes) {
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    public static byte[][] generateEnc() {
+        X25519KeyPairGenerator x25519KeyPairGenerator = new X25519KeyPairGenerator();
+        x25519KeyPairGenerator.init(new X25519KeyGenerationParameters(new SecureRandom()));
+        AsymmetricCipherKeyPair asymmetricCipherKeyPairGenerateKeyPair = x25519KeyPairGenerator.generateKeyPair();
+        return new byte[][]{((X25519PrivateKeyParameters) asymmetricCipherKeyPairGenerateKeyPair.getPrivate()).getEncoded(), ((X25519PublicKeyParameters) asymmetricCipherKeyPairGenerateKeyPair.getPublic()).getEncoded()};
     }
 
-    public static byte[] b64UrlDecode(String s) {
-        return Base64.getUrlDecoder().decode(s);
-    }
-
-    public static String b64Std(byte[] bytes) {
-        return Base64.getEncoder().encodeToString(bytes);
-    }
-
-    public static byte[] b64StdDecode(String s) {
-        return Base64.getDecoder().decode(s);
-    }
-
-    public static byte[] sha256(byte[] data) {
+    public static byte[] encPublicFromPrivate(byte[] bArr) {
+        if (bArr == null || bArr.length != 32) {
+            return null;
+        }
         try {
-            return MessageDigest.getInstance("SHA-256").digest(data);
+            return new X25519PrivateKeyParameters(bArr, 0).generatePublicKey().getEncoded();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /* JADX WARN: Code duplicated, block: B:19:0x003a  */
+    /* JADX WARN: Code duplicated, block: B:28:? A[RETURN, SYNTHETIC] */
+    public static byte[] encAgreement(byte[] bArr, byte[] bArr2) {
+        if (bArr == null || bArr2 == null || bArr.length != 32 || bArr2.length != 32) {
+            return null;
+        }
+        try {
+            X25519Agreement x25519Agreement = new X25519Agreement();
+            boolean z = false;
+            x25519Agreement.init(new X25519PrivateKeyParameters(bArr, 0));
+            int agreementSize = x25519Agreement.getAgreementSize();
+            byte[] bArr3 = new byte[agreementSize];
+            x25519Agreement.calculateAgreement(new X25519PublicKeyParameters(bArr2, 0), bArr3, 0);
+            for (int i = 0; i < agreementSize; i++) {
+                if (bArr3[i] != 0) {
+                    if (z) {
+                        return null;
+                    }
+                    return bArr3;
+                }
+            }
+            z = true;
+            if (z) {
+                return null;
+            }
+            return bArr3;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    public static String b64Url(byte[] bArr) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bArr);
+    }
+
+    public static byte[] b64UrlDecode(String str) {
+        return Base64.getUrlDecoder().decode(str);
+    }
+
+    public static String b64Std(byte[] bArr) {
+        return Base64.getEncoder().encodeToString(bArr);
+    }
+
+    public static byte[] b64StdDecode(String str) {
+        return Base64.getDecoder().decode(str);
+    }
+
+    public static byte[] sha256(byte[] bArr) {
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(bArr);
         } catch (Exception e) {
             throw new IllegalStateException(e);
         }
     }
 
-    public static String sha256Hex(byte[] data) {
-        return hex(sha256(data));
+    public static String sha256Hex(byte[] bArr) {
+        return hex(sha256(bArr));
     }
 
-    public static String hex(byte[] bytes) {
-        StringBuilder sb = new StringBuilder(bytes.length * 2);
-        for (byte b : bytes) sb.append(String.format("%02x", b));
+    public static String hex(byte[] bArr) {
+        StringBuilder sb = new StringBuilder(bArr.length * 2);
+        for (byte b : bArr) {
+            sb.append(String.format("%02x", Byte.valueOf(b)));
+        }
         return sb.toString();
     }
 
-    /** Protocol fingerprint (§5): hex of the first 8 bytes of
-     *  SHA-256 — 16 lowercase hex chars. Used for channel keys AND,
-     *  as a display convention, for identity keys. */
-    public static String fingerprint(byte[] keyBytes) {
-        byte[] d = sha256(keyBytes);
+    public static String fingerprint(byte[] bArr) {
+        byte[] bArrSha256 = sha256(bArr);
         StringBuilder sb = new StringBuilder(16);
-        for (int i = 0; i < 8; i++) sb.append(String.format("%02x", d[i]));
+        for (int i = 0; i < 8; i++) {
+            sb.append(String.format("%02x", Byte.valueOf(bArrSha256[i])));
+        }
         return sb.toString();
     }
 }

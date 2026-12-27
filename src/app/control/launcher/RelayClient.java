@@ -1,181 +1,234 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
-
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/**
- * Android-side relay access: builds a {@link RelayCore} from the
- * profile identity, runs calls on a background pool, and delivers
- * results on the main thread (the pattern the old Matrix client
- * established).
- * Also owns the per-channel pull cursors (persisted in prefs as
- * "relay_seq:<channelId>") and the register-once-per-start bookkeeping.
- */
 public final class RelayClient {
-
-    public interface Cb<T> {
-        void ok(T value);
-        /** code = the protocol error code ("not_a_member", …) or
-         *  "network" for a transport failure. */
-        void err(String code, String message);
-    }
-
     private static final ExecutorService POOL = Executors.newCachedThreadPool();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
-    private RelayClient() {}
+    public interface Cb<T> {
+        void err(String str, String str2);
 
-    public static RelayCore core(Context c) {
-        return new RelayCore(Profile.relaySeedBytes(c));
+        void ok(T t);
     }
 
-    public static String myPub(Context c) {
-        return Profile.relayPub(c);
+    private RelayClient() {
     }
 
-    // ---- cursors ----
-
-    public static long cursor(Context c, String channelId) {
-        return Prefs.get(c).getLong("relay_seq:" + channelId, 0);
+    public static RelayCore core(Context context) {
+        return new RelayCore(Profile.relaySeedBytes(context));
     }
 
-    public static void setCursor(Context c, String channelId, long seq) {
-        Prefs.get(c).edit().putLong("relay_seq:" + channelId, seq).apply();
+    public static String myPub(Context context) {
+        return Profile.relayPub(context);
     }
 
-    // ---- registration ----
-
-    /** Idempotent (§4) and throttled: safe to call on every screen. */
-    public static void ensureRegistered(final Context c) {
-        long last = Prefs.get(c).getLong(Prefs.KEY_RELAY_REG_ATTEMPT, 0);
-        boolean done = Prefs.get(c).getBoolean(Prefs.KEY_RELAY_REGISTERED, false);
-        if (done || System.currentTimeMillis() - last < 60_000) return;
-        register(c, new Cb<Boolean>() {
-            @Override public void ok(Boolean created) { }
-            @Override public void err(String code, String message) { }
-        });
+    public static long cursor(Context context, String str) {
+        return Prefs.get(context).getLong("relay_seq:" + str, 0L);
     }
 
-    public static void register(final Context c, final Cb<Boolean> cb) {
-        Prefs.get(c).edit()
-                .putLong(Prefs.KEY_RELAY_REG_ATTEMPT, System.currentTimeMillis())
-                .apply();
-        POOL.execute(() -> {
-            try {
-                boolean created = core(c).register();
-                Prefs.get(c).edit()
-                        .putBoolean(Prefs.KEY_RELAY_REGISTERED, true).apply();
-                deliver(() -> cb.ok(created));
-            } catch (Exception e) {
-                deliverErr(cb, e);
+    public static void setCursor(Context context, String str, long j) {
+        Prefs.get(context).edit().putLong("relay_seq:" + str, j).apply();
+    }
+
+    public static void ensureRegistered(Context context) {
+        long j = Prefs.get(context).getLong(Prefs.KEY_RELAY_REG_ATTEMPT, 0L);
+        if (Prefs.get(context).getBoolean(Prefs.KEY_RELAY_REGISTERED, false) || System.currentTimeMillis() - j < 60000) {
+            return;
+        }
+        register(context, new Cb<Boolean>() { // from class: app.control.launcher.RelayClient.1
+            @Override // app.control.launcher.RelayClient.Cb
+            public void ok(Boolean bool) {
+            }
+
+            @Override // app.control.launcher.RelayClient.Cb
+            public void err(String str, String str2) {
             }
         });
     }
 
-    // ---- speed probe (v1.23) ----
-
-    /** The walkie mode probe: one timed round trip to the
-     *  relay, delivered on the main thread as elapsed
-     *  milliseconds. A transport failure arrives as err
-     *  ("network") — the caller reads it as unreachable and
-     *  keeps the last mode decision. */
-    public static void probe(final Context c, final Cb<Long> cb) {
-        POOL.execute(() -> {
-            try {
-                long ms = core(c).probeRoundTrip();
-                deliver(() -> cb.ok(ms));
-            } catch (Exception e) {
-                deliverErr(cb, e);
+    public static void register(final Context context, final Cb<Boolean> cb) {
+        Prefs.get(context).edit().putLong(Prefs.KEY_RELAY_REG_ATTEMPT, System.currentTimeMillis()).apply();
+        POOL.execute(new Runnable() { // from class: app.control.launcher.RelayClient$$ExternalSyntheticLambda6
+            @Override // java.lang.Runnable
+            public final void run() {
+                RelayClient.lambda$register$1(context, cb);
             }
         });
     }
 
-    // ---- channel calls ----
+    static /* synthetic */ void lambda$register$1(Context context, final Cb cb) {
+        try {
+            final boolean zRegister = core(context).register();
+            Prefs.get(context).edit().putBoolean(Prefs.KEY_RELAY_REGISTERED, true).apply();
+            deliver(new Runnable() { // from class: app.control.launcher.RelayClient$$ExternalSyntheticLambda7
+                @Override // java.lang.Runnable
+                public final void run() {
+                    cb.ok(Boolean.valueOf(zRegister));
+                }
+            });
+        } catch (Exception e) {
+            deliverErr(cb, e);
+        }
+    }
 
-    public static void listChannels(final Context c,
-                                    final Cb<List<RelayCore.ChannelInfo>> cb) {
-        POOL.execute(() -> {
-            try {
-                List<RelayCore.ChannelInfo> r = core(c).listChannels();
-                deliver(() -> cb.ok(r));
-            } catch (Exception e) {
-                deliverErr(cb, e);
+    public static void probe(final Context context, final Cb<Long> cb) {
+        POOL.execute(new Runnable() { // from class: app.control.launcher.RelayClient$$ExternalSyntheticLambda8
+            @Override // java.lang.Runnable
+            public final void run() {
+                RelayClient.lambda$probe$3(context, cb);
             }
         });
     }
 
-    public static void addMember(final Context c, final String channelId,
-                                 final String memberPubB64, final Cb<Boolean> cb) {
-        POOL.execute(() -> {
-            try {
-                boolean added = core(c).addMember(channelId, memberPubB64);
-                deliver(() -> cb.ok(added));
-            } catch (Exception e) {
-                deliverErr(cb, e);
+    static /* synthetic */ void lambda$probe$3(Context context, final Cb cb) {
+        try {
+            final long jProbeRoundTrip = core(context).probeRoundTrip();
+            deliver(new Runnable() { // from class: app.control.launcher.RelayClient$$ExternalSyntheticLambda14
+                @Override // java.lang.Runnable
+                public final void run() {
+                    cb.ok(Long.valueOf(jProbeRoundTrip));
+                }
+            });
+        } catch (Exception e) {
+            deliverErr(cb, e);
+        }
+    }
+
+    public static void listChannels(final Context context, final Cb<List<RelayCore.ChannelInfo>> cb) {
+        POOL.execute(new Runnable() { // from class: app.control.launcher.RelayClient$$ExternalSyntheticLambda3
+            @Override // java.lang.Runnable
+            public final void run() {
+                RelayClient.lambda$listChannels$5(context, cb);
             }
         });
     }
 
-    public static void post(final Context c, final String channelId,
-                            final String clientMsgId, final String ciphertextB64,
-                            final Cb<RelayCore.PostResult> cb) {
-        POOL.execute(() -> {
-            try {
-                RelayCore.PostResult r = core(c).postMessage(
-                        channelId, clientMsgId, ciphertextB64);
-                deliver(() -> cb.ok(r));
-            } catch (Exception e) {
-                deliverErr(cb, e);
+    static /* synthetic */ void lambda$listChannels$5(Context context, final Cb cb) {
+        try {
+            final List<RelayCore.ChannelInfo> listListChannels = core(context).listChannels();
+            deliver(new Runnable() { // from class: app.control.launcher.RelayClient$$ExternalSyntheticLambda13
+                @Override // java.lang.Runnable
+                public final void run() {
+                    cb.ok(listListChannels);
+                }
+            });
+        } catch (Exception e) {
+            deliverErr(cb, e);
+        }
+    }
+
+    public static void addMember(final Context context, final String str, final String str2, final Cb<Boolean> cb) {
+        POOL.execute(new Runnable() { // from class: app.control.launcher.RelayClient$$ExternalSyntheticLambda10
+            @Override // java.lang.Runnable
+            public final void run() {
+                RelayClient.lambda$addMember$7(context, str, str2, cb);
             }
         });
     }
 
-    public static void pull(final Context c, final String channelId,
-                            final long after, final int limit,
-                            final Cb<RelayCore.PullResult> cb) {
-        POOL.execute(() -> {
-            try {
-                RelayCore.PullResult r = core(c).pullMessages(channelId, after, limit);
-                deliver(() -> cb.ok(r));
-            } catch (Exception e) {
-                deliverErr(cb, e);
+    static /* synthetic */ void lambda$addMember$7(Context context, String str, String str2, final Cb cb) {
+        try {
+            final boolean zAddMember = core(context).addMember(str, str2);
+            deliver(new Runnable() { // from class: app.control.launcher.RelayClient$$ExternalSyntheticLambda5
+                @Override // java.lang.Runnable
+                public final void run() {
+                    cb.ok(Boolean.valueOf(zAddMember));
+                }
+            });
+        } catch (Exception e) {
+            deliverErr(cb, e);
+        }
+    }
+
+    public static void post(final Context context, final String str, final String str2, final String str3, final Cb<RelayCore.PostResult> cb) {
+        POOL.execute(new Runnable() { // from class: app.control.launcher.RelayClient$$ExternalSyntheticLambda1
+            @Override // java.lang.Runnable
+            public final void run() {
+                RelayClient.lambda$post$9(context, str, str2, str3, cb);
             }
         });
     }
 
-    /** Fire-and-forget member sync (walkie private channels, DM opens):
-     *  errors are expected in normal life (offline, not yet a member)
-     *  and are deliberately silent — the chat/walkie status lines say
-     *  what the user needs to know. */
-    public static void addMemberQuiet(final Context c, final String channelId,
-                                      final String memberPubB64) {
-        POOL.execute(() -> {
-            try {
-                core(c).addMember(channelId, memberPubB64);
-            } catch (Exception ignored) {
+    static /* synthetic */ void lambda$post$9(Context context, String str, String str2, String str3, final Cb cb) {
+        try {
+            final RelayCore.PostResult postResultPostMessage = core(context).postMessage(str, str2, str3);
+            deliver(new Runnable() { // from class: app.control.launcher.RelayClient$$ExternalSyntheticLambda0
+                @Override // java.lang.Runnable
+                public final void run() {
+                    cb.ok(postResultPostMessage);
+                }
+            });
+        } catch (Exception e) {
+            MeshHotspotGuard.queueRelayPost(context, str, str2, str3, e);
+            deliverErr(cb, e);
+        }
+    }
+
+    public static void pull(final Context context, final String str, final long j, final int i, final Cb<RelayCore.PullResult> cb) {
+        POOL.execute(new Runnable() { // from class: app.control.launcher.RelayClient$$ExternalSyntheticLambda2
+            @Override // java.lang.Runnable
+            public final void run() {
+                RelayClient.lambda$pull$11(context, str, j, i, cb);
             }
         });
     }
 
-    // ---- plumbing ----
-
-    private static void deliver(Runnable r) {
-        MAIN.post(r);
+    static /* synthetic */ void lambda$pull$11(Context context, String str, long j, int i, final Cb cb) {
+        try {
+            final RelayCore.PullResult pullResultPullMessages = core(context).pullMessages(str, j, i);
+            deliver(new Runnable() { // from class: app.control.launcher.RelayClient$$ExternalSyntheticLambda9
+                @Override // java.lang.Runnable
+                public final void run() {
+                    cb.ok(pullResultPullMessages);
+                }
+            });
+        } catch (Exception e) {
+            deliverErr(cb, e);
+        }
     }
 
-    private static void deliverErr(Cb<?> cb, Exception e) {
-        if (e instanceof RelayCore.RelayException) {
-            RelayCore.RelayException re = (RelayCore.RelayException) e;
-            MAIN.post(() -> cb.err(re.code, re.getMessage()));
+    public static void addMemberQuiet(final Context context, final String str, final String str2) {
+        POOL.execute(new Runnable() { // from class: app.control.launcher.RelayClient$$ExternalSyntheticLambda4
+            @Override // java.lang.Runnable
+            public final void run() {
+                try {
+                    RelayClient.core(context).addMember(str, str2);
+                } catch (Exception ignored) {
+                }
+            }
+        });
+    }
+
+    private static void deliver(Runnable runnable) {
+        MAIN.post(runnable);
+    }
+
+    private static void deliverErr(final Cb<?> cb, Exception exc) {
+        if (exc instanceof RelayCore.RelayException) {
+            final RelayCore.RelayException relayException = (RelayCore.RelayException) exc;
+            MAIN.post(new Runnable() { // from class: app.control.launcher.RelayClient$$ExternalSyntheticLambda11
+                @Override // java.lang.Runnable
+                public final void run() {
+                    RelayClient.Cb cb2 = cb;
+                    RelayCore.RelayException relayException2 = relayException;
+                    cb2.err(relayException2.code, relayException2.getMessage());
+                }
+            });
         } else {
-            String m = e.getMessage() == null
-                    ? e.getClass().getSimpleName() : e.getMessage();
-            MAIN.post(() -> cb.err("network", m));
+            final String simpleName = exc.getMessage() == null ? exc.getClass().getSimpleName() : exc.getMessage();
+            MAIN.post(new Runnable() { // from class: app.control.launcher.RelayClient$$ExternalSyntheticLambda12
+                @Override // java.lang.Runnable
+                public final void run() {
+                    cb.err("network", simpleName);
+                }
+            });
         }
     }
 }

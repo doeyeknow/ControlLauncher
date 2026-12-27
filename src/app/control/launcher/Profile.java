@@ -1,851 +1,905 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import android.content.Context;
-
-import org.json.JSONArray;
-import org.json.JSONObject;
-
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import org.apache.commons.lang3.concurrent.AbstractCircuitBreaker;
+import org.bouncycastle.jcajce.util.AnnotatedPrivateKey;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
-/**
- * THE profile: one versioned JSON document that is the source of truth
- * for the user's launcher life — preferences, notification mutes, filter
- * settings, browser data, the relay identity, contacts, chat channels,
- * and the walkie-talkie identity. Stored at files/profile.json.
- *
- * What is NOT in here, by design:
- *  - runtime state (filter on/off, blocked counters, held notifications),
- *  - a background PHOTO's image bytes (device-local; the profile records
- *    only the choice + dim level).
- *
- * The relay identity key (an Ed25519 seed) IS in here, deliberately —
- * the opposite of the old Matrix-token rule. The key IS the account:
- * there is no sign-in, no password, nothing to re-login with, so the
- * key travels inside the encrypted profile export. Anyone holding an
- * exported profile and its passphrase holds the identity itself.
- * A legacy "matrix" section in an old profile is simply carried along
- * unread (migration tolerance); nothing reads it any more.
- */
 public final class Profile {
+    public static final int BANK_SIZE = 50;
     public static final int CURRENT_VERSION = 1;
+    public static final String DEFAULT_HOMEPAGE = "https://launcher.eyeknow.app";
     private static final String FILE_NAME = "profile.json";
-
-    private static JSONObject root;
+    private static final String LEGACY_DEFAULT_HOMEPAGE = "https://duckduckgo.com";
     private static File file;
+    private static JSONObject root;
 
-    private Profile() {}
+    private Profile() {
+    }
 
-    // ---- lifecycle ----
-
-    public static synchronized JSONObject load(Context c) {
-        if (root != null) return root;
-        file = new File(c.getFilesDir(), FILE_NAME);
-        JSONObject parsed = null;
+    public static synchronized JSONObject load(Context context) {
+        if (root != null) {
+            return root;
+        }
+        file = new File(context.getFilesDir(), FILE_NAME);
+        JSONObject jSONObjectDefaultProfile = null;
         if (file.exists()) {
-            try (FileInputStream in = new FileInputStream(file)) {
-                byte[] data = new byte[(int) file.length()];
-                int read = 0;
-                while (read < data.length) {
-                    int n = in.read(data, read, data.length - read);
-                    if (n < 0) break;
-                    read += n;
+            try {
+                FileInputStream fileInputStream = new FileInputStream(file);
+                try {
+                    int length = (int) file.length();
+                    byte[] bArr = new byte[length];
+                    int i = 0;
+                    while (i < length) {
+                        int i2 = fileInputStream.read(bArr, i, length - i);
+                        if (i2 < 0) {
+                            break;
+                        }
+                        i += i2;
+                    }
+                    JSONObject jSONObject = new JSONObject(new String(bArr, 0, i, StandardCharsets.UTF_8));
+                    fileInputStream.close();
+                    jSONObjectDefaultProfile = jSONObject;
+                } catch (Throwable th) {
+                    try {
+                        fileInputStream.close();
+                    } catch (Throwable th2) {
+                        th.addSuppressed(th2);
+                    }
+                    throw th;
                 }
-                parsed = new JSONObject(new String(data, 0, read, StandardCharsets.UTF_8));
             } catch (Exception e) {
-                parsed = null;
             }
         }
-        root = parsed != null ? parsed : defaultProfile();
-        boolean freshIdentity = normalize(root);
-        if (freshIdentity) {
-            // The relay seed IS the account: persist it the moment it
-            // is generated, or the next cold start would mint a
-            // different identity and strand every membership.
-            save(c);
+        if (jSONObjectDefaultProfile == null) {
+            jSONObjectDefaultProfile = defaultProfile();
+        }
+        root = jSONObjectDefaultProfile;
+        if (normalize(root)) {
+            save(context);
         }
         return root;
     }
 
-    public static boolean exists(Context c) {
-        return new File(c.getFilesDir(), FILE_NAME).exists();
+    public static boolean exists(Context context) {
+        return new File(context.getFilesDir(), FILE_NAME).exists();
     }
 
-    public static synchronized void save(Context c) {
-        load(c);
+    public static synchronized void save(Context context) {
+        load(context);
         try {
-            File tmp = new File(c.getFilesDir(), FILE_NAME + ".tmp");
-            try (FileOutputStream out = new FileOutputStream(tmp)) {
-                out.write(root.toString(2).getBytes(StandardCharsets.UTF_8));
-            }
-            if (!tmp.renameTo(file)) {
-                // Fallback: direct write.
-                try (FileOutputStream out = new FileOutputStream(file)) {
-                    out.write(root.toString(2).getBytes(StandardCharsets.UTF_8));
+            File file2 = new File(context.getFilesDir(), "profile.json.tmp");
+            FileOutputStream fileOutputStream = new FileOutputStream(file2);
+            try {
+                fileOutputStream.write(root.toString(2).getBytes(StandardCharsets.UTF_8));
+                fileOutputStream.close();
+                if (!file2.renameTo(file)) {
+                    FileOutputStream fileOutputStream2 = new FileOutputStream(file);
+                    try {
+                        fileOutputStream2.write(root.toString(2).getBytes(StandardCharsets.UTF_8));
+                        fileOutputStream2.close();
+                    } catch (Throwable th) {
+                        try {
+                            fileOutputStream2.close();
+                        } catch (Throwable th2) {
+                            th.addSuppressed(th2);
+                        }
+                        throw th;
+                    }
                 }
+            } catch (Throwable th3) {
+                try {
+                    fileOutputStream.close();
+                } catch (Throwable th4) {
+                    th3.addSuppressed(th4);
+                }
+                throw th3;
             }
-        } catch (Exception ignored) {
+        } catch (Exception e) {
         }
     }
 
-    /** Replaces the whole profile (import). Returns an error string or null. */
-    public static synchronized String install(Context c, JSONObject incoming) {
-        int v = incoming.optInt("version", -1);
-        if (v < 0) return "That file is not a Control profile (no version).";
-        if (v > CURRENT_VERSION) {
-            return "That profile was made by a newer version of Control (v" + v
-                    + "). Update the app first.";
+    public static synchronized String install(Context context, JSONObject jSONObject) {
+        int iOptInt = jSONObject.optInt("version", -1);
+        if (iOptInt < 0) {
+            return "That file is not a Control profile (no version).";
         }
-        root = incoming;
+        if (iOptInt > 1) {
+            return "That profile was made by a newer version of Control (v" + iOptInt + "). Update the app first.";
+        }
+        root = jSONObject;
         normalize(root);
-        save(c);
+        save(context);
+        BridgeAutoStart.applyProfileIntent(context, root);
         return null;
     }
 
-    public static synchronized JSONObject snapshot(Context c) {
-        load(c);
+    public static synchronized JSONObject snapshot(Context context) {
+        load(context);
         try {
-            return new JSONObject(root.toString());
+            return new JSONObject(root.toString()); // M2: jadx hoisted return out of try, leaving JSONException unhandled
         } catch (Exception e) {
             return root;
         }
     }
 
     public static JSONObject defaultProfile() {
-        JSONObject r = new JSONObject();
+        JSONObject jSONObject = new JSONObject();
         try {
-            r.put("version", CURRENT_VERSION);
-            JSONObject launcher = new JSONObject();
-            launcher.put("favorites", new JSONArray());
-            launcher.put("showClock", true);
-            r.put("launcher", launcher);
-            JSONObject notif = new JSONObject();
-            notif.put("mutedApps", new JSONArray());
-            r.put("notifications", notif);
-            JSONObject filter = new JSONObject();
-            filter.put("upstreamDns", "1.1.1.1");
-            filter.put("bypassApps", new JSONArray());
-            r.put("filter", filter);
-            JSONObject browser = new JSONObject();
-            browser.put("jsEnabled", true);
-            browser.put("homepage", DEFAULT_HOMEPAGE);
-            browser.put("bookmarks", new JSONArray());
-            r.put("browser", browser);
-            JSONObject relay = new JSONObject();
-            relay.put("seed", "");
-            relay.put("pub", "");
-            relay.put("cardDmKey", "");
-            r.put("relay", relay);
-            r.put("contacts", new JSONArray());
-            r.put("chats", new JSONArray());
-            JSONObject mesh = new JSONObject();
-            mesh.put("displayName", "");
-            mesh.put("key", randomKeyB64());
-            r.put("mesh", mesh);
-            r.put("channels", new JSONArray());
-            JSONObject sms = new JSONObject();
-            sms.put("enabled", false);
-            sms.put("secretHash", "");
-            r.put("smsControl", sms);
-            JSONObject bg = new JSONObject();
-            bg.put("type", "color");
-            bg.put("value", "#101613");
-            bg.put("scrim", 0);
-            r.put("background", bg);
-        } catch (Exception ignored) {
+            jSONObject.put("version", 1);
+            JSONObject jSONObject2 = new JSONObject();
+            jSONObject2.put(Prefs.KEY_FAVORITES, new JSONArray());
+            jSONObject2.put("showClock", true);
+            jSONObject.put("launcher", jSONObject2);
+            JSONObject jSONObject3 = new JSONObject();
+            jSONObject3.put("mutedApps", new JSONArray());
+            jSONObject.put("notifications", jSONObject3);
+            JSONObject jSONObject4 = new JSONObject();
+            jSONObject4.put("upstreamDns", "1.1.1.1");
+            jSONObject4.put("bypassApps", new JSONArray());
+            jSONObject.put("filter", jSONObject4);
+            JSONObject jSONObject5 = new JSONObject();
+            jSONObject5.put("jsEnabled", true);
+            jSONObject5.put("homepage", DEFAULT_HOMEPAGE);
+            jSONObject5.put("bookmarks", new JSONArray());
+            jSONObject.put("browser", jSONObject5);
+            JSONObject jSONObject6 = new JSONObject();
+            jSONObject6.put("seed", "");
+            jSONObject6.put("pub", "");
+            jSONObject6.put("cardDmKey", "");
+            jSONObject6.put("encSeed", "");
+            jSONObject6.put("encPub", "");
+            jSONObject.put("relay", jSONObject6);
+            jSONObject.put("contacts", new JSONArray());
+            JSONObject jSONObject7 = new JSONObject();
+            jSONObject7.put("avatar", "");
+            jSONObject7.put("websites", new JSONArray());
+            jSONObject7.put("cardNotes", "");
+            jSONObject.put("card", jSONObject7);
+            jSONObject.put("chats", new JSONArray());
+            JSONObject jSONObject8 = new JSONObject();
+            jSONObject8.put("displayName", "");
+            jSONObject8.put("key", randomKeyB64());
+            jSONObject.put(AudioKeyListenActivity.EXPECT_MESH, jSONObject8);
+            jSONObject.put("channels", new JSONArray());
+            JSONObject jSONObject9 = new JSONObject();
+            jSONObject9.put("enabled", false);
+            jSONObject9.put("secretHash", "");
+            jSONObject.put("smsControl", jSONObject9);
+            JSONObject jSONObject10 = new JSONObject();
+            jSONObject10.put(FinderChrome.SORT_TYPE, Backgrounds.TYPE_SKY);
+            jSONObject10.put("value", "Sun & moon cycle");
+            jSONObject10.put("scrim", 0);
+            jSONObject.put("background", jSONObject10);
+        } catch (Exception e) {
         }
-        return r;
+        return jSONObject;
     }
 
-    /** @return true when a fresh relay identity was generated. */
-    private static boolean normalize(JSONObject r) {
-        boolean freshIdentity = false;
-        // Fill in anything missing (older files, partial imports). Unknown
-        // fields are left untouched and therefore preserved.
-        JSONObject d = defaultProfile();
-        for (String section : new String[]{"launcher", "notifications", "filter",
-                "browser", "relay", "mesh", "smsControl", "background"}) {
-            if (!r.has(section) || !(r.opt(section) instanceof JSONObject)) {
+    private static boolean normalize(JSONObject jSONObject) {
+        byte[] bArrDecode;
+        boolean z;
+        byte[] bArrDecode2;
+        byte[] bArrEncPublicFromPrivate;
+        JSONObject jSONObjectDefaultProfile = defaultProfile();
+        String[] strArr = {"launcher", "notifications", "filter", "browser", "relay", AudioKeyListenActivity.EXPECT_MESH, "smsControl", "background", "card"};
+        for (int i = 0; i < 9; i++) {
+            String str = strArr[i];
+            if (!jSONObject.has(str) || !(jSONObject.opt(str) instanceof JSONObject)) {
                 try {
-                    r.put(section, d.getJSONObject(section));
-                } catch (Exception ignored) {
+                    jSONObject.put(str, jSONObjectDefaultProfile.getJSONObject(str));
+                } catch (Exception e) {
                 }
             }
         }
-        if (!r.has("contacts")) {
+        if (!jSONObject.has("contacts")) {
             try {
-                r.put("contacts", new JSONArray());
-            } catch (Exception ignored) {
+                jSONObject.put("contacts", new JSONArray());
+            } catch (Exception e2) {
             }
         }
-        if (!r.has("chats")) {
+        if (!jSONObject.has("chats")) {
             try {
-                r.put("chats", new JSONArray());
-            } catch (Exception ignored) {
+                jSONObject.put("chats", new JSONArray());
+            } catch (Exception e3) {
             }
         }
-        if (!r.has("channels")) {
+        if (!jSONObject.has("channels")) {
             try {
-                r.put("channels", new JSONArray());
-            } catch (Exception ignored) {
+                jSONObject.put("channels", new JSONArray());
+            } catch (Exception e4) {
             }
         }
-        if (!r.has("version")) {
+        JSONObject jSONObjectOptJSONObject = jSONObject.optJSONObject("background");
+        if (jSONObjectOptJSONObject != null && Backgrounds.TYPE_COLOR.equals(jSONObjectOptJSONObject.optString(FinderChrome.SORT_TYPE, "")) && "#101613".equalsIgnoreCase(jSONObjectOptJSONObject.optString("value", ""))) {
             try {
-                r.put("version", CURRENT_VERSION);
-            } catch (Exception ignored) {
+                jSONObjectOptJSONObject.put(FinderChrome.SORT_TYPE, Backgrounds.TYPE_SKY);
+                jSONObjectOptJSONObject.put("value", "Sun & moon cycle");
+            } catch (Exception e5) {
             }
         }
-        JSONObject mesh = r.optJSONObject("mesh");
-        if (mesh != null && mesh.optString("key", "").isEmpty()) {
+        if (!jSONObject.has("version")) {
             try {
-                mesh.put("key", randomKeyB64());
-            } catch (Exception ignored) {
+                jSONObject.put("version", 1);
+            } catch (Exception e6) {
             }
         }
-        // Relay identity: generated on first need (fresh install, or an
-        // old profile that predates the relay). An imported profile that
-        // carries a seed keeps it — the seed IS the identity.
-        JSONObject relay = r.optJSONObject("relay");
-        if (relay != null) {
+        JSONObject jSONObjectOptJSONObject2 = jSONObject.optJSONObject(AudioKeyListenActivity.EXPECT_MESH);
+        if (jSONObjectOptJSONObject2 != null && jSONObjectOptJSONObject2.optString("key", "").isEmpty()) {
             try {
-                byte[] seedBytes = null;
-                String seed = relay.optString("seed", "");
-                if (!seed.isEmpty()) {
+                jSONObjectOptJSONObject2.put("key", randomKeyB64());
+            } catch (Exception e7) {
+            }
+        }
+        JSONObject jSONObjectOptJSONObject3 = jSONObject.optJSONObject("relay");
+        if (jSONObjectOptJSONObject3 == null) {
+            return false;
+        }
+        try {
+            String strOptString = jSONObjectOptJSONObject3.optString("seed", "");
+            byte[] bArr = null;
+            if (strOptString.isEmpty()) {
+                bArrDecode = null;
+            } else {
+                try {
+                    bArrDecode = Base64.getDecoder().decode(strOptString);
+                } catch (Exception e8) {
+                    bArrDecode = null;
+                }
+                if (bArrDecode != null && bArrDecode.length != 32) {
+                    bArrDecode = null;
+                }
+            }
+            if (bArrDecode != null) {
+                if (jSONObjectOptJSONObject3.optString("pub", "").isEmpty()) {
+                    jSONObjectOptJSONObject3.put("pub", RelayKeys.b64Url(RelayKeys.publicFromSeed(bArrDecode)));
+                }
+                z = false;
+            } else {
+                byte[][] bArrGenerate = RelayKeys.generate();
+                jSONObjectOptJSONObject3.put("seed", Base64.getEncoder().encodeToString(bArrGenerate[0]));
+                jSONObjectOptJSONObject3.put("pub", RelayKeys.b64Url(bArrGenerate[1]));
+                z = true;
+            }
+            try {
+                if (jSONObjectOptJSONObject3.optString("cardDmKey", "").isEmpty()) {
+                    jSONObjectOptJSONObject3.put("cardDmKey", randomKeyB64());
+                }
+                String strOptString2 = jSONObjectOptJSONObject3.optString("encSeed", "");
+                if (!strOptString2.isEmpty()) {
                     try {
-                        seedBytes = Base64.getDecoder().decode(seed);
-                    } catch (Exception ignored) {
-                        seedBytes = null;
+                        bArrDecode2 = Base64.getDecoder().decode(strOptString2);
+                    } catch (Exception e9) {
+                        bArrDecode2 = null;
                     }
-                    if (seedBytes != null && seedBytes.length != 32) seedBytes = null;
+                    if (bArrDecode2 == null || bArrDecode2.length == 32) {
+                        bArr = bArrDecode2;
+                    }
                 }
-                if (seedBytes == null) {
-                    byte[][] kp = RelayKeys.generate();
-                    relay.put("seed", Base64.getEncoder().encodeToString(kp[0]));
-                    relay.put("pub", RelayKeys.b64Url(kp[1]));
-                    freshIdentity = true;
-                } else if (relay.optString("pub", "").isEmpty()) {
-                    relay.put("pub", RelayKeys.b64Url(RelayKeys.publicFromSeed(seedBytes)));
+                if (bArr != null) {
+                    if (jSONObjectOptJSONObject3.optString("encPub", "").isEmpty() && (bArrEncPublicFromPrivate = RelayKeys.encPublicFromPrivate(bArr)) != null) {
+                        jSONObjectOptJSONObject3.put("encPub", RelayKeys.b64Url(bArrEncPublicFromPrivate));
+                    }
+                    return z;
                 }
-                if (relay.optString("cardDmKey", "").isEmpty()) {
-                    relay.put("cardDmKey", randomKeyB64());
-                }
-            } catch (Exception ignored) {
+                byte[][] bArrGenerateEnc = RelayKeys.generateEnc();
+                jSONObjectOptJSONObject3.put("encSeed", Base64.getEncoder().encodeToString(bArrGenerateEnc[0]));
+                jSONObjectOptJSONObject3.put("encPub", RelayKeys.b64Url(bArrGenerateEnc[1]));
+                return true;
+            } catch (Exception e10) {
+                return z;
             }
+        } catch (Exception e11) {
+            return false;
         }
-        return freshIdentity;
     }
 
     private static String randomKeyB64() {
-        byte[] k = new byte[32];
-        new SecureRandom().nextBytes(k);
-        return Base64.getEncoder().encodeToString(k);
+        byte[] bArr = new byte[32];
+        new SecureRandom().nextBytes(bArr);
+        return Base64.getEncoder().encodeToString(bArr);
     }
 
-    // ---- typed accessors ----
-
-    private static JSONObject section(Context c, String name) {
-        JSONObject s = load(c).optJSONObject(name);
-        if (s == null) {
-            s = new JSONObject();
+    private static JSONObject section(Context context, String str) {
+        JSONObject jSONObjectOptJSONObject = load(context).optJSONObject(str);
+        if (jSONObjectOptJSONObject == null) {
+            jSONObjectOptJSONObject = new JSONObject();
             try {
-                root.put(name, s);
-            } catch (Exception ignored) {
+                root.put(str, jSONObjectOptJSONObject);
+            } catch (Exception e) {
             }
         }
-        return s;
+        return jSONObjectOptJSONObject;
     }
 
-    private static Set<String> stringSet(JSONObject obj, String key) {
-        LinkedHashSet<String> out = new LinkedHashSet<>();
-        JSONArray arr = obj.optJSONArray(key);
-        if (arr != null) {
-            for (int i = 0; i < arr.length(); i++) {
-                String v = arr.optString(i, "");
-                if (!v.isEmpty()) out.add(v);
+    private static Set<String> stringSet(JSONObject jSONObject, String str) {
+        LinkedHashSet linkedHashSet = new LinkedHashSet();
+        JSONArray jSONArrayOptJSONArray = jSONObject.optJSONArray(str);
+        if (jSONArrayOptJSONArray != null) {
+            for (int i = 0; i < jSONArrayOptJSONArray.length(); i++) {
+                String strOptString = jSONArrayOptJSONArray.optString(i, "");
+                if (!strOptString.isEmpty()) {
+                    linkedHashSet.add(strOptString);
+                }
             }
         }
-        return out;
+        return linkedHashSet;
     }
 
-    private static void putSet(Context c, JSONObject obj, String key, Set<String> values) {
+    private static void putSet(Context context, JSONObject jSONObject, String str, Set<String> set) {
         try {
-            JSONArray arr = new JSONArray();
-            for (String v : values) arr.put(v);
-            obj.put(key, arr);
-        } catch (Exception ignored) {
+            JSONArray jSONArray = new JSONArray();
+            Iterator<String> it = set.iterator();
+            while (it.hasNext()) {
+                jSONArray.put(it.next());
+            }
+            jSONObject.put(str, jSONArray);
+        } catch (Exception e) {
         }
-        save(c);
+        save(context);
     }
 
-    public static Set<String> favorites(Context c) {
-        return stringSet(section(c, "launcher"), "favorites");
+    public static Set<String> favorites(Context context) {
+        return stringSet(section(context, "launcher"), Prefs.KEY_FAVORITES);
     }
 
-    public static void setFavorites(Context c, Set<String> v) {
-        putSet(c, section(c, "launcher"), "favorites", v);
+    public static void setFavorites(Context context, Set<String> set) {
+        putSet(context, section(context, "launcher"), Prefs.KEY_FAVORITES, set);
     }
 
-    public static boolean showClock(Context c) {
-        return section(c, "launcher").optBoolean("showClock", true);
+    public static boolean showClock(Context context) {
+        return section(context, "launcher").optBoolean("showClock", true);
     }
 
-    public static void setShowClock(Context c, boolean v) {
+    public static void setShowClock(Context context, boolean z) {
         try {
-            section(c, "launcher").put("showClock", v);
-        } catch (Exception ignored) {
+            section(context, "launcher").put("showClock", z);
+        } catch (Exception e) {
         }
-        save(c);
+        save(context);
     }
 
-    // ---- launcher background (v1.2) ----
-    //
-    // Stored in the profile so colors/gradients travel with it. A
-    // PHOTO is device-local by design (unlike the identity key, which
-    // must travel): the profile records only type "photo" + scrim,
-    // never the image.
-
-    public static JSONObject background(Context c) {
-        return section(c, "background");
+    public static JSONObject background(Context context) {
+        return section(context, "background");
     }
 
-    public static void saveBackground(Context c, String type, String value, int scrim) {
+    public static void saveBackground(Context context, String str, String str2, int i) {
         try {
-            JSONObject bg = section(c, "background");
-            bg.put("type", type == null ? "color" : type);
-            bg.put("value", value == null ? "" : value);
-            bg.put("scrim", Math.max(0, Math.min(70, scrim)));
-        } catch (Exception ignored) {
+            JSONObject jSONObjectSection = section(context, "background");
+            if (str == null) {
+                str = Backgrounds.TYPE_COLOR;
+            }
+            jSONObjectSection.put(FinderChrome.SORT_TYPE, str);
+            if (str2 == null) {
+                str2 = "";
+            }
+            jSONObjectSection.put("value", str2);
+            jSONObjectSection.put("scrim", Math.max(0, Math.min(70, i)));
+        } catch (Exception e) {
         }
-        save(c);
+        save(context);
     }
 
-    public static Set<String> mutedApps(Context c) {
-        return stringSet(section(c, "notifications"), "mutedApps");
+    public static Set<String> mutedApps(Context context) {
+        return stringSet(section(context, "notifications"), "mutedApps");
     }
 
-    public static void setMutedApps(Context c, Set<String> v) {
-        putSet(c, section(c, "notifications"), "mutedApps", v);
+    public static void setMutedApps(Context context, Set<String> set) {
+        putSet(context, section(context, "notifications"), "mutedApps", set);
     }
 
-    public static String upstreamDns(Context c) {
-        return section(c, "filter").optString("upstreamDns", "1.1.1.1");
+    public static String upstreamDns(Context context) {
+        return section(context, "filter").optString("upstreamDns", "1.1.1.1");
     }
 
-    public static void setUpstreamDns(Context c, String v) {
+    public static void setUpstreamDns(Context context, String str) {
         try {
-            section(c, "filter").put("upstreamDns", v);
-        } catch (Exception ignored) {
+            section(context, "filter").put("upstreamDns", str);
+        } catch (Exception e) {
         }
-        save(c);
+        save(context);
     }
 
-    public static Set<String> bypassApps(Context c) {
-        return stringSet(section(c, "filter"), "bypassApps");
+    public static Set<String> bypassApps(Context context) {
+        return stringSet(section(context, "filter"), "bypassApps");
     }
 
-    public static void setBypassApps(Context c, Set<String> v) {
-        putSet(c, section(c, "filter"), "bypassApps", v);
+    public static void setBypassApps(Context context, Set<String> set) {
+        putSet(context, section(context, "filter"), "bypassApps", set);
     }
 
-    /** The browser's homepage since v1.5: the launcher's own site. */
-    public static final String DEFAULT_HOMEPAGE = "https://launcher.eyeknow.app";
-    /** The pre-v1.5 default, migrated on load (see browserHomepage). */
-    private static final String LEGACY_DEFAULT_HOMEPAGE = "https://duckduckgo.com";
-
-    /**
-     * The stored browser homepage. Migration (v1.5): a profile still
-     * carrying the old DuckDuckGo default moves to the new default
-     * and the new value is written back; a homepage explicitly set
-     * to anything else is the user's and stays; no stored value
-     * (fresh profile) means the new default.
-     */
-    public static String browserHomepage(Context c) {
-        String hp = section(c, "browser").optString("homepage", "");
-        if (hp.isEmpty()) return DEFAULT_HOMEPAGE;
-        if (LEGACY_DEFAULT_HOMEPAGE.equals(hp)) {
-            setBrowserHomepage(c, DEFAULT_HOMEPAGE);
+    public static String browserHomepage(Context context) {
+        String strOptString = section(context, "browser").optString("homepage", "");
+        if (strOptString.isEmpty()) {
             return DEFAULT_HOMEPAGE;
         }
-        return hp;
-    }
-
-    public static void setBrowserHomepage(Context c, String v) {
-        try {
-            section(c, "browser").put("homepage", v);
-        } catch (Exception ignored) {
+        if (LEGACY_DEFAULT_HOMEPAGE.equals(strOptString)) {
+            setBrowserHomepage(context, DEFAULT_HOMEPAGE);
+            return DEFAULT_HOMEPAGE;
         }
-        save(c);
+        return strOptString;
     }
 
-    public static boolean jsEnabled(Context c) {
-        return section(c, "browser").optBoolean("jsEnabled", true);
-    }
-
-    public static void setJsEnabled(Context c, boolean v) {
+    public static void setBrowserHomepage(Context context, String str) {
         try {
-            section(c, "browser").put("jsEnabled", v);
-        } catch (Exception ignored) {
+            section(context, "browser").put("homepage", str);
+        } catch (Exception e) {
         }
-        save(c);
+        save(context);
     }
 
-    public static JSONArray bookmarks(Context c) {
-        JSONArray arr = section(c, "browser").optJSONArray("bookmarks");
-        return arr != null ? arr : new JSONArray();
+    public static boolean jsEnabled(Context context) {
+        return section(context, "browser").optBoolean("jsEnabled", true);
     }
 
-    public static void addBookmark(Context c, String title, String url) {
+    public static void setJsEnabled(Context context, boolean z) {
         try {
-            JSONArray arr = bookmarks(c);
-            for (int i = 0; i < arr.length(); i++) {
-                if (url.equals(arr.getJSONObject(i).optString("url"))) return;
+            section(context, "browser").put("jsEnabled", z);
+        } catch (Exception e) {
+        }
+        save(context);
+    }
+
+    public static JSONArray bookmarks(Context context) {
+        JSONArray jSONArrayOptJSONArray = section(context, "browser").optJSONArray("bookmarks");
+        return jSONArrayOptJSONArray != null ? jSONArrayOptJSONArray : new JSONArray();
+    }
+
+    public static void addBookmark(Context context, String str, String str2) {
+        try {
+            JSONArray jSONArrayBookmarks = bookmarks(context);
+            for (int i = 0; i < jSONArrayBookmarks.length(); i++) {
+                if (str2.equals(jSONArrayBookmarks.getJSONObject(i).optString("url"))) {
+                    return;
+                }
             }
-            JSONObject b = new JSONObject();
-            b.put("title", title == null || title.isEmpty() ? url : title);
-            b.put("url", url);
-            arr.put(b);
-            section(c, "browser").put("bookmarks", arr);
-            save(c);
-        } catch (Exception ignored) {
-        }
-    }
-
-    public static void removeBookmark(Context c, String url) {
-        try {
-            JSONArray arr = bookmarks(c);
-            JSONArray next = new JSONArray();
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject b = arr.getJSONObject(i);
-                if (!url.equals(b.optString("url"))) next.put(b);
+            JSONObject jSONObject = new JSONObject();
+            if (str == null || str.isEmpty()) {
+                str = str2;
             }
-            section(c, "browser").put("bookmarks", next);
-            save(c);
-        } catch (Exception ignored) {
+            jSONObject.put("title", str);
+            jSONObject.put("url", str2);
+            jSONArrayBookmarks.put(jSONObject);
+            section(context, "browser").put("bookmarks", jSONArrayBookmarks);
+            save(context);
+        } catch (Exception e) {
         }
     }
 
-    // ---- relay identity (v1.3) ----
-    //
-    // The Ed25519 keypair that IS the user's chat/walkie account on the
-    // Control Relay. Stored in the profile (seed + public key + the
-    // per-profile contact-card DM key) and therefore inside every
-    // encrypted export — see the class doc for why.
-
-    /** The 32-byte Ed25519 seed. normalize() guarantees it exists. */
-    public static byte[] relaySeedBytes(Context c) {
-        String seed = section(c, "relay").optString("seed", "");
+    public static void removeBookmark(Context context, String str) {
         try {
-            byte[] bytes = Base64.getDecoder().decode(seed);
-            if (bytes.length == 32) return bytes;
-        } catch (Exception ignored) {
+            JSONArray jSONArrayBookmarks = bookmarks(context);
+            JSONArray jSONArray = new JSONArray();
+            for (int i = 0; i < jSONArrayBookmarks.length(); i++) {
+                JSONObject jSONObject = jSONArrayBookmarks.getJSONObject(i);
+                if (!str.equals(jSONObject.optString("url"))) {
+                    jSONArray.put(jSONObject);
+                }
+            }
+            section(context, "browser").put("bookmarks", jSONArray);
+            save(context);
+        } catch (Exception e) {
         }
-        // Unreachable after normalize(); never hand back a wrong key
-        // silently in a way that persists — this fallback is transient.
+    }
+
+    public static byte[] relaySeedBytes(Context context) {
+        try {
+            byte[] bArrDecode = Base64.getDecoder().decode(section(context, "relay").optString("seed", ""));
+            if (bArrDecode.length == 32) {
+                return bArrDecode;
+            }
+        } catch (Exception e) {
+        }
         return RelayKeys.generate()[0];
     }
 
-    /** Public key, protocol encoding (base64url, no padding, 43 chars). */
-    public static String relayPub(Context c) {
-        String pub = section(c, "relay").optString("pub", "");
-        if (!pub.isEmpty()) return pub;
-        return RelayKeys.b64Url(RelayKeys.publicFromSeed(relaySeedBytes(c)));
+    public static String relayPub(Context context) {
+        String strOptString = section(context, "relay").optString("pub", "");
+        return !strOptString.isEmpty() ? strOptString : RelayKeys.b64Url(RelayKeys.publicFromSeed(relaySeedBytes(context)));
     }
 
-    /** Display fingerprint of the identity key: 16 hex chars
-     *  (SHA-256 of the raw public key, first 8 bytes — §5 style). */
-    public static String relayShortFingerprint(Context c) {
+    public static String relayShortFingerprint(Context context) {
         try {
-            return RelayKeys.fingerprint(RelayKeys.b64UrlDecode(relayPub(c)));
+            return RelayKeys.fingerprint(RelayKeys.b64UrlDecode(relayPub(context)));
         } catch (Exception e) {
             return "";
         }
     }
 
-    /** The DM key this profile's contact card carries (§5.1): one key
-     *  per profile, shown to whoever scans the card. */
-    public static String cardDmKey(Context c) {
-        return section(c, "relay").optString("cardDmKey", "");
+    public static String cardDmKey(Context context) {
+        return section(context, "relay").optString("cardDmKey", "");
     }
 
-    // ---- chat channels (v1.3) ----
-    //
-    // Group chats created or imported on this profile: [{name, key}]
-    // with key base64-standard. The channel id is derived from the key
-    // (RelayIds.chatChannelId); membership lives on the relay.
-
-    public static JSONArray chatChannels(Context c) {
-        JSONArray arr = load(c).optJSONArray("chats");
-        return arr != null ? arr : new JSONArray();
-    }
-
-    public static void addChatChannel(Context c, String name, String keyB64) {
+    public static byte[] encSeedBytes(Context context) {
         try {
-            JSONArray arr = chatChannels(c);
-            for (int i = 0; i < arr.length(); i++) {
-                if (keyB64.equals(arr.getJSONObject(i).optString("key"))) return;
+            byte[] bArrDecode = Base64.getDecoder().decode(section(context, "relay").optString("encSeed", ""));
+            if (bArrDecode.length == 32) {
+                return bArrDecode;
             }
-            JSONObject chat = new JSONObject();
-            chat.put("name", name == null || name.isEmpty() ? "Chat" : name);
-            chat.put("key", keyB64);
-            arr.put(chat);
-            load(c).put("chats", arr);
-            save(c);
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+        }
+        return RelayKeys.generateEnc()[0];
+    }
+
+    public static String encPub(Context context) {
+        String strOptString = section(context, "relay").optString("encPub", "");
+        if (!strOptString.isEmpty()) {
+            return strOptString;
+        }
+        byte[] bArrEncPublicFromPrivate = RelayKeys.encPublicFromPrivate(encSeedBytes(context));
+        return bArrEncPublicFromPrivate == null ? "" : RelayKeys.b64Url(bArrEncPublicFromPrivate);
+    }
+
+    public static JSONArray chatChannels(Context context) {
+        JSONArray jSONArrayOptJSONArray = load(context).optJSONArray("chats");
+        return jSONArrayOptJSONArray != null ? jSONArrayOptJSONArray : new JSONArray();
+    }
+
+    public static void addChatChannel(Context context, String str, String str2) {
+        try {
+            JSONArray jSONArrayChatChannels = chatChannels(context);
+            for (int i = 0; i < jSONArrayChatChannels.length(); i++) {
+                if (str2.equals(jSONArrayChatChannels.getJSONObject(i).optString("key"))) {
+                    return;
+                }
+            }
+            JSONObject jSONObject = new JSONObject();
+            if (str == null || str.isEmpty()) {
+                str = "Chat";
+            }
+            jSONObject.put(FinderChrome.SORT_NAME, str);
+            jSONObject.put("key", str2);
+            jSONArrayChatChannels.put(jSONObject);
+            load(context).put("chats", jSONArrayChatChannels);
+            save(context);
+        } catch (Exception e) {
         }
     }
 
-    /** The stored key for a chat:<fp> channel id, or "" if this
-     *  profile doesn't hold it. */
-    public static String chatKeyFor(Context c, String channelId) {
-        JSONArray arr = chatChannels(c);
-        for (int i = 0; i < arr.length(); i++) {
-            JSONObject chat = arr.optJSONObject(i);
-            if (chat == null) continue;
-            String key = chat.optString("key", "");
-            if (channelId.equals(RelayIds.chatChannelId(key))) return key;
+    public static String chatKeyFor(Context context, String str) {
+        JSONArray jSONArrayChatChannels = chatChannels(context);
+        for (int i = 0; i < jSONArrayChatChannels.length(); i++) {
+            JSONObject jSONObjectOptJSONObject = jSONArrayChatChannels.optJSONObject(i);
+            if (jSONObjectOptJSONObject != null) {
+                String strOptString = jSONObjectOptJSONObject.optString("key", "");
+                if (str.equals(RelayIds.chatChannelId(strOptString))) {
+                    return strOptString;
+                }
+            }
         }
         return "";
     }
 
-    /** The stored name exactly as typed, "" when none was ever
-     *  set. Unlike {@link #displayName}, this never substitutes
-     *  the "Someone" fallback — setup pre-fills from it so a
-     *  re-run shows the real stored value. */
-    public static String displayNameStored(Context c) {
-        return section(c, "mesh").optString("displayName", "");
+    public static String displayNameStored(Context context) {
+        return section(context, AudioKeyListenActivity.EXPECT_MESH).optString("displayName", "");
     }
 
-    public static String displayName(Context c) {
-        String n = section(c, "mesh").optString("displayName", "");
-        if (!n.isEmpty()) return n;
-        // Legacy: pre-v1.3 profiles kept the name in the (now unread)
-        // matrix section.
-        JSONObject mx = load(c).optJSONObject("matrix");
-        if (mx != null) {
-            n = mx.optString("displayName", "");
-            if (!n.isEmpty()) return n;
+    public static String displayName(Context context) {
+        String strOptString = section(context, AudioKeyListenActivity.EXPECT_MESH).optString("displayName", "");
+        if (!strOptString.isEmpty()) {
+            return strOptString;
+        }
+        JSONObject jSONObjectOptJSONObject = load(context).optJSONObject("matrix");
+        if (jSONObjectOptJSONObject != null) {
+            String strOptString2 = jSONObjectOptJSONObject.optString("displayName", "");
+            return !strOptString2.isEmpty() ? strOptString2 : "Someone";
         }
         return "Someone";
     }
 
-    /** One name for chat and walkie-talkie. */
-    public static void setDisplayName(Context c, String name) {
+    public static void setDisplayName(Context context, String str) {
         try {
-            section(c, "mesh").put("displayName", name);
-        } catch (Exception ignored) {
+            section(context, AudioKeyListenActivity.EXPECT_MESH).put("displayName", str);
+        } catch (Exception e) {
         }
-        save(c);
+        save(context);
     }
 
-    public static String meshKey(Context c) {
-        return section(c, "mesh").optString("key", "");
+    public static String meshKey(Context context) {
+        return section(context, AudioKeyListenActivity.EXPECT_MESH).optString("key", "");
     }
 
-    public static JSONArray contacts(Context c) {
-        JSONArray arr = load(c).optJSONArray("contacts");
-        return arr != null ? arr : new JSONArray();
+    public static CardDetails cardDetails(Context context) {
+        CardDetails cardDetailsFromJson = CardDetails.fromJson(section(context, "card"));
+        return cardDetailsFromJson == null ? new CardDetails("", null, "") : cardDetailsFromJson;
     }
 
-    public static void saveContacts(Context c, JSONArray contacts) {
-        try {
-            load(c).put("contacts", contacts);
-        } catch (Exception ignored) {
+    public static void setCardDetails(Context context, CardDetails cardDetails) {
+        if (cardDetails == null) {
+            cardDetails = new CardDetails("", null, "");
         }
-        save(c);
+        cardDetails.sanitized().putInto(section(context, "card"));
+        save(context);
     }
 
-    // ---- SMS remote control ----
-
-    public static boolean smsControlEnabled(Context c) {
-        return section(c, "smsControl").optBoolean("enabled", false);
+    public static JSONArray contacts(Context context) {
+        JSONArray jSONArrayOptJSONArray = load(context).optJSONArray("contacts");
+        return jSONArrayOptJSONArray != null ? jSONArrayOptJSONArray : new JSONArray();
     }
 
-    public static void setSmsControlEnabled(Context c, boolean on) {
+    public static void saveContacts(Context context, JSONArray jSONArray) {
         try {
-            section(c, "smsControl").put("enabled", on);
-        } catch (Exception ignored) {
+            load(context).put("contacts", jSONArray);
+        } catch (Exception e) {
         }
-        save(c);
+        save(context);
     }
 
-    /** The command secret is only ever stored as a SHA-256 hash. */
-    public static String smsSecretHash(Context c) {
-        return section(c, "smsControl").optString("secretHash", "");
+    public static boolean smsControlEnabled(Context context) {
+        return section(context, "smsControl").optBoolean("enabled", false);
     }
 
-    public static void setSmsSecret(Context c, String secret) {
+    public static void setSmsControlEnabled(Context context, boolean z) {
         try {
-            section(c, "smsControl").put("secretHash",
-                    secret == null || secret.isEmpty() ? "" : sha256Hex(secret));
-        } catch (Exception ignored) {
+            section(context, "smsControl").put("enabled", z);
+        } catch (Exception e) {
         }
-        save(c);
+        save(context);
     }
 
-    public static boolean smsSecretMatches(Context c, String candidate) {
-        String stored = smsSecretHash(c);
-        return !stored.isEmpty() && candidate != null
-                && stored.equals(sha256Hex(candidate));
+    public static String smsSecretHash(Context context) {
+        return section(context, "smsControl").optString("secretHash", "");
     }
 
-    public static String sha256Hex(String s) {
+    public static void setSmsSecret(Context context, String str) {
         try {
-            byte[] d = java.security.MessageDigest.getInstance("SHA-256")
-                    .digest(s.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            section(context, "smsControl").put("secretHash", (str == null || str.isEmpty()) ? "" : sha256Hex(str));
+        } catch (Exception e) {
+        }
+        save(context);
+    }
+
+    public static boolean smsSecretMatches(Context context, String str) {
+        String strSmsSecretHash = smsSecretHash(context);
+        return (strSmsSecretHash.isEmpty() || str == null || !strSmsSecretHash.equals(sha256Hex(str))) ? false : true;
+    }
+
+    public static String sha256Hex(String str) {
+        try {
+            byte[] bArrDigest = MessageDigest.getInstance("SHA-256").digest(str.getBytes(StandardCharsets.UTF_8));
             StringBuilder sb = new StringBuilder();
-            for (byte b : d) sb.append(String.format("%02x", b));
+            for (byte b : bArrDigest) {
+                sb.append(String.format("%02x", Byte.valueOf(b)));
+            }
             return sb.toString();
         } catch (Exception e) {
             return "";
         }
     }
 
-    /** Digits-only phone comparison key: last 10 digits when available. */
-    public static String phoneKey(String phone) {
-        if (phone == null) return "";
-        StringBuilder digits = new StringBuilder();
-        for (int i = 0; i < phone.length(); i++) {
-            char ch = phone.charAt(i);
-            if (ch >= '0' && ch <= '9') digits.append(ch);
+    public static String phoneKey(String str) {
+        if (str == null) {
+            return "";
         }
-        String d = digits.toString();
-        return d.length() > 10 ? d.substring(d.length() - 10) : d;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < str.length(); i++) {
+            char cCharAt = str.charAt(i);
+            if (cCharAt >= '0' && cCharAt <= '9') {
+                sb.append(cCharAt);
+            }
+        }
+        String string = sb.toString();
+        return string.length() > 10 ? string.substring(string.length() - 10) : string;
     }
 
-    /** Is this sender a contact flagged as a controller? */
-    public static boolean isController(Context c, String senderPhone) {
-        String key = phoneKey(senderPhone);
-        if (key.isEmpty()) return false;
-        for (JSONObject contact : contactList(c)) {
-            if (contact.optBoolean("controller", false)
-                    && key.equals(phoneKey(contact.optString("phone", "")))) {
+    public static boolean isController(Context context, String str) {
+        String strPhoneKey = phoneKey(str);
+        if (strPhoneKey.isEmpty()) {
+            return false;
+        }
+        for (JSONObject jSONObject : contactList(context)) {
+            if (jSONObject.optBoolean("controller", false) && strPhoneKey.equals(phoneKey(jSONObject.optString("phone", "")))) {
                 return true;
             }
         }
         return false;
     }
 
-    public static void setContactController(Context c, int index, boolean on) {
+    public static void setContactController(Context context, int i, boolean z) {
         try {
-            JSONArray arr = load(c).optJSONArray("contacts");
-            if (arr == null || index < 0 || index >= arr.length()) return;
-            arr.getJSONObject(index).put("controller", on);
-            save(c);
-        } catch (Exception ignored) {
+            JSONArray jSONArrayOptJSONArray = load(context).optJSONArray("contacts");
+            if (jSONArrayOptJSONArray != null && i >= 0 && i < jSONArrayOptJSONArray.length()) {
+                jSONArrayOptJSONArray.getJSONObject(i).put("controller", z);
+                save(context);
+            }
+        } catch (Exception e) {
         }
     }
 
-    // ---- walkie voice profiles (v1.11) ----
-    //
-    // A contact's low-data voice profile lives on the contact
-    // record as a nested "voice" object {"voice","pitch","rate"}
-    // inside profile.json, so it travels with the encrypted
-    // profile export like the rest of the contact. A voice NAME
-    // that isn't installed on the reading phone falls back to the
-    // system default voice (VoiceProfile.resolve), so an imported
-    // profile never breaks speech elsewhere. The profile is a
-    // synthetic stand-in chosen on this phone — never the
-    // person's real voice, never a clone.
-
-    /** The contact's voice profile, or the default when none is set
-     *  or the stored value is unreadable. Never null. */
-    public static VoiceProfile contactVoice(JSONObject contact) {
-        if (contact == null) return VoiceProfile.defaults();
-        JSONObject v = contact.optJSONObject("voice");
-        if (v == null) return VoiceProfile.defaults();
-        return VoiceProfile.parse(v.toString());
+    public static VoiceProfile contactVoice(JSONObject jSONObject) {
+        JSONObject jSONObjectOptJSONObject;
+        if (jSONObject != null && (jSONObjectOptJSONObject = jSONObject.optJSONObject(WalkieMode.STORE_VOICE)) != null) {
+            return VoiceProfile.parse(jSONObjectOptJSONObject.toString());
+        }
+        return VoiceProfile.defaults();
     }
 
-    public static void setContactVoice(Context c, int index, VoiceProfile p) {
+    public static void setContactVoice(Context context, int i, VoiceProfile voiceProfile) {
         try {
-            JSONArray arr = load(c).optJSONArray("contacts");
-            if (arr == null || index < 0 || index >= arr.length()) return;
-            arr.getJSONObject(index).put("voice",
-                    new JSONObject(p == null
-                            ? VoiceProfile.defaults().toJson() : p.toJson()));
-            save(c);
-        } catch (Exception ignored) {
+            JSONArray jSONArrayOptJSONArray = load(context).optJSONArray("contacts");
+            if (jSONArrayOptJSONArray != null && i >= 0 && i < jSONArrayOptJSONArray.length()) {
+                JSONObject jSONObject = jSONArrayOptJSONArray.getJSONObject(i);
+                if (voiceProfile == null) {
+                    voiceProfile = VoiceProfile.defaults();
+                }
+                jSONObject.put(WalkieMode.STORE_VOICE, new JSONObject(voiceProfile.toJson()));
+                save(context);
+            }
+        } catch (Exception e) {
         }
     }
 
-    /** Voice profile for a relay sender, by pubkey; default when
-     *  the sender isn't a contact or has no profile set. */
-    public static VoiceProfile voiceForSenderKey(Context c, String relayPub) {
-        JSONObject contact = ContactCard.byRelayKey(c, relayPub);
-        return contactVoice(contact);
+    public static VoiceProfile voiceForSenderKey(Context context, String str) {
+        return contactVoice(ContactCard.byRelayKey(context, str));
     }
 
-    /** Voice profile for a mesh/Bluetooth sender, by display name
-     *  (best-effort: those roads carry names, not keys); default
-     *  when no contact matches. */
-    public static VoiceProfile voiceForSenderName(Context c, String name) {
-        if (name != null && !name.isEmpty()) {
-            for (JSONObject contact : contactList(c)) {
-                if (name.equalsIgnoreCase(contact.optString("name", ""))) {
-                    return contactVoice(contact);
+    public static VoiceProfile voiceForSenderName(Context context, String str) {
+        if (str != null && !str.isEmpty()) {
+            for (JSONObject jSONObject : contactList(context)) {
+                if (str.equalsIgnoreCase(jSONObject.optString(FinderChrome.SORT_NAME, ""))) {
+                    return contactVoice(jSONObject);
                 }
             }
         }
         return VoiceProfile.defaults();
     }
 
-    /** Deletes the profile file and resets the in-memory copy. The SMS
-     *  WIPE command calls this (plus clearing runtime prefs). */
-    public static synchronized void wipe(Context c) {
+    public static synchronized void wipe(Context context) {
         try {
-            new java.io.File(c.getFilesDir(), FILE_NAME).delete();
-        } catch (Exception ignored) {
+            new File(context.getFilesDir(), FILE_NAME).delete();
+        } catch (Exception e) {
         }
         root = null;
     }
 
-    // ---- walkie-talkie channel bank ----
-    //
-    // The radio has BANK_SIZE numbered slots, like an FRS/GMRS radio.
-    // Every number always exists: unconfigured numbers are OPEN channels
-    // (any nearby device on the same number can join; the session key is
-    // a public per-number string, exactly like a real radio channel).
-    // Configuring a slot — label, PRIVATE mode with its own key and
-    // member contacts — is optional depth stored here. Two people's
-    // "channel 3" can be different groups because their slot keys differ,
-    // just like privacy codes on real radios.
-
-    public static final int BANK_SIZE = 50;
-
-    public static JSONArray channels(Context c) {
-        JSONArray arr = load(c).optJSONArray("channels");
-        return arr != null ? arr : new JSONArray();
+    public static JSONArray channels(Context context) {
+        JSONArray jSONArrayOptJSONArray = load(context).optJSONArray("channels");
+        return jSONArrayOptJSONArray != null ? jSONArrayOptJSONArray : new JSONArray();
     }
 
-    /** Configured slots only (unconfigured numbers are implicit). */
-    public static List<JSONObject> configuredSlots(Context c) {
-        List<JSONObject> out = new ArrayList<>();
-        JSONArray arr = channels(c);
-        for (int i = 0; i < arr.length(); i++) {
-            JSONObject slot = arr.optJSONObject(i);
-            if (slot != null) out.add(slot);
+    public static List<JSONObject> configuredSlots(Context context) {
+        ArrayList arrayList = new ArrayList();
+        JSONArray jSONArrayChannels = channels(context);
+        for (int i = 0; i < jSONArrayChannels.length(); i++) {
+            JSONObject jSONObjectOptJSONObject = jSONArrayChannels.optJSONObject(i);
+            if (jSONObjectOptJSONObject != null) {
+                arrayList.add(jSONObjectOptJSONObject);
+            }
         }
-        return out;
+        return arrayList;
     }
 
-    /** The effective slot for a number: its stored config, or the
-     *  factory default (open, unlabeled, no key, no room). */
-    public static JSONObject slot(Context c, int number) {
-        for (JSONObject s : configuredSlots(c)) {
-            if (s.optInt("number") == number) return s;
+    public static JSONObject slot(Context context, int i) {
+        for (JSONObject jSONObject : configuredSlots(context)) {
+            if (jSONObject.optInt(SubscriptionService.EXTRA_NUMBER) == i) {
+                return jSONObject;
+            }
         }
-        return defaultSlot(number);
+        return defaultSlot(i);
     }
 
-    public static JSONObject defaultSlot(int number) {
-        JSONObject s = new JSONObject();
+    public static JSONObject defaultSlot(int i) {
+        JSONObject jSONObject = new JSONObject();
         try {
-            s.put("number", number);
-            s.put("label", "");
-            s.put("mode", "open");
-            s.put("key", "");
-            s.put("members", new JSONArray());
-        } catch (Exception ignored) {
+            jSONObject.put(SubscriptionService.EXTRA_NUMBER, i);
+            jSONObject.put(AnnotatedPrivateKey.LABEL, "");
+            jSONObject.put("mode", AbstractCircuitBreaker.PROPERTY_NAME);
+            jSONObject.put("key", "");
+            jSONObject.put("members", new JSONArray());
+        } catch (Exception e) {
         }
-        return s;
+        return jSONObject;
     }
 
-    public static void saveSlot(Context c, JSONObject slot) {
+    public static void saveSlot(Context context, JSONObject jSONObject) {
         try {
-            JSONArray arr = channels(c);
-            JSONArray next = new JSONArray();
-            int n = slot.optInt("number");
-            boolean placed = false;
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject s = arr.getJSONObject(i);
-                if (s.optInt("number") == n) {
-                    next.put(slot);
-                    placed = true;
+            JSONArray jSONArrayChannels = channels(context);
+            JSONArray jSONArray = new JSONArray();
+            int iOptInt = jSONObject.optInt(SubscriptionService.EXTRA_NUMBER);
+            boolean z = false;
+            for (int i = 0; i < jSONArrayChannels.length(); i++) {
+                JSONObject jSONObject2 = jSONArrayChannels.getJSONObject(i);
+                if (jSONObject2.optInt(SubscriptionService.EXTRA_NUMBER) == iOptInt) {
+                    jSONArray.put(jSONObject);
+                    z = true;
                 } else {
-                    next.put(s);
+                    jSONArray.put(jSONObject2);
                 }
             }
-            if (!placed) next.put(slot);
-            load(c).put("channels", next);
-            save(c);
-        } catch (Exception ignored) {
-        }
-    }
-
-    /** Removes a slot's configuration — the number returns to open default. */
-    public static void resetSlot(Context c, int number) {
-        try {
-            JSONArray arr = channels(c);
-            JSONArray next = new JSONArray();
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject s = arr.getJSONObject(i);
-                if (s.optInt("number") != number) next.put(s);
+            if (!z) {
+                jSONArray.put(jSONObject);
             }
-            load(c).put("channels", next);
-            save(c);
-        } catch (Exception ignored) {
+            load(context).put("channels", jSONArray);
+            save(context);
+        } catch (Exception e) {
         }
     }
 
-    public static boolean isPrivate(JSONObject slot) {
-        return "private".equals(slot.optString("mode"));
-    }
-
-    /** Session identity shared by every transport: same number + same
-     *  key = same channel, on both sides of the online/offline line.
-     *  A slot that arrived by invite but had to move to a different
-     *  local number keeps the invite's identity in its "wireId" field,
-     *  so it still speaks as the same channel on every transport. */
-    public static String slotIdentity(JSONObject slot) {
-        String wire = slot.optString("wireId", "");
-        if (!wire.isEmpty()) return wire;
-        int n = slot.optInt("number");
-        if (!isPrivate(slot)) return "open:" + n;
-        String key = slot.optString("key", "");
-        String fp = "";
+    public static void resetSlot(Context context, int i) {
         try {
-            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
-                    .digest(key.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < 4; i++) sb.append(String.format("%02x", digest[i]));
-            fp = sb.toString();
-        } catch (Exception ignored) {
+            JSONArray jSONArrayChannels = channels(context);
+            JSONArray jSONArray = new JSONArray();
+            for (int i2 = 0; i2 < jSONArrayChannels.length(); i2++) {
+                JSONObject jSONObject = jSONArrayChannels.getJSONObject(i2);
+                if (jSONObject.optInt(SubscriptionService.EXTRA_NUMBER) != i) {
+                    jSONArray.put(jSONObject);
+                }
+            }
+            load(context).put("channels", jSONArray);
+            save(context);
+        } catch (Exception e) {
         }
-        return "priv:" + n + ":" + fp;
     }
 
-    /** The passphrase a local session runs on for this slot. */
-    public static String slotPassphrase(JSONObject slot) {
-        if (!isPrivate(slot)) return "control-open-" + slot.optInt("number");
-        return slot.optString("key", "");
+    public static boolean isPrivate(JSONObject jSONObject) {
+        if (PrivateWalkie271.isPublicOverrideFor(jSONObject)) {
+            return false;
+        }
+        return "private".equals(jSONObject.optString("mode"));
     }
 
-    public static String slotDisplayName(JSONObject slot) {
-        int n = slot.optInt("number");
-        String label = slot.optString("label", "");
-        return label.isEmpty() ? "Channel " + n : n + " — " + label;
+    public static String slotIdentity(JSONObject jSONObject) {
+        String string = "";
+        String strOptString = jSONObject.optString("wireId", "");
+        if (!strOptString.isEmpty()) {
+            return strOptString;
+        }
+        int iOptInt = jSONObject.optInt(SubscriptionService.EXTRA_NUMBER);
+        if (!isPrivate(jSONObject)) {
+            return "open:" + iOptInt;
+        }
+        try {
+            byte[] bArrDigest = MessageDigest.getInstance("SHA-256").digest(jSONObject.optString("key", "").getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 4; i++) {
+                sb.append(String.format("%02x", Byte.valueOf(bArrDigest[i])));
+            }
+            string = sb.toString();
+        } catch (Exception e) {
+        }
+        return "priv:" + iOptInt + ":" + string;
+    }
+
+    public static String slotPassphrase(JSONObject jSONObject) {
+        if (isPrivate(jSONObject)) {
+            return jSONObject.optString("key", "");
+        }
+        return "control-open-" + jSONObject.optInt(SubscriptionService.EXTRA_NUMBER);
+    }
+
+    public static String slotDisplayName(JSONObject jSONObject) {
+        int iOptInt = jSONObject.optInt(SubscriptionService.EXTRA_NUMBER);
+        String strOptString = jSONObject.optString(AnnotatedPrivateKey.LABEL, "");
+        return (strOptString.isEmpty() ? new StringBuilder().append("Channel ").append(iOptInt) : new StringBuilder().append(iOptInt).append(" — ").append(strOptString)).toString();
     }
 
     public static String newChannelKey() {
         return randomKeyB64();
     }
 
-    public static List<JSONObject> contactList(Context c) {
-        List<JSONObject> out = new ArrayList<>();
-        JSONArray arr = contacts(c);
-        for (int i = 0; i < arr.length(); i++) {
-            JSONObject contact = arr.optJSONObject(i);
-            if (contact != null) out.add(contact);
+    public static List<JSONObject> contactList(Context context) {
+        ArrayList arrayList = new ArrayList();
+        JSONArray jSONArrayContacts = contacts(context);
+        for (int i = 0; i < jSONArrayContacts.length(); i++) {
+            JSONObject jSONObjectOptJSONObject = jSONArrayContacts.optJSONObject(i);
+            if (jSONObjectOptJSONObject != null) {
+                arrayList.add(jSONObjectOptJSONObject);
+            }
         }
-        return out;
+        return arrayList;
     }
 }

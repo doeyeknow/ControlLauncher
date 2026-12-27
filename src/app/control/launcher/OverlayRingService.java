@@ -1,5 +1,7 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
+import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -7,436 +9,727 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.PixelFormat;
+import android.media.AudioManager;
+import android.net.Uri;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import java.util.Objects;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.IntUnaryOperator;
 
-/**
- * The overlay ring (v1.14): a foreground service that watches for
- * a stationary hold anywhere on screen (via the Deep-view bridge's
- * HOLD_WATCH stream) and opens the circle menu — the SAME
- * CircleMenuView the launcher uses, with the same sub-rings,
- * dwell, rotational paging, and release-to-open — as a
- * TYPE_APPLICATION_OVERLAY window centered on the hold point.
- *
- * The overlay is ADDITIVE, never a replacement: the in-launcher
- * long-press menu stays fully intact and works with Deep view
- * off and no overlay permission (see BUILD_NOTES). When the
- * in-launcher menu is already open, hold events are ignored —
- * the built-in menu owns that gesture. The overlay fires over
- * other apps, and over launcher surfaces the pager yields (the
- * WebView, the tuner), where the built-in menu never opens.
- *
- * Gating: the service runs only while the feature switch is on,
- * the overlay permission is granted, AND the bridge answers at
- * the required protocol version (v1.15.1: a stale bridge — one
- * that survived an APK upgrade running old code — answers PING
- * but has no HOLD_WATCH op, so starting the service against it
- * would just die again on every reconcile). {@link #reconcile}
- * enforces that from a background thread (bridge pings are
- * socket IO); it is called from Settings, from Deep view after
- * bridge start/stop, and after the overlay permission returns.
- * If the bridge dies, the watch ends and the service stops
- * itself — no crash, no prompt spam, and the Settings row says
- * plainly which gate failed (switch, permission, bridge not
- * running, or bridge too old) from the last fresh ping, never
- * from the service's liveness alone.
- *
- * The window is sized to the ring (plus a small margin) so
- * touches outside it pass through to the app underneath, with
- * FLAG_WATCH_OUTSIDE_TOUCH so a tap anywhere outside dismisses
- * the ring. Back dismisses too (the window takes focus while
- * the ring is up, and the wrapper consumes the key). The app
- * underneath may also fire its own long-press for the opening
- * hold — accepted by Adam. The opening gesture itself belongs
- * to the app underneath (its DOWN predates the window), so the
- * ring is driven by the next touch: lift, then tap or drag.
- *
- * A persistent notification is required for a foreground
- * service; it says the menu is watching and opens the launcher.
- */
 public class OverlayRingService extends Service {
-
-    private static final String CHANNEL_ID = "overlay-ring";
+    private static final String CHANNEL_ID = "control-background";
     private static final int NOTIF_ID = 5;
-
-    /** True while the service (and its watch) is alive. Read by
-     *  the Settings summary line. */
-    public static volatile boolean serviceAlive;
-
-    /** Last bridge state from a fresh ping (v1.15.1), set by
-     *  reconcile(). UNKNOWN until the first ping completes.
-     *  The Settings row reads this — never serviceAlive alone —
-     *  so a stale-but-running bridge is reported as stale, not
-     *  as "Deep view is not running". */
-    public static volatile BridgeGate.State lastBridgeState = BridgeGate.State.UNKNOWN;
-
-    /** Last bridge protocol version from a fresh ping (v1.15.1).
-     *  0 when no ping has completed or the bridge reported none. */
+    private static volatile OverlayRingService instance;
     public static volatile int lastBridgeVersion;
-
-    /** Watch-stage diagnostics (v1.43), read by {@link #statusLine2}:
-     *  when the watch last ended and why, when the last hold
-     *  arrived, and the last overlay-window failure. Never
-     *  coordinates. These exist because the ring's failure was
-     *  invisible: the gates could all pass while no hold ever
-     *  arrived or the window add silently failed. */
-    public static volatile String lastWatchEndReason = "";
-    public static volatile long lastWatchEndAtMs;
     public static volatile long lastHoldAtMs;
-    public static volatile String lastShowError = "";
-
-    /** Last bridge-side hold-watch diagnostics (v1.44), fetched
-     *  by reconcile() whenever the bridge is CURRENT. Null when
-     *  no fetch has succeeded (an old bridge, a failed fetch, or
-     *  the switch off) — the Settings line then falls back to
-     *  the v1.43 app-side-only wording. */
     public static volatile HoldWatchStatus lastHoldStatus;
-
+    public static volatile long lastWatchEndAtMs;
+    public static volatile boolean serviceAlive;
+    private GripSensorRing.Controller gripController;
+    private boolean gripOpenPending;
+    private boolean gripOpenedOverlay;
+    private CircleMenuView menu;
+    private FrameLayout overlayRoot;
+    private RingSearchBox searchBox;
+    private View slideStrip;
+    private OverlayRingSource source;
+    private float stripDownX;
+    private float stripDownY;
+    private boolean stripForwarding;
+    private Runnable stripLongPress;
     private HoldWatchClient watcher;
     private WindowManager windowManager;
-    private FrameLayout overlayRoot;
-    private CircleMenuView menu;
-    private OverlayRingSource source;
+    public static volatile BridgeGate.State lastBridgeState = BridgeGate.State.UNKNOWN;
+    public static volatile String lastWatchEndReason = "";
+    public static volatile String lastShowError = "";
+    private static final AtomicInteger controlUiResumedCount = new AtomicInteger();
+    private final Handler stripHandler = new Handler(Looper.getMainLooper());
+    private final Runnable overlayHostCloser = new OverlayRingService$$ExternalSyntheticLambda0(this);
 
-    // ---- static gating API ----
-
-    /** The feature switch (Settings). Default ON: the gates
-     *  below keep the feature inert until everything it needs
-     *  is ready, and granting the overlay permission is the
-     *  effective opt-in. */
-    public static boolean switchOn(Context c) {
-        return Prefs.get(c).getBoolean(Prefs.KEY_OVERLAY_RING_ON, true);
+    public static void controlUiResumed() {
+        controlUiResumedCount.incrementAndGet();
+        OverlayRingService overlayRingService = instance;
+        if (overlayRingService != null) {
+            Handler handler = overlayRingService.stripHandler;
+            Objects.requireNonNull(overlayRingService);
+            handler.post(new OverlayRingService$$ExternalSyntheticLambda2(overlayRingService));
+        }
     }
 
-    public static boolean overlayGranted(Context c) {
+    public static void controlUiPaused() {
+        controlUiResumedCount.updateAndGet(new IntUnaryOperator() { // from class: app.control.launcher.OverlayRingService$$ExternalSyntheticLambda3
+            @Override // java.util.function.IntUnaryOperator
+            public final int applyAsInt(int i) {
+                return Math.max(0, i - 1);
+            }
+        });
+        OverlayRingService overlayRingService = instance;
+        if (overlayRingService != null) {
+            Handler handler = overlayRingService.stripHandler;
+            Objects.requireNonNull(overlayRingService);
+            handler.post(new OverlayRingService$$ExternalSyntheticLambda2(overlayRingService));
+        }
+    }
+
+    private static boolean controlUiForeground() {
+        return controlUiResumedCount.get() > 0 || MainActivity.launcherForeground;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void applyStripVisibility() {
+        if (switchOn(this) && this.overlayRoot == null && !controlUiForeground()) {
+            addSlideStrip();
+        } else {
+            removeSlideStrip();
+        }
+    }
+
+    public static boolean switchOn(Context context) {
+        return Prefs.get(context).getBoolean(Prefs.KEY_OVERLAY_RING_ON, false);
+    }
+
+    public static boolean ringOverAppsOn(Context context) {
+        return Prefs.get(context).getBoolean(Prefs.KEY_RING_OVER_APPS_ON, true);
+    }
+
+    public static void setRingOverAppsOn(Context context, boolean z) {
+        Prefs.get(context).edit().putBoolean(Prefs.KEY_RING_OVER_APPS_ON, z).apply();
+    }
+
+    public static boolean gripRingWanted(Context context) {
+        return ringOverAppsOn(context) && GripSensorRing.enabled(context) && GripSensorRing.findSensor(context) != null;
+    }
+
+    public static String ringOverAppsStateLine(Context context) {
+        if (!ringOverAppsOn(context)) {
+            return "Off — grip opens the ring only inside Control";
+        }
+        if (GripSensorRing.findSensor(context) == null) {
+            return "On, but no grip sensor is exposed on this device";
+        }
+        if (!GripSensorRing.enabled(context)) {
+            return "On, but Grip to open ring is off";
+        }
+        if (!overlayGranted(context)) {
+            return "Needs Display over other apps permission — tap the row below";
+        }
+        if (serviceAlive) {
+            return "On — grip the frame in any app to open the ring";
+        }
+        return "On — waiting for the ring service to start";
+    }
+
+    public static boolean overlayGranted(Context context) {
         try {
-            return Settings.canDrawOverlays(c);
+            return Settings.canDrawOverlays(context);
         } catch (Exception e) {
             return false;
         }
     }
 
-    /** The Settings summary line: one honest sentence about why
-     *  the menu is or is not watching. Synchronous — it reads
-     *  the switch, the permission, the last fresh ping's bridge
-     *  state, and the service's liveness, never the network or
-     *  a socket. The bridge state comes from reconcile()'s ping
-     *  (UNKNOWN until the first one completes), so a stale
-     *  bridge is named as stale instead of misreported as
-     *  "Deep view is not running". */
-    public static String stateLine(Context c) {
-        return BridgeGate.stateLine(switchOn(c), overlayGranted(c),
-                lastBridgeState, serviceAlive);
+    public static String stateLine(Context context) {
+        return BridgeGate.stateLine(switchOn(context), overlayGranted(context), lastBridgeState, serviceAlive);
     }
 
-    /**
-     * Second Settings line (v1.43, extended v1.44): which stage
-     * of the hold-anywhere path last failed, if any. Empty when
-     * the switch is off (the stages are stale noise then). With
-     * bridge-side diagnostics (v10 bridge), the line names the
-     * picked device and the frame/hold counts, so a dead stream,
-     * a parser that never fires, and a dropped hold tell apart;
-     * without them it keeps the v1.43 app-side wording. The
-     * composition lives in {@link HoldWatchStatus} (pure Java,
-     * harness-pinned). No coordinates, ever.
-     */
-    public static String statusLine2(Context c) {
-        return HoldWatchStatus.formatLine(switchOn(c), serviceAlive,
-                lastWatchEndReason, lastWatchEndAtMs, lastHoldAtMs,
-                lastShowError, lastHoldStatus,
-                android.os.SystemClock.elapsedRealtime());
+    public static String statusLine2(Context context) {
+        return HoldWatchStatus.formatLine(switchOn(context), serviceAlive, lastWatchEndReason, lastWatchEndAtMs, lastHoldAtMs, lastShowError, lastHoldStatus, SystemClock.elapsedRealtime());
     }
 
-    /**
-     * Enforce the gating: start the service when the switch is
-     * on, the overlay permission is granted, and the bridge
-     * answers at the required version; stop it otherwise. Runs
-     * on a background thread (the bridge ping is socket IO) and
-     * is safe to call often — starting an already-running
-     * service is a no-op, and stopping a stopped one is too.
-     * The optional callback runs on the main thread after the
-     * ping, so a visible screen can re-render its summary from
-     * the fresh bridge state.
-     */
     public static void reconcile(Context context) {
         reconcile(context, null);
     }
 
-    public static void reconcile(Context context, Runnable onPingDone) {
-        final Context app = context.getApplicationContext();
-        new Thread(() -> {
-            // One fresh ping every reconcile, even when the
-            // switch/permission gates already fail: the row
-            // must name the bridge state honestly (stale vs
-            // not running) from a fresh check, not from the
-            // service's liveness alone.
-            ShellBridgeClient.Response ping = ShellBridgeClient.ping(app);
-            int version = ping.bridgeVersion;
-            BridgeGate.State bridge = BridgeGate.classify(ping.ok, version);
-            lastBridgeState = bridge;
-            lastBridgeVersion = version;
-            // Bridge-side hold-watch diagnostics (v1.44): one
-            // more local-socket round trip, only when the
-            // switch is on and the bridge is CURRENT (v10+),
-            // which is exactly when the op exists. A v9 bridge
-            // would refuse it, so it is never asked. The fetch
-            // runs before the ping-done callback below, so a
-            // visible screen re-renders from fresh data.
-            if (switchOn(app) && bridge == BridgeGate.State.CURRENT) {
-                try {
-                    ShellBridgeClient.Response st =
-                            ShellBridgeClient.holdWatchStatus(app);
-                    lastHoldStatus = st.ok
-                            ? HoldWatchStatus.parse(st.text) : null;
-                } catch (Exception ignored) {
-                    lastHoldStatus = null;
-                }
-            } else {
-                lastHoldStatus = null;
-            }
-            boolean want = BridgeGate.wantService(
-                    switchOn(app), overlayGranted(app), bridge);
-            Intent intent = new Intent(app, OverlayRingService.class);
-            if (want) {
-                try {
-                    app.startForegroundService(intent);
-                } catch (Exception ignored) {
-                    // Foreground starts from the background are
-                    // restricted in some states; the next
-                    // reconcile (Settings resume, Deep view)
-                    // retries. Nothing is lost: the in-launcher
-                    // menu always works.
-                }
-            } else {
-                try {
-                    app.stopService(intent);
-                } catch (Exception ignored) {
-                }
-            }
-            if (onPingDone != null) {
-                new android.os.Handler(
-                        android.os.Looper.getMainLooper()).post(onPingDone);
+    public static void reconcile(Context context, final Runnable runnable) {
+        final Context applicationContext = context.getApplicationContext();
+        new Thread(new Runnable() { // from class: app.control.launcher.OverlayRingService$$ExternalSyntheticLambda4
+            @Override // java.lang.Runnable
+            public final void run() {
+                OverlayRingService.lambda$reconcile$1(applicationContext, runnable);
             }
         }, "overlay-ring-reconcile").start();
     }
 
-    /** Deep-link to the overlay-permission screen for Control. */
-    public static Intent overlaySettingsIntent(Context c) {
-        Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                android.net.Uri.parse("package:" + c.getPackageName()));
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        return i;
+    static /* synthetic */ void lambda$reconcile$1(Context context, Runnable runnable) {
+        ShellBridgeClient.Response responsePing = ShellBridgeClient.ping(context);
+        int i = responsePing.bridgeVersion;
+        BridgeGate.State stateClassify = BridgeGate.classify(responsePing.ok, i);
+        lastBridgeState = stateClassify;
+        lastBridgeVersion = i;
+        if (switchOn(context) && stateClassify == BridgeGate.State.CURRENT) {
+            try {
+                ShellBridgeClient.Response responseHoldWatchStatus = ShellBridgeClient.holdWatchStatus(context);
+                lastHoldStatus = responseHoldWatchStatus.ok ? HoldWatchStatus.parse(responseHoldWatchStatus.text) : null;
+            } catch (Exception e) {
+                lastHoldStatus = null;
+            }
+        } else {
+            lastHoldStatus = null;
+        }
+        boolean z = overlayGranted(context) && (switchOn(context) || gripRingWanted(context));
+        Intent intent = new Intent(context, (Class<?>) OverlayRingService.class);
+        if (z) {
+            try {
+                context.startForegroundService(intent);
+            } catch (Exception e2) {
+                lastShowError = "Service start: " + e2.getClass().getSimpleName();
+                OwnLog.log(context, "Hold-anywhere menu", "Service start failed: " + e2.getClass().getSimpleName());
+            }
+        } else {
+            try {
+                context.stopService(intent);
+            } catch (Exception e3) {
+            }
+        }
+        if (runnable != null) {
+            new Handler(Looper.getMainLooper()).post(runnable);
+        }
     }
 
-    // ---- service lifecycle ----
+    public static Intent overlaySettingsIntent(Context context) {
+        Intent intent = new Intent("android.settings.action.MANAGE_OVERLAY_PERMISSION", Uri.parse("package:" + context.getPackageName()));
+        intent.addFlags(268435456);
+        return intent;
+    }
 
-    @Override
+    @Override // android.app.Service
     public void onCreate() {
         super.onCreate();
+        instance = this;
         serviceAlive = true;
-        startForeground(NOTIF_ID, buildNotification());
-        windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
-        source = new OverlayRingSource(this);
-        watcher = new HoldWatchClient(this, new HoldWatchClient.Callback() {
-            @Override public void onHold(float xPx, float yPx) {
-                onHoldDetected(xPx, yPx);
+        startForeground(5, buildNotification());
+        this.windowManager = (WindowManager) getSystemService("window");
+        InstalledApps.preload(this);
+        this.source = new OverlayRingSource(this);
+        this.source.setLeafChosenListener(new OverlayRingService$$ExternalSyntheticLambda0(this));
+        this.watcher = new HoldWatchClient(this, new HoldWatchClient.Callback() { // from class: app.control.launcher.OverlayRingService.1
+            @Override // app.control.launcher.HoldWatchClient.Callback
+            public void onHold(float f, float f2) {
+                OverlayRingService.this.onHoldDetected(f, f2);
             }
 
-            @Override public void onEnded(String reason) {
-                // The bridge died, refused, or errored: the
-                // feature simply stops. The Settings row reports
-                // it; the next reconcile restarts the watch when
-                // the bridge is back.
-                lastWatchEndReason = reason == null ? "" : reason;
-                lastWatchEndAtMs = android.os.SystemClock.elapsedRealtime();
-                OwnLog.log(OverlayRingService.this, "Hold-anywhere menu",
-                        "Watch ended: " + reason);
-                stopSelf();
+            @Override // app.control.launcher.HoldWatchClient.Callback
+            public void onEnded(String str) {
+                OverlayRingService.lastWatchEndReason = str == null ? "" : str;
+                OverlayRingService.lastWatchEndAtMs = SystemClock.elapsedRealtime();
+                OwnLog.log(OverlayRingService.this, "Hold-anywhere menu", "Watch ended: " + str);
             }
         });
-        watcher.start();
-        OwnLog.log(this, "Hold-anywhere menu", "Watch started (Deep view bridge)");
+        this.gripController = new GripSensorRing.Controller(this, new Runnable() { // from class: app.control.launcher.OverlayRingService$$ExternalSyntheticLambda5
+            @Override // java.lang.Runnable
+            public final void run() {
+                OverlayRingService.this.openRingFromGrip();
+            }
+        }, new Runnable() { // from class: app.control.launcher.OverlayRingService$$ExternalSyntheticLambda6
+            @Override // java.lang.Runnable
+            public final void run() {
+                OverlayRingService.this.selectRingFromGripRelease();
+            }
+        }, null);
+        refreshModes();
     }
 
-    @Override
-    public int onStartCommand(Intent intent, int flags, int startId) {
-        return START_STICKY;
+    private void refreshModes() {
+        boolean zSwitchOn = switchOn(this);
+        boolean z = gripRingWanted(this) && overlayGranted(this);
+        if (this.watcher != null) {
+            if (zSwitchOn && lastBridgeState == BridgeGate.State.CURRENT) {
+                this.watcher.start();
+            } else {
+                this.watcher.stop();
+            }
+        }
+        if (zSwitchOn) {
+            applyStripVisibility();
+        } else {
+            removeSlideStrip();
+        }
+        if (this.gripController != null) {
+            if (z) {
+                this.gripController.start(false);
+            } else {
+                this.gripController.stop();
+                this.gripOpenedOverlay = false;
+                this.gripOpenPending = false;
+            }
+        }
+        updateNotification();
     }
 
-    @Override
+    @Override // android.app.Service
+    public int onStartCommand(Intent intent, int i, int i2) {
+        refreshModes();
+        return 1;
+    }
+
+    @Override // android.app.Service
     public IBinder onBind(Intent intent) {
         return null;
     }
 
-    @Override
+    @Override // android.app.Service
     public void onDestroy() {
-        if (watcher != null) {
-            watcher.stop();
-            watcher = null;
+        if (this.gripController != null) {
+            this.gripController.stop();
+            this.gripController = null;
+        }
+        if (this.watcher != null) {
+            this.watcher.stop();
+            this.watcher = null;
         }
         hideOverlay();
+        removeSlideStrip();
+        if (instance == this) {
+            instance = null;
+        }
         serviceAlive = false;
         try {
-            stopForeground(STOP_FOREGROUND_REMOVE);
-        } catch (Exception ignored) {
+            stopForeground(1);
+        } catch (Exception e) {
         }
         super.onDestroy();
     }
 
-    // ---- the overlay ----
-
-    private void onHoldDetected(float xPx, float yPx) {
-        // No coordinates are logged or stored — only the fact
-        // that a hold arrived, and when.
-        lastHoldAtMs = android.os.SystemClock.elapsedRealtime();
-        if (overlayRoot != null) return; // one ring at a time
-        if (CircleMenuView.isAnyMenuOpen()) return; // the built-in menu owns it
-        showOverlay(xPx, yPx);
+    /* JADX INFO: Access modifiers changed from: private */
+    public void openRingFromGrip() {
+        try {
+            if (!GripDisplayService.shouldSuppressRingOpen() && serviceAlive && !MainActivity.launcherForeground && gripRingWanted(this) && overlayGranted(this) && this.overlayRoot == null && !RecentsKeyService.ringShowing && !CircleMenuView.isAnyMenuOpen()) {
+                KeyguardManager keyguardManager = (KeyguardManager) getSystemService(KeyguardManager.class);
+                if ((keyguardManager == null || !keyguardManager.isKeyguardLocked()) && !Prefs.get(this).getBoolean(Prefs.KEY_APP_LOCKED, false) && !PowerSaver.isActive(this) && !CallActivity.inCall()) {
+                    AudioManager audioManager = (AudioManager) getSystemService(AudioManager.class);
+                    if (audioManager != null && (audioManager.getMode() == 2 || audioManager.getMode() == 3)) {
+                        return;
+                    }
+                    DisplayMetrics displayMetrics = getResources().getDisplayMetrics();
+                    this.gripOpenedOverlay = true;
+                    this.gripOpenPending = true;
+                    showOverlay(displayMetrics.widthPixels / 2.0f, displayMetrics.heightPixels * 0.62f, false);
+                    if (this.overlayRoot == null) {
+                        this.gripOpenedOverlay = false;
+                        this.gripOpenPending = false;
+                    }
+                }
+            }
+        } catch (Throwable th) {
+            this.gripOpenedOverlay = false;
+            this.gripOpenPending = false;
+        }
     }
 
-    private void showOverlay(float xPx, float yPx) {
+    /* JADX INFO: Access modifiers changed from: private */
+    public void selectRingFromGripRelease() {
+        boolean z = this.gripOpenedOverlay;
+        boolean z2 = this.gripOpenPending;
+        this.gripOpenedOverlay = false;
+        this.gripOpenPending = false;
+        if (!z || MainActivity.launcherForeground) {
+            return;
+        }
         try {
-            DisplayMetrics dm = getResources().getDisplayMetrics();
-            int screenW = dm.widthPixels;
-            int screenH = dm.heightPixels;
-            // The window is the ring plus a margin: big enough
-            // that a tap just outside the ring lands in the
-            // window (and dismisses), small enough that the rest
-            // of the screen stays the app underneath's.
-            int reach = Ui.dp(this, RingMath.RING_RADIUS_DP + RingMath.ITEM_RADIUS_DP + 8);
-            int half = reach + Ui.dp(this, 12);
-            int size = half * 2;
-            int left = (int) Math.max(0,
-                    Math.min(Math.max(0, screenW - size), xPx - half));
-            int top = (int) Math.max(0, Math.min(Math.max(0, screenH - size), yPx - half));
-            final float centerX = xPx - left;
-            final float centerY = yPx - top;
-
-            OverlayRoot root = new OverlayRoot(this);
-            root.setLayoutParams(new ViewGroup.LayoutParams(size, size));
-            menu = new CircleMenuView(this);
-            menu.setListener(new CircleMenuView.Listener() {
-                @Override public void onChoose(int item) {
+            if (this.overlayRoot != null && this.menu != null) {
+                if (z2 && !this.menu.isOpen()) {
                     hideOverlay();
-                    OverlayRingSource.openMainDestination(
-                            OverlayRingService.this, item);
+                } else if (this.menu.isOpen() && this.menu.hostedBy(this.overlayRoot)) {
+                    this.menu.gripReleaseSelect();
+                }
+            }
+        } catch (Throwable th) {
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void onHoldDetected(float f, float f2) {
+        onHoldDetected(f, f2, false);
+    }
+
+    private void onHoldDetected(float f, float f2, boolean z) {
+        lastHoldAtMs = SystemClock.elapsedRealtime();
+        if (this.overlayRoot != null || RecentsKeyService.ringShowing || CircleMenuView.isAnyMenuOpen()) {
+            return;
+        }
+        showOverlay(f, f2, z);
+    }
+
+    private void showOverlay(final float f, final float f2, final boolean z) {
+        String str = "";
+        try {
+            DisplayMetrics displayMetrics = getResources().getDisplayMetrics();
+            int i = displayMetrics.widthPixels;
+            int i2 = displayMetrics.heightPixels;
+            final OverlayRoot overlayRoot = new OverlayRoot(this);
+            overlayRoot.setLayoutParams(new ViewGroup.LayoutParams(i, i2));
+            this.menu = CircleMenuView.shared(this);
+            this.menu.attachTo(overlayRoot, this.overlayHostCloser);
+            this.menu.setListener(new CircleMenuView.Listener() { // from class: app.control.launcher.OverlayRingService.2
+                @Override // app.control.launcher.CircleMenuView.Listener
+                public void onChoose(int i3) {
+                    OverlayRingService.this.hideOverlay();
+                    OverlayRingSource.openMainDestination(OverlayRingService.this, i3);
                 }
 
-                @Override public void onDismiss() {
-                    hideOverlay();
+                @Override // app.control.launcher.CircleMenuView.Listener
+                public void onDismiss() {
+                    OverlayRingService.this.hideOverlay();
                 }
             });
-            menu.setSource(source);
-            root.addView(menu, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT));
-            overlayRoot = root;
+            this.menu.setSource(this.source);
+            this.menu.setOutsideTouchDismisses(true);
+            this.menu.setWalkieHost(null);
+            if (WalkiePage.ringInstance != null) {
+                this.menu.setWalkieHost(new CircleMenuView.WalkieHost() { // from class: app.control.launcher.OverlayRingService.3
+                    private WalkiePage engine() {
+                        return WalkiePage.ringInstance;
+                    }
 
-            WindowManager.LayoutParams params = new WindowManager.LayoutParams(
-                    size, size,
-                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                            | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
-                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                    PixelFormat.TRANSLUCENT);
-            params.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
-            params.x = left;
-            params.y = top;
-            windowManager.addView(root, params);
-            lastShowError = ""; // a good add clears a stale failure
-            root.requestFocus();
-            // After layout the view's own bounds are real, so the
-            // ring clamps against the window — never the 0x0
-            // first-open trap (see CircleMenuView.showAt).
-            root.post(() -> {
-                if (menu != null) menu.showAt(centerX, centerY);
+                    @Override // app.control.launcher.CircleMenuView.WalkieHost
+                    public int currentChannel() {
+                        WalkiePage walkiePageEngine = engine();
+                        if (walkiePageEngine == null) {
+                            return 1;
+                        }
+                        return walkiePageEngine.currentChannelNumber();
+                    }
+
+                    @Override // app.control.launcher.CircleMenuView.WalkieHost
+                    public void tune(int i3) {
+                        WalkiePage walkiePageEngine = engine();
+                        if (walkiePageEngine != null) {
+                            walkiePageEngine.tuneToChannel(i3);
+                        }
+                    }
+
+                    @Override // app.control.launcher.CircleMenuView.WalkieHost
+                    public void setRingActive(boolean z2) {
+                        WalkiePage walkiePageEngine = engine();
+                        if (walkiePageEngine != null) {
+                            walkiePageEngine.setRingActive(z2);
+                        }
+                    }
+
+                    @Override // app.control.launcher.CircleMenuView.WalkieHost
+                    public void pttDown() {
+                        WalkiePage walkiePageEngine = engine();
+                        if (walkiePageEngine != null) {
+                            walkiePageEngine.pressRingPtt();
+                        }
+                    }
+
+                    @Override // app.control.launcher.CircleMenuView.WalkieHost
+                    public void pttUp() {
+                        WalkiePage walkiePageEngine = engine();
+                        if (walkiePageEngine != null) {
+                            walkiePageEngine.releaseRingPtt();
+                        }
+                    }
+
+                    @Override // app.control.launcher.CircleMenuView.WalkieHost
+                    public boolean isTalking() {
+                        WalkiePage walkiePageEngine = engine();
+                        return walkiePageEngine != null && walkiePageEngine.isRingTalking();
+                    }
+
+                    @Override // app.control.launcher.CircleMenuView.WalkieHost
+                    public void showChannelSettings(int i3) {
+                        OverlayRingService.this.hideOverlay();
+                        Intent intent = new Intent(OverlayRingService.this, (Class<?>) MainActivity.class);
+                        intent.addFlags(268435456);
+                        intent.putExtra(MainActivity.EXTRA_WALKIE_SETTINGS, i3);
+                        OverlayRingService.this.startActivity(intent);
+                    }
+
+                    @Override // app.control.launcher.CircleMenuView.WalkieHost
+                    public String lcdRoadLine() {
+                        WalkiePage walkiePageEngine = engine();
+                        return walkiePageEngine == null ? "" : walkiePageEngine.lcdRoadLine();
+                    }
+
+                    @Override // app.control.launcher.CircleMenuView.WalkieHost
+                    public String lcdModeLine() {
+                        WalkiePage walkiePageEngine = engine();
+                        return walkiePageEngine == null ? "" : walkiePageEngine.lcdModeLine();
+                    }
+
+                    @Override // app.control.launcher.CircleMenuView.WalkieHost
+                    public String lcdBadgeLine() {
+                        WalkiePage walkiePageEngine = engine();
+                        return walkiePageEngine == null ? "" : walkiePageEngine.lcdBadgeLine();
+                    }
+
+                    @Override // app.control.launcher.CircleMenuView.WalkieHost
+                    public String lcdTickerText() {
+                        WalkiePage walkiePageEngine = engine();
+                        return walkiePageEngine == null ? "" : walkiePageEngine.lcdTickerText();
+                    }
+
+                    @Override // app.control.launcher.CircleMenuView.WalkieHost
+                    public boolean lcdTickerScroll() {
+                        WalkiePage walkiePageEngine = engine();
+                        return walkiePageEngine != null && walkiePageEngine.lcdTickerScroll();
+                    }
+                });
+            }
+            this.searchBox = new RingSearchBox(this, this.menu, new OverlayRingService$$ExternalSyntheticLambda0(this));
+            this.searchBox.attachTo(overlayRoot);
+            this.overlayRoot = overlayRoot;
+            WindowManager.LayoutParams layoutParams = new WindowManager.LayoutParams(i, i2, 2038, 262432, -3);
+            layoutParams.gravity = 8388659;
+            layoutParams.softInputMode = 16;
+            layoutParams.x = 0;
+            layoutParams.y = 0;
+            this.windowManager.addView(overlayRoot, layoutParams);
+            lastShowError = "";
+            overlayRoot.requestFocus();
+            overlayRoot.post(new Runnable() { // from class: app.control.launcher.OverlayRingService$$ExternalSyntheticLambda1
+                @Override // java.lang.Runnable
+                public final void run() {
+                    OverlayRingService.this.lambda$showOverlay$2(overlayRoot, z, f, f2);
+                }
             });
         } catch (Exception e) {
-            // Overlay permission revoked mid-run, or the window
-            // was rejected: drop the ring, keep watching. The
-            // next reconcile stops the service if the permission
-            // is really gone. The failure is logged and recorded
-            // (v1.43) — a silently rejected window was
-            // indistinguishable from a dead watch.
-            String err = e.getClass().getSimpleName()
-                    + (e.getMessage() == null ? "" : ": " + e.getMessage());
-            if (err.length() > 120) err = err.substring(0, 120);
-            lastShowError = err;
-            OwnLog.log(this, "Hold-anywhere menu",
-                    "Overlay window failed: " + err);
+            String simpleName = e.getClass().getSimpleName();
+            if (e.getMessage() != null) {
+                str = ": " + e.getMessage();
+            }
+            String strSubstring = simpleName + str;
+            if (strSubstring.length() > 120) {
+                strSubstring = strSubstring.substring(0, Voicemail.MAX_SECONDS);
+            }
+            lastShowError = strSubstring;
+            OwnLog.log(this, "Hold-anywhere menu", "Overlay window failed: " + strSubstring);
             hideOverlay();
         }
     }
 
-    private void hideOverlay() {
-        if (overlayRoot != null && windowManager != null) {
-            try {
-                windowManager.removeView(overlayRoot);
-            } catch (Exception ignored) {
-            }
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$showOverlay$2(OverlayRoot overlayRoot, boolean z, float f, float f2) {
+        if (this.menu == null || this.overlayRoot != overlayRoot) {
+            return;
         }
-        if (menu != null) menu.close();
-        overlayRoot = null;
-        menu = null;
+        if (z) {
+            this.menu.showAtHeld(f, f2);
+        } else {
+            this.menu.showAt(f, f2);
+        }
+        if (this.gripOpenedOverlay) {
+            this.gripOpenPending = false;
+        }
     }
 
-    /** The overlay's root view: consumes Back (up one ring
-     *  level, then dismiss) and dismisses on any touch outside
-     *  the window (which still reaches the app underneath). */
-    private final class OverlayRoot extends FrameLayout {
-        OverlayRoot(Context c) {
-            super(c);
+    private void addSlideStrip() {
+        if (this.slideStrip != null || this.windowManager == null) {
+            return;
+        }
+        try {
+            View view = new View(this);
+            int dimensionPixelSize = 0;
+            view.setBackgroundColor(0);
+            view.setOnTouchListener(new View.OnTouchListener() { // from class: app.control.launcher.OverlayRingService$$ExternalSyntheticLambda8
+                @Override // android.view.View.OnTouchListener
+                public final boolean onTouch(View view2, MotionEvent motionEvent) {
+                    return OverlayRingService.this.lambda$addSlideStrip$4(view2, motionEvent);
+                }
+            });
+            try {
+                int identifier = getResources().getIdentifier("navigation_bar_height", "dimen", "android");
+                if (identifier > 0) {
+                    dimensionPixelSize = getResources().getDimensionPixelSize(identifier);
+                }
+            } catch (Exception e) {
+            }
+            WindowManager.LayoutParams layoutParams = new WindowManager.LayoutParams(-1, Ui.dp(this, 56.0f) + dimensionPixelSize, 2038, 264, -3);
+            layoutParams.gravity = 80;
+            this.windowManager.addView(view, layoutParams);
+            this.slideStrip = view;
+        } catch (Exception e2) {
+            lastShowError = "Slide strip: " + e2.getClass().getSimpleName();
+            OwnLog.log(this, "Hold-anywhere menu", "Slide strip failed: " + e2.getClass().getSimpleName());
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ boolean lambda$addSlideStrip$4(View view, MotionEvent motionEvent) {
+        switch (motionEvent.getActionMasked()) {
+            case 0:
+                final float rawX = motionEvent.getRawX();
+                final float rawY = motionEvent.getRawY();
+                this.stripDownX = rawX;
+                this.stripDownY = rawY;
+                this.stripForwarding = false;
+                this.stripLongPress = new Runnable() { // from class: app.control.launcher.OverlayRingService$$ExternalSyntheticLambda7
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        OverlayRingService.this.lambda$addSlideStrip$3(rawX, rawY);
+                    }
+                };
+                this.stripHandler.postDelayed(this.stripLongPress, 450L);
+                break;
+            case 1:
+            case 3:
+                if (this.stripLongPress != null) {
+                    this.stripHandler.removeCallbacks(this.stripLongPress);
+                    this.stripLongPress = null;
+                }
+                if (this.stripForwarding) {
+                    this.stripForwarding = false;
+                    forwardToMenu(motionEvent);
+                    if (this.overlayRoot != null) {
+                        removeSlideStrip();
+                    }
+                }
+                break;
+            case 2:
+                if (this.stripForwarding) {
+                    forwardToMenu(motionEvent);
+                } else if (this.stripLongPress != null) {
+                    float rawX2 = motionEvent.getRawX() - this.stripDownX;
+                    float rawY2 = motionEvent.getRawY() - this.stripDownY;
+                    if (Math.abs(rawX2) > Ui.dp(this, 36.0f) || Math.abs(rawY2) > Ui.dp(this, 36.0f)) {
+                        this.stripHandler.removeCallbacks(this.stripLongPress);
+                        this.stripLongPress = null;
+                    }
+                }
+                break;
+        }
+        return true;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$addSlideStrip$3(float f, float f2) {
+        this.stripLongPress = null;
+        this.stripForwarding = true;
+        onHoldDetected(f, f2, true);
+        if (this.overlayRoot == null) {
+            this.stripForwarding = false;
+        }
+    }
+
+    private void forwardToMenu(MotionEvent motionEvent) {
+        if (this.menu == null) {
+            return;
+        }
+        MotionEvent motionEventObtain = MotionEvent.obtain(motionEvent);
+        motionEventObtain.setLocation(motionEvent.getRawX(), motionEvent.getRawY());
+        this.menu.onMenuTouch(motionEventObtain);
+        motionEventObtain.recycle();
+    }
+
+    private void removeSlideStrip() {
+        if (this.stripLongPress != null) {
+            this.stripHandler.removeCallbacks(this.stripLongPress);
+            this.stripLongPress = null;
+        }
+        if (this.slideStrip != null && this.windowManager != null) {
+            try {
+                this.windowManager.removeView(this.slideStrip);
+            } catch (Exception e) {
+            }
+        }
+        this.slideStrip = null;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void hideOverlay() {
+        this.gripOpenedOverlay = false;
+        this.gripOpenPending = false;
+        if (this.overlayRoot != null && this.windowManager != null) {
+            try {
+                this.windowManager.removeView(this.overlayRoot);
+            } catch (Exception e) {
+            }
+        }
+        if (this.menu != null) {
+            this.menu.close();
+            this.menu.releaseHost(this.overlayHostCloser);
+        }
+        if (this.searchBox != null) {
+            this.searchBox.destroy();
+            this.searchBox = null;
+        }
+        this.overlayRoot = null;
+        this.menu = null;
+        if (serviceAlive) {
+            applyStripVisibility();
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    final class OverlayRoot extends FrameLayout {
+        OverlayRoot(Context context) {
+            super(context);
             setFocusable(true);
             setFocusableInTouchMode(true);
         }
 
-        @Override
-        public boolean dispatchKeyEvent(KeyEvent event) {
-            if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
-                if (event.getAction() == KeyEvent.ACTION_UP && menu != null) {
-                    if (menu.goBack()) return true;
-                    hideOverlay();
-                }
+        @Override // android.view.ViewGroup, android.view.View
+        public boolean dispatchKeyEvent(KeyEvent keyEvent) {
+            if (RingVolumeKeys.dispatch(keyEvent, "overlay")) {
                 return true;
             }
-            return super.dispatchKeyEvent(event);
+            if (keyEvent.getKeyCode() == 4) {
+                if (keyEvent.getAction() != 1 || OverlayRingService.this.menu == null || OverlayRingService.this.menu.goBack()) {
+                    return true;
+                }
+                OverlayRingService.this.hideOverlay();
+                return true;
+            }
+            return super.dispatchKeyEvent(keyEvent);
         }
 
-        @Override
-        public boolean onTouchEvent(MotionEvent event) {
-            if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE) {
-                hideOverlay();
+        @Override // android.view.View
+        public boolean onTouchEvent(MotionEvent motionEvent) {
+            if (motionEvent.getActionMasked() == 4) {
+                OverlayRingService.this.hideOverlay();
                 return true;
             }
-            return super.onTouchEvent(event);
+            return super.onTouchEvent(motionEvent);
         }
     }
 
-    // ---- notification ----
-
     private Notification buildNotification() {
-        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-        if (nm.getNotificationChannel(CHANNEL_ID) == null) {
-            nm.createNotificationChannel(new NotificationChannel(
-                    CHANNEL_ID, "Hold-anywhere menu",
-                    NotificationManager.IMPORTANCE_LOW));
+        String str;
+        String str2;
+        NotificationManager notificationManager = (NotificationManager) getSystemService("notification");
+        if (notificationManager.getNotificationChannel(CHANNEL_ID) == null) {
+            notificationManager.createNotificationChannel(new NotificationChannel(CHANNEL_ID, "Ring over apps", 1));
         }
-        PendingIntent open = PendingIntent.getActivity(this, 0,
-                new Intent(this, MainActivity.class),
-                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        return new Notification.Builder(this, CHANNEL_ID)
-                .setContentTitle("Hold-anywhere menu is on")
-                .setContentText("Hold anywhere for a second to open the ring.")
-                .setSmallIcon(R.drawable.ic_launcher_fg)
-                .setContentIntent(open)
-                .setOngoing(true)
-                .build();
+        boolean z = false;
+        PendingIntent activity = PendingIntent.getActivity(this, 0, new Intent(this, (Class<?>) MainActivity.class), 201326592);
+        if (gripRingWanted(this) && overlayGranted(this)) {
+            z = true;
+        }
+        boolean zSwitchOn = switchOn(this);
+        if (z) {
+            str = "Ring over apps is on";
+        } else {
+            str = "Hold-anywhere menu is on";
+        }
+        if (z && zSwitchOn) {
+            str2 = "Grip the frame, or long-press the bottom strip, to open the ring.";
+        } else if (z) {
+            str2 = "Grip the frame in any app to open the ring.";
+        } else {
+            str2 = "Long-press the bottom strip to open the ring.";
+        }
+        return new Notification.Builder(this, CHANNEL_ID).setContentTitle(str).setContentText(str2).setSmallIcon(R.drawable.ic_notify_control).setColor(Ui.alertColor()).setContentIntent(activity).setOngoing(true).build();
+    }
+
+    private void updateNotification() {
+        try {
+            NotificationManager notificationManager = (NotificationManager) getSystemService("notification");
+            if (notificationManager != null) {
+                notificationManager.notify(5, buildNotification());
+            }
+        } catch (Exception e) {
+        }
     }
 }

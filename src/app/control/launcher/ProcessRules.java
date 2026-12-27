@@ -1,5 +1,7 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
+import com.google.zxing.pdf417.PDF417Common;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -7,391 +9,335 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.apache.commons.io.FileUtils;
+import org.bouncycastle.asn1.eac.EACTags;
+import org.bouncycastle.i18n.ErrorBundle;
 
-/**
- * Shaping for the Deep controls running-processes list (v1.33).
- * Pure Java — no Android classes — so the harness exercises the
- * exact shipping code.
- *
- * Input is the bridge's PROCESSES op: fixed {@code ps -A} output
- * (toybox columns: USER PID PPID VSZ RSS WCHAN ADDR S NAME).
- * Nothing here invents data: a row carries exactly what ps
- * reported, plus two derived facts that are computed, never
- * guessed — the package candidate (the process name up to the
- * first ':', and only when it looks like a package name AND is
- * installed) and the governance flags (system user, refuse-list
- * membership). A process with no known package mapping gets no
- * Kill/Disable commands at all.
- *
- * This class also owns the bridge refuse-lists (single source of
- * truth — ShellBridgeMain reads them from here, so the list the
- * UI warns about is the list the bridge enforces) and the
- * v1.34 group classification the filter control consumes:
- * CONTROLLABLE vs SYSTEM, computed from exactly the signals
- * above — no new heuristics, no new bridge data.
- */
 public final class ProcessRules {
-
-    /** Packages no bridge write may touch at all. */
-    public static final Set<String> REFUSE_ALL = new HashSet<>(Arrays.asList(
-            "app.control.launcher", "android", "com.android.systemui",
-            "com.android.settings", "com.android.shell", "com.android.phone",
-            "com.android.server.telecom", "com.android.packageinstaller",
-            "com.google.android.packageinstaller",
-            "com.android.permissioncontroller",
-            "com.google.android.permissioncontroller"));
-
-    /** Packages additionally protected from force-stop / disable / clear. */
-    public static final Set<String> REFUSE_DESTRUCTIVE = new HashSet<>(Arrays.asList(
-            "com.google.android.gms", "com.google.android.gsf",
-            "com.android.vending", "com.google.android.packageinstaller",
-            "com.android.providers.settings", "com.android.providers.telephony",
-            "com.android.providers.media", "com.android.providers.downloads",
-            "com.android.bluetooth", "com.android.nfc",
-            "com.android.networkstack", "com.android.networkstack.tethering",
-            "com.google.android.networkstack", "com.android.wifi.resources",
-            "com.google.android.wifi.resources", "com.android.ons",
-            "com.android.stk", "com.google.android.euicc",
-            "com.android.providers.blockednumber",
-            "com.android.providers.userdictionary"));
-
-    private static final Pattern PACKAGE_PATTERN = Pattern.compile(
-            "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$");
+    public static final Set<String> REFUSE_ALL = new HashSet(Arrays.asList(ProtectedOverride.OWN_PACKAGE, "android", "com.android.systemui", "com.android.settings", "com.android.shell", "com.android.phone", "com.android.server.telecom", "com.android.packageinstaller", "com.google.android.packageinstaller", "com.android.permissioncontroller", "com.google.android.permissioncontroller"));
+    public static final Set<String> REFUSE_DESTRUCTIVE = new HashSet(Arrays.asList("com.google.android.gms", "com.google.android.gsf", "com.android.vending", "com.google.android.packageinstaller", "com.android.providers.settings", "com.android.providers.telephony", "com.android.providers.media", "com.android.providers.downloads", "com.android.bluetooth", "com.android.nfc", "com.android.networkstack", "com.android.networkstack.tethering", "com.google.android.networkstack", "com.android.wifi.resources", "com.google.android.wifi.resources", "com.android.ons", "com.android.stk", "com.google.android.euicc", "com.android.providers.blockednumber", "com.android.providers.userdictionary"));
+    private static final Pattern PACKAGE_PATTERN = Pattern.compile("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$");
     private static final Pattern APP_USER_PATTERN = Pattern.compile("^u\\d+_[ai]\\d+$");
 
-    /** One shaped ps row. All fields are ps-reported except
-     *  {@link #packageName} (null when no mapping is known),
-     *  {@link #systemUser}, {@link #refuseReason} and
-     *  {@link #warning}, which are computed by the rules below. */
+    public enum Group {
+        CONTROLLABLE,
+        SYSTEM
+    }
+
     public static final class Row {
-        public final String user;
+        public final double cpuPercent;
+        public final double memPercent;
+        public final String name;
+        public final String packageName;
         public final int pid;
         public final int ppid;
-        public final long vszKb;
+        public final String refuseReason;
         public final long rssKb;
         public final String state;
-        public final String name;
-        /** Installed package this process belongs to, or null
-         *  when no mapping is known. Never guessed: the name
-         *  must look like a package AND be installed. */
-        public final String packageName;
-        /** True when the owner is not an app user (uN_aNNN /
-         *  uN_iNNN): system, root, radio, shell, and friends. */
         public final boolean systemUser;
-        /** Plain-words reason when the package is on a
-         *  refuse-list, null otherwise. */
-        public final String refuseReason;
-        /** True when the row must carry a visible warning:
-         *  a system process, or a refuse-listed package. */
+        public final String user;
+        public final long vszKb;
         public final boolean warning;
 
-        Row(String user, int pid, int ppid, long vszKb, long rssKb,
-            String state, String name, String packageName,
-            boolean systemUser, String refuseReason) {
-            this.user = user;
-            this.pid = pid;
-            this.ppid = ppid;
-            this.vszKb = vszKb;
-            this.rssKb = rssKb;
-            this.state = state;
-            this.name = name;
-            this.packageName = packageName;
-            this.systemUser = systemUser;
-            this.refuseReason = refuseReason;
-            this.warning = systemUser || refuseReason != null;
+        Row(String str, int i, int i2, long j, long j2, double d, double d2, String str2, String str3, String str4, boolean z, String str5) {
+            this.user = str;
+            this.pid = i;
+            this.ppid = i2;
+            this.vszKb = j;
+            this.rssKb = j2;
+            this.cpuPercent = d;
+            this.memPercent = d2;
+            this.state = str2;
+            this.name = str3;
+            this.packageName = str4;
+            this.systemUser = z;
+            this.refuseReason = str5;
+            this.warning = z || str5 != null;
         }
     }
 
-    private ProcessRules() {}
+    private ProcessRules() {
+    }
 
-    /**
-     * Shape raw {@code ps -A} output into rows, in ps order.
-     * The header line, blank lines, and lines that do not parse
-     * as ps rows are skipped — a weird line never becomes a
-     * fake process. {@code installedPackages} is the set of
-     * package names installed on the phone (null = none known:
-     * every row reads as unmapped, never guessed).
-     */
-    public static List<Row> parse(String psOutput, Set<String> installedPackages) {
-        List<Row> rows = new ArrayList<>();
-        if (psOutput == null) return rows;
-        for (String line : psOutput.split("\\n")) {
-            String trimmed = line.trim();
-            if (trimmed.isEmpty()) continue;
-            String[] parts = trimmed.split("\\s+", 9);
-            if (parts.length < 9) continue;
-            if ("USER".equals(parts[0])) continue;
-            int pid;
-            int ppid;
-            long vsz;
-            long rss;
-            try {
-                pid = Integer.parseInt(parts[1]);
-                ppid = Integer.parseInt(parts[2]);
-                vsz = Long.parseLong(parts[3]);
-                rss = Long.parseLong(parts[4]);
-            } catch (NumberFormatException e) {
-                continue;
+    public static List<Row> parse(String str, Set<String> set) {
+        String str2;
+        ArrayList arrayList = new ArrayList();
+        if (str == null) {
+            return arrayList;
+        }
+        if (!str.contains("%CPU") || !str.contains("PID")) {
+            for (String str3 : str.split("\\n")) {
+                String strTrim = str3.trim();
+                if (!strTrim.isEmpty()) {
+                    String[] strArrSplit = strTrim.split("\\s+", 9);
+                    if (strArrSplit.length >= 9 && !"USER".equals(strArrSplit[0])) {
+                        try {
+                            int i = Integer.parseInt(strArrSplit[1]);
+                            int i2 = Integer.parseInt(strArrSplit[2]);
+                            long j = Long.parseLong(strArrSplit[3]);
+                            long j2 = Long.parseLong(strArrSplit[4]);
+                            String str4 = strArrSplit[0];
+                            String str5 = strArrSplit[7];
+                            String strTrim2 = strArrSplit[8].trim();
+                            if (!strTrim2.isEmpty()) {
+                                String strPackageCandidate = packageCandidate(strTrim2);
+                                if (strPackageCandidate != null && set != null && set.contains(strPackageCandidate)) {
+                                    str2 = strPackageCandidate;
+                                } else {
+                                    str2 = null;
+                                }
+                                arrayList.add(new Row(str4, i, i2, j, j2, -1.0d, -1.0d, str5, strTrim2, str2, !APP_USER_PATTERN.matcher(str4).matches(), str2 == null ? null : refuseReason(str2)));
+                            }
+                        } catch (NumberFormatException e) {
+                        }
+                    }
+                }
             }
-            String user = parts[0];
-            String state = parts[7];
-            String name = parts[8].trim();
-            if (name.isEmpty()) continue;
-            String candidate = packageCandidate(name);
-            String pkg = null;
-            if (candidate != null && installedPackages != null
-                    && installedPackages.contains(candidate)) {
-                pkg = candidate;
+            return arrayList;
+        }
+        return parseTop(str, set);
+    }
+
+    private static List<Row> parseTop(String str, Set<String> set) {
+        String str2;
+        ArrayList arrayList = new ArrayList();
+        boolean z = false;
+        for (String str3 : str.split("\\n")) {
+            String strTrim = str3.trim();
+            if (!strTrim.isEmpty()) {
+                if (!z) {
+                    if (strTrim.startsWith("PID") && strTrim.contains("%CPU")) {
+                        z = true;
+                    }
+                } else {
+                    String[] strArrSplit = strTrim.split("\\s+", 12);
+                    if (strArrSplit.length >= 12) {
+                        try {
+                            int i = Integer.parseInt(strArrSplit[0]);
+                            long sizeKb = parseSizeKb(strArrSplit[4]);
+                            long sizeKb2 = parseSizeKb(strArrSplit[5]);
+                            double d = Double.parseDouble(strArrSplit[8]);
+                            double d2 = Double.parseDouble(strArrSplit[9]);
+                            String str4 = strArrSplit[1];
+                            String str5 = strArrSplit[7];
+                            String str6 = strArrSplit[11].trim().split("\\s+", 2)[0];
+                            if (!str6.isEmpty()) {
+                                String strPackageCandidate = packageCandidate(str6);
+                                if (strPackageCandidate != null && set != null && set.contains(strPackageCandidate)) {
+                                    str2 = strPackageCandidate;
+                                } else {
+                                    str2 = null;
+                                }
+                                arrayList.add(new Row(str4, i, 0, sizeKb, sizeKb2, d, d2, str5, str6, str2, !APP_USER_PATTERN.matcher(str4).matches(), str2 == null ? null : refuseReason(str2)));
+                            }
+                        } catch (NumberFormatException e) {
+                        }
+                    }
+                }
             }
-            boolean systemUser = !APP_USER_PATTERN.matcher(user).matches();
-            String reason = pkg == null ? null : refuseReason(pkg);
-            rows.add(new Row(user, pid, ppid, vsz, rss, state, name,
-                    pkg, systemUser, reason));
         }
-        return rows;
+        return arrayList;
     }
 
-    /**
-     * The package a process name could belong to: the name up to
-     * the first ':' (secondary processes are named
-     * {@code <package>:<suffix>}), and only when the result
-     * looks like a package name. Anything else — system_server,
-     * zygote64, kernel threads, app_process — is null.
-     */
-    public static String packageCandidate(String name) {
-        if (name == null) return null;
-        String base = name;
-        int colon = name.indexOf(':');
-        if (colon >= 0) base = name.substring(0, colon);
-        if (base.isEmpty()) return null;
-        return PACKAGE_PATTERN.matcher(base).matches() ? base : null;
+    private static long parseSizeKb(String str) {
+        double d;
+        String upperCase = str.trim().toUpperCase(Locale.US);
+        if (upperCase.endsWith("G")) {
+            upperCase = upperCase.substring(0, upperCase.length() - 1);
+            d = 1048576.0d;
+        } else if (upperCase.endsWith("M")) {
+            upperCase = upperCase.substring(0, upperCase.length() - 1);
+            d = 1024.0d;
+        } else if (!upperCase.endsWith("K")) {
+            d = 1.0d;
+        } else {
+            upperCase = upperCase.substring(0, upperCase.length() - 1);
+            d = 1.0d;
+        }
+        return Math.round(Double.parseDouble(upperCase) * d);
     }
 
-    /** Plain-words refuse reason for a package, or null when
-     *  the package is on no refuse-list. */
-    public static String refuseReason(String pkg) {
-        if (pkg == null) return null;
-        if (REFUSE_ALL.contains(pkg)) {
-            return "No bridge write may touch this package — it is on the bridge refuse-list.";
+    public static String packageCandidate(String str) {
+        if (str == null) {
+            return null;
         }
-        if (REFUSE_DESTRUCTIVE.contains(pkg)) {
-            return "Force-stop, disable, and clear-data are protected for this package "
-                    + "by the bridge refuse-list.";
+        int iIndexOf = str.indexOf(58);
+        if (iIndexOf >= 0) {
+            str = str.substring(0, iIndexOf);
+        }
+        if (!str.isEmpty() && PACKAGE_PATTERN.matcher(str).matches()) {
+            return str;
         }
         return null;
     }
 
-    /** One status line for a row: PID, state, memory. */
-    public static String statusLine(Row row) {
-        StringBuilder out = new StringBuilder();
-        out.append("PID ").append(row.pid)
-                .append(" · ").append(row.state)
-                .append(" · ").append(humanKb(row.rssKb));
-        if (row.systemUser) out.append(" · system process");
-        if (row.refuseReason != null) out.append(" · protected");
-        return out.toString();
+    public static String refuseReason(String str) {
+        if (str == null) {
+            return null;
+        }
+        if (REFUSE_ALL.contains(str)) {
+            return "No bridge write may touch this package — it is on the bridge refuse-list.";
+        }
+        if (!REFUSE_DESTRUCTIVE.contains(str)) {
+            return null;
+        }
+        return "Force-stop, disable, and clear-data are protected for this package by the bridge refuse-list.";
     }
 
-    /** The Details dialog body: everything ps reported, plus
-     *  the mapping and governance facts. Nothing invented — a
-     *  row with no mapping says so, and the command line shown
-     *  is the process name exactly as ps reported it. */
-    public static String detailText(Row row) {
-        StringBuilder out = new StringBuilder();
-        out.append("Process: ").append(row.name).append('\n');
-        out.append("PID: ").append(row.pid)
-                .append(" · Parent PID: ").append(row.ppid).append('\n');
-        out.append("User: ").append(row.user).append('\n');
-        out.append("State: ").append(stateWord(row.state)).append('\n');
-        out.append("Memory: ").append(humanKb(row.rssKb))
-                .append(" resident · ").append(humanKb(row.vszKb))
-                .append(" virtual\n");
-        if (row.packageName != null) {
-            out.append("Package: ").append(row.packageName).append('\n');
-        } else {
-            out.append("Package: no package mapping is known for this process — "
-                    + "commands that need a package are not offered.\n");
+    public static String statusLine(Row row) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("PID ").append(row.pid).append(" · ").append(row.state);
+        if (row.cpuPercent >= 0.0d) {
+            sb.append(" · ").append(String.format(Locale.US, "%.1f%% CPU", Double.valueOf(row.cpuPercent)));
+        }
+        sb.append(" · ").append(humanKb(row.rssKb));
+        if (row.systemUser) {
+            sb.append(" · system process");
         }
         if (row.refuseReason != null) {
-            out.append("Protected: ").append(row.refuseReason).append('\n');
+            sb.append(" · protected");
+        }
+        return sb.toString();
+    }
+
+    public static String detailText(Row row) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Process: ").append(row.name).append('\n');
+        sb.append("PID: ").append(row.pid);
+        if (row.ppid > 0) {
+            sb.append(" · Parent PID: ").append(row.ppid);
+        }
+        sb.append('\n');
+        if (row.cpuPercent >= 0.0d) {
+            sb.append("CPU: ").append(String.format(Locale.US, "%.1f%%", Double.valueOf(row.cpuPercent))).append(" · Memory share: ").append(String.format(Locale.US, "%.1f%%", Double.valueOf(row.memPercent))).append('\n');
+        }
+        sb.append("User: ").append(row.user).append('\n');
+        sb.append("State: ").append(stateWord(row.state)).append('\n');
+        sb.append("Memory: ").append(humanKb(row.rssKb)).append(" resident · ").append(humanKb(row.vszKb)).append(" virtual\n");
+        if (row.packageName != null) {
+            sb.append("Package: ").append(row.packageName).append('\n');
+        } else {
+            sb.append("Package: no package mapping is known for this process — commands that need a package are not offered.\n");
+        }
+        if (row.refuseReason != null) {
+            sb.append("Protected: ").append(row.refuseReason).append('\n');
         } else if (row.systemUser) {
-            out.append("This is a system process, not an app process.\n");
+            sb.append("This is a system process, not an app process.\n");
         }
-        return out.toString().trim();
+        return sb.toString().trim();
     }
 
-    /** Plain word for a ps state letter; unknown letters are
-     *  named as-is, never mapped to a guessed meaning. */
-    public static String stateWord(String state) {
-        if (state == null || state.isEmpty()) return "unknown";
-        switch (state.charAt(0)) {
-            case 'R': return "Running";
-            case 'S': return "Sleeping";
-            case 'D': return "Waiting on disk";
-            case 'T': return "Stopped";
-            case 'Z': return "Zombie";
-            case 'X': return "Dead";
-            case 'I': return "Idle";
-            default: return "State " + state;
+    public static String stateWord(String str) {
+        if (str == null || str.isEmpty()) {
+            return "unknown";
+        }
+        switch (str.charAt(0)) {
+            case EACTags.APPLICATION_IMAGE /* 68 */:
+                return "Waiting on disk";
+            case 'I':
+                return "Idle";
+            case EACTags.HISTORICAL_BYTES /* 82 */:
+                return "Running";
+            case 'S':
+                return "Sleeping";
+            case 'T':
+                return "Stopped";
+            case WalkieLayout.DISPLAY_DP /* 88 */:
+                return "Dead";
+            case PDF417Common.MAX_ROWS_IN_BARCODE /* 90 */:
+                return "Zombie";
+            default:
+                return "State " + str;
         }
     }
 
-    /** KB as "512 KB" / "2 MB" (nearest MB at/above 1 MB). */
-    public static String humanKb(long kb) {
-        if (kb < 1024) return kb + " KB";
-        long mb = Math.round(kb / 1024.0);
-        return mb + " MB";
+    public static String humanKb(long j) {
+        if (j < FileUtils.ONE_KB) {
+            return j + " KB";
+        }
+        return Math.round(j / 1024.0d) + " MB";
     }
 
-    // ---- v1.34: group classification for the filter control ----
-
-    /** The two groups the filter control separates. A row is
-     *  CONTROLLABLE exactly when its long-press menu offers
-     *  Kill and Disable/Enable; everything else is SYSTEM. */
-    public enum Group {
-        CONTROLLABLE, SYSTEM
-    }
-
-    /**
-     * The group a row belongs to, from the existing signals
-     * only: CONTROLLABLE when the row has a known package
-     * mapping AND is not refuse-listed AND is not system-marked
-     * — the exact rows whose menu offers commands. Every other
-     * row (system-marked, refuse-listed, or unmapped) is SYSTEM.
-     * The filter never changes what a row can do, only which
-     * rows are shown.
-     */
     public static Group groupFor(Row row) {
-        if (row != null && row.packageName != null
-                && row.refuseReason == null && !row.systemUser) {
+        if (row != null && row.packageName != null && row.refuseReason == null && !row.systemUser) {
             return Group.CONTROLLABLE;
         }
         return Group.SYSTEM;
     }
 
-    /** The rows of one group, in the order given (ps order).
-     *  A null list yields an empty list, never null. */
-    public static List<Row> inGroup(List<Row> rows, Group group) {
-        List<Row> out = new ArrayList<>();
-        if (rows == null) return out;
-        for (Row row : rows) {
-            if (groupFor(row) == group) out.add(row);
+    public static List<Row> inGroup(List<Row> list, Group group) {
+        ArrayList arrayList = new ArrayList();
+        if (list == null) {
+            return arrayList;
         }
-        return out;
-    }
-
-    /** How many rows of a group a fetched set holds. */
-    public static int countGroup(List<Row> rows, Group group) {
-        return inGroup(rows, group).size();
-    }
-
-    /**
-     * The section status line for a rendered list. It always
-     * names the fetched total and both group sizes, so the
-     * split is visible at a glance, and it names the cap
-     * honestly: the cap bounds the rows RENDERED, and under a
-     * filter it bounds the rendered rows of that group — never
-     * implying the filter searched beyond the fetched set.
-     * {@code selected} is null for All. {@code shown} is how
-     * many rows are actually rendered.
-     */
-    public static String listStatus(List<Row> rows, Group selected, int shown) {
-        int total = rows == null ? 0 : rows.size();
-        int controllable = countGroup(rows, Group.CONTROLLABLE);
-        int system = total - controllable;
-        StringBuilder out = new StringBuilder();
-        if (selected == null) {
-            out.append(total).append(" processes — ")
-                    .append(controllable).append(" can be controlled · ")
-                    .append(system).append(" system");
-            if (shown < total) {
-                out.append(" — showing the first ").append(shown);
+        for (Row row : list) {
+            if (groupFor(row) == group) {
+                arrayList.add(row);
             }
-        } else if (selected == Group.CONTROLLABLE) {
-            out.append(controllable).append(" processes you can control · ")
-                    .append(system).append(" system (").append(total).append(" loaded)");
-            if (shown < controllable) {
-                out.append(" — showing the first ").append(shown)
-                        .append(" of this group");
+        }
+        return arrayList;
+    }
+
+    public static int countGroup(List<Row> list, Group group) {
+        return inGroup(list, group).size();
+    }
+
+    public static String listStatus(List<Row> list, Group group, int i) {
+        int size = list == null ? 0 : list.size();
+        int iCountGroup = countGroup(list, Group.CONTROLLABLE);
+        int i2 = size - iCountGroup;
+        StringBuilder sb = new StringBuilder();
+        if (group == null) {
+            sb.append(size).append(" processes — ").append(iCountGroup).append(" can be controlled · ").append(i2).append(" system");
+            if (i < size) {
+                sb.append(" — showing the first ").append(i);
+            }
+        } else if (group == Group.CONTROLLABLE) {
+            sb.append(iCountGroup).append(" processes you can control · ").append(i2).append(" system (").append(size).append(" loaded)");
+            if (i < iCountGroup) {
+                sb.append(" — showing the first ").append(i).append(" of this group");
             }
         } else {
-            out.append(system).append(" system processes · ")
-                    .append(controllable).append(" you can control (")
-                    .append(total).append(" loaded)");
-            if (shown < system) {
-                out.append(" — showing the first ").append(shown)
-                        .append(" of this group");
+            sb.append(i2).append(" system processes · ").append(iCountGroup).append(" you can control (").append(size).append(" loaded)");
+            if (i < i2) {
+                sb.append(" — showing the first ").append(i).append(" of this group");
             }
         }
-        return out.toString();
+        return sb.toString();
     }
 
-    /** The honest empty state when a group holds no rows in
-     *  the current fetch — never a stale list. */
-    public static String emptyGroupText(Group selected) {
-        if (selected == Group.CONTROLLABLE) {
-            return "No processes you can control in this load — "
-                    + "Refresh to load a fresh list.";
+    public static String emptyGroupText(Group group) {
+        if (group == Group.CONTROLLABLE) {
+            return "No processes you can control in this load — Refresh to load a fresh list.";
         }
-        return "No system processes in this load — "
-                + "Refresh to load a fresh list.";
+        return "No system processes in this load — Refresh to load a fresh list.";
     }
 
-    // ---- v1.37: long-press menu decisions ----
-
-    /** One long-press menu item, decided in pure Java so the
-     *  harness pins the rules. */
     public static final class MenuItem {
-        public final String label;
-        public final boolean enabled;
-        /** "details", "kill", "toggle", or "none" (an
-         *  explanatory item that runs nothing). */
         public final String action;
+        public final boolean enabled;
+        public final String label;
 
-        MenuItem(String label, boolean enabled, String action) {
-            this.label = label;
-            this.enabled = enabled;
-            this.action = action;
+        MenuItem(String str, boolean z, String str2) {
+            this.label = str;
+            this.enabled = z;
+            this.action = str2;
         }
     }
 
-    /**
-     * The long-press menu for one process row, in order.
-     * Details is always offered. Kill and Enable/Disable need
-     * a known package mapping: without one the menu carries an
-     * explicit disabled item saying why, instead of silently
-     * omitting the actions. Enable/Disable is present on EVERY
-     * row with a known package — including protected rows,
-     * where the governed confirm names the coming refusal when
-     * the override is off and the bridge refuses (the same
-     * pattern Kill already uses for refused targets). Control
-     * itself keeps its disabled explainer: it is refused
-     * always, and the menu says so rather than offering a
-     * command that can never run. {@code enabledState} is the
-     * fresh enabled state read at menu-open time (null when
-     * the package vanished since the list loaded — the label
-     * defaults to Disable and the governed path refuses
-     * honestly).
-     */
-    public static List<MenuItem> menuItems(Row row, Boolean enabledState) {
-        List<MenuItem> out = new ArrayList<>();
-        out.add(new MenuItem("Details", true, "details"));
+    public static List<MenuItem> menuItems(Row row, Boolean bool) {
+        ArrayList arrayList = new ArrayList();
+        arrayList.add(new MenuItem("Details", true, ErrorBundle.DETAIL_ENTRY));
         if (row == null || row.packageName == null) {
-            out.add(new MenuItem(
-                    "No package found for this process — nothing to disable",
-                    false, "none"));
-            return out;
+            arrayList.add(new MenuItem("No package found for this process — nothing to disable", false, HardwarePower.PROFILE_NONE));
+            return arrayList;
         }
         if (ProtectedOverride.isOwnPackage(row.packageName)) {
-            out.add(new MenuItem("Control itself can never be disabled",
-                    false, "none"));
-            return out;
+            arrayList.add(new MenuItem("Control itself can never be disabled", false, HardwarePower.PROFILE_NONE));
+            return arrayList;
         }
-        out.add(new MenuItem("Kill", true, "kill"));
-        boolean enabled = enabledState == null || enabledState;
-        boolean protectedPkg = ProtectedOverride.isProtected(row.packageName);
-        out.add(new MenuItem(ProtectedOverride.menuLabel(enabled, protectedPkg),
-                true, "toggle"));
-        return out;
+        arrayList.add(new MenuItem("Kill", true, "kill"));
+        arrayList.add(new MenuItem(ProtectedOverride.menuLabel(bool == null || bool.booleanValue(), ProtectedOverride.isProtected(row.packageName)), true, "toggle"));
+        return arrayList;
     }
 }
