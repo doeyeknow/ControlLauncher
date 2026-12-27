@@ -1,140 +1,139 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import java.util.List;
 
-/**
- * The hotspot share's lifecycle (v1.25), as pure Java the
- * harness can prove: a four-state machine plus the rule that
- * picks the hotspot interface's address from the enumerated
- * interfaces.
- *
- * States: IDLE (nothing running) -> STARTING (the system was
- * asked) -> RUNNING (hotspot up, server bound) -> STOPPING (a
- * stop was requested) -> IDLE. Every transition is guarded:
- * a second start while one is in flight is refused, a stop
- * when nothing runs is a no-op, and a system-initiated stop
- * (the `onStopped` callback) lands in IDLE from any live
- * state. The activity drives the real hotspot and server;
- * this class only decides which transitions are legal, so a
- * stray callback can never leave the screen believing a dead
- * hotspot is still sharing.
- *
- * Address selection: Android exposes no API for the
- * local-only hotspot's gateway address, so the activity
- * enumerates the network interfaces and this rule picks one:
- * the first up interface whose name starts with `ap` or
- * `softap`, then `wlan`, then `p2p`, then any up interface —
- * in each case the first site-local IPv4 address (loopback
- * and link-local never count). The preference order is a
- * heuristic, stated honestly in BUILD_NOTES; the on-device
- * test decides whether the A16's hotspot interface matches
- * it.
- */
 public final class ShareHotspotState {
-
-    public enum State { IDLE, STARTING, RUNNING, STOPPING }
-
-    /** One enumerated interface, as the Android side adapts it. */
-    public static final class Iface {
-        public final String name;
-        public final boolean up;
-        public final List<String> ipv4Addresses;
-
-        public Iface(String name, boolean up, List<String> ipv4Addresses) {
-            this.name = name;
-            this.up = up;
-            this.ipv4Addresses = ipv4Addresses;
-        }
-    }
-
     private State state = State.IDLE;
 
-    public State state() {
-        return state;
+    public enum State {
+        IDLE,
+        STARTING,
+        RUNNING,
+        STOPPING
     }
 
-    /** IDLE -> STARTING. False (no change) from any other state. */
-    public boolean requestStart() {
-        if (state != State.IDLE) return false;
-        state = State.STARTING;
-        return true;
-    }
+    public static final class Iface {
+        public final List<String> ipv4Addresses;
+        public final String name;
+        public final boolean up;
 
-    /** STARTING -> RUNNING. False (no change) from any other state. */
-    public boolean onStarted() {
-        if (state != State.STARTING) return false;
-        state = State.RUNNING;
-        return true;
-    }
-
-    /** STARTING -> IDLE (the system refused the hotspot). */
-    public boolean onFailed() {
-        if (state != State.STARTING) return false;
-        state = State.IDLE;
-        return true;
-    }
-
-    /** STARTING/RUNNING -> STOPPING. False (no change) otherwise. */
-    public boolean requestStop() {
-        if (state != State.STARTING && state != State.RUNNING) return false;
-        state = State.STOPPING;
-        return true;
-    }
-
-    /** Any live state -> IDLE (the hotspot is gone, by request
-     *  or by the system). False (no change) from IDLE. */
-    public boolean onStopped() {
-        if (state == State.IDLE) return false;
-        state = State.IDLE;
-        return true;
-    }
-
-    /** Picks the hotspot gateway address from enumerated
-     *  interfaces, or null when none qualifies. */
-    public static String pickAddress(List<Iface> ifaces) {
-        if (ifaces == null) return null;
-        String[] prefixes = {"ap", "softap", "wlan", "p2p"};
-        for (String prefix : prefixes) {
-            String found = firstSiteLocal(ifaces, prefix);
-            if (found != null) return found;
+        public Iface(String str, boolean z, List<String> list) {
+            this.name = str;
+            this.up = z;
+            this.ipv4Addresses = list;
         }
-        return firstSiteLocal(ifaces, null);
     }
 
-    private static String firstSiteLocal(List<Iface> ifaces, String prefix) {
-        for (Iface i : ifaces) {
-            if (i == null || !i.up) continue;
-            if (i.name == null) continue;
-            if (prefix != null && !i.name.startsWith(prefix)) continue;
-            if (i.ipv4Addresses == null) continue;
-            for (String addr : i.ipv4Addresses) {
-                if (isSiteLocal(addr)) return addr;
+    public State state() {
+        return this.state;
+    }
+
+    public boolean requestStart() {
+        if (this.state != State.IDLE) {
+            return false;
+        }
+        this.state = State.STARTING;
+        return true;
+    }
+
+    public boolean onStarted() {
+        if (this.state != State.STARTING) {
+            return false;
+        }
+        this.state = State.RUNNING;
+        return true;
+    }
+
+    public boolean onFailed() {
+        if (this.state != State.STARTING) {
+            return false;
+        }
+        this.state = State.IDLE;
+        return true;
+    }
+
+    public boolean requestStop() {
+        if (this.state != State.STARTING && this.state != State.RUNNING) {
+            return false;
+        }
+        this.state = State.STOPPING;
+        return true;
+    }
+
+    public boolean onStopped() {
+        if (this.state == State.IDLE) {
+            return false;
+        }
+        this.state = State.IDLE;
+        return true;
+    }
+
+    public static String pickAddress(List<Iface> list) {
+        if (list == null) {
+            return null;
+        }
+        String[] strArr = {"ap", "softap", "swlan", "wlan", "p2p"};
+        for (int i = 0; i < 5; i++) {
+            String strFirstSiteLocal = firstSiteLocal(list, strArr[i]);
+            if (strFirstSiteLocal != null) {
+                return strFirstSiteLocal;
+            }
+        }
+        return firstSiteLocal(list, null);
+    }
+
+    private static String firstSiteLocal(List<Iface> list, String str) {
+        for (int i = 0; i < 2; i++) {
+            for (Iface iface : list) {
+                if (iface != null && iface.up && iface.name != null && (str == null || iface.name.startsWith(str))) {
+                    if (iface.ipv4Addresses == null) {
+                        continue;
+                    } else {
+                        for (String str2 : iface.ipv4Addresses) {
+                            if (isSiteLocal(str2) && (i != 0 || str2.endsWith(".1"))) {
+                                return str2;
+                            }
+                        }
+                    }
+                }
             }
         }
         return null;
     }
 
-    /** 10/8, 172.16/12, or 192.168/16 — never loopback (127/8)
-     *  or link-local (169.254/16). */
-    static boolean isSiteLocal(String addr) {
-        if (addr == null) return false;
-        String[] parts = addr.split("\\.", -1);
-        if (parts.length != 4) return false;
-        int[] o = new int[4];
-        for (int i = 0; i < 4; i++) {
-            if (parts[i].isEmpty() || parts[i].length() > 3) return false;
-            int v = 0;
-            for (int j = 0; j < parts[i].length(); j++) {
-                char c = parts[i].charAt(j);
-                if (c < '0' || c > '9') return false;
-                v = v * 10 + (c - '0');
-            }
-            if (v > 255) return false;
-            o[i] = v;
+    static boolean isSiteLocal(String str) {
+        if (str == null) {
+            return false;
         }
-        if (o[0] == 10) return true;
-        if (o[0] == 172 && o[1] >= 16 && o[1] <= 31) return true;
-        if (o[0] == 192 && o[1] == 168) return true;
-        return false;
+        String[] strArrSplit = str.split("\\.", -1);
+        if (strArrSplit.length != 4) {
+            return false;
+        }
+        int[] iArr = new int[4];
+        for (int i = 0; i < 4; i++) {
+            if (strArrSplit[i].isEmpty() || strArrSplit[i].length() > 3) {
+                return false;
+            }
+            int i2 = 0;
+            for (int i3 = 0; i3 < strArrSplit[i].length(); i3++) {
+                char cCharAt = strArrSplit[i].charAt(i3);
+                if (cCharAt < '0' || cCharAt > '9') {
+                    return false;
+                }
+                i2 = (i2 * 10) + (cCharAt - '0');
+            }
+            if (i2 > 255) {
+                return false;
+            }
+            iArr[i] = i2;
+        }
+        if (iArr[0] == 10) {
+            return true;
+        }
+        if (iArr[0] != 172 || iArr[1] < 16 || iArr[1] > 31) {
+            return iArr[0] == 192 && iArr[1] == 168;
+        }
+        return true;
     }
 }
