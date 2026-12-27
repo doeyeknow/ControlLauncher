@@ -1,11 +1,13 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
+import android.content.Context;
 import android.util.Log;
-
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.ConnectException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
@@ -18,423 +20,666 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/**
- * The gateway side of mesh internet (v1.10): a SOCKS5 server that
- * forwards one mesh peer's traffic to the internet.
- *
- * HARD RULES:
- *  - Never an open proxy. The server socket binds to the mesh
- *    interface address only (never a wildcard), and every client
- *    must pass the GatewayAuth challenge-response before any
- *    SOCKS byte is honored. Unauthenticated clients are dropped
- *    silently.
- *  - No traffic content is ever logged. The only externally
- *    visible number is the active client count, for the UI.
- *  - Outbound sockets need NO protect(): the DNS filter VPN routes
- *    only 10.0.0.1/32, so normal outbound sockets are never
- *    captured by it, and the NAT VPN never runs on a gateway
- *    (a phone is either sharing or using, never both).
- *
- * Virtual DNS: a client request for 10.0.0.1:53 (the TUN's virtual
- * resolver) is rewritten to this phone's upstream resolver, and
- * UDP replies from that resolver have their SOCKS header rewritten
- * back to 10.0.0.1:53 so the client's demux matches.
- */
 public class GatewayRelay {
-
-    public interface Listener {
-        void onClientCountChanged(int count);
-    }
-
-    private static final String TAG = "GatewayRelay";
-    private static final int HANDSHAKE_TIMEOUT_MS = 5000;
     private static final int CONNECT_TIMEOUT_MS = 10000;
-
+    private static final int HANDSHAKE_TIMEOUT_MS = 5000;
+    private static final String TAG = "GatewayRelay";
+    private Thread acceptThread;
+    private final Context appContext;
     private final byte[] gatewayPub;
-    private final String upstreamDns;
     private final Listener listener;
+    private volatile boolean running;
+    private ServerSocket server;
+    private final String upstreamDns;
     private final SecureRandom rnd = new SecureRandom();
     private final AtomicInteger clients = new AtomicInteger(0);
 
-    private ServerSocket server;
-    private Thread acceptThread;
-    private volatile boolean running;
+    public interface Listener {
+        void onClientCountChanged(int i);
+    }
 
-    public GatewayRelay(byte[] gatewayPub, String upstreamDns, Listener listener) {
-        this.gatewayPub = gatewayPub;
-        this.upstreamDns = upstreamDns;
+    public GatewayRelay(Context context, byte[] bArr, String str, Listener listener) {
+        this.appContext = context.getApplicationContext();
+        this.gatewayPub = bArr;
+        this.upstreamDns = str;
         this.listener = listener;
     }
 
-    public synchronized void start(InetAddress bindAddr, int port) throws IOException {
-        if (running) return;
-        server = new ServerSocket();
-        server.setReuseAddress(true);
-        server.bind(new InetSocketAddress(bindAddr, port));
-        running = true;
-        acceptThread = new Thread(this::acceptLoop, "gw-relay-accept");
-        acceptThread.setDaemon(true);
-        acceptThread.start();
+    public synchronized void start(InetAddress inetAddress, int i) throws IOException {
+        if (this.running) {
+            return;
+        }
+        this.server = new ServerSocket();
+        this.server.setReuseAddress(true);
+        this.server.bind(new InetSocketAddress(inetAddress, i));
+        this.running = true;
+        this.acceptThread = new Thread(new Runnable() { // from class: app.control.launcher.GatewayRelay$$ExternalSyntheticLambda0
+            @Override // java.lang.Runnable
+            public final void run() {
+                GatewayRelay.this.acceptLoop();
+            }
+        }, "gw-relay-accept");
+        this.acceptThread.setDaemon(true);
+        this.acceptThread.start();
         Log.i(TAG, "relay listening on mesh interface");
     }
 
     public synchronized void stop() {
-        running = false;
-        if (server != null) {
+        this.running = false;
+        if (this.server != null) {
             try {
-                server.close();
-            } catch (IOException ignored) {
+                this.server.close();
+            } catch (IOException e) {
             }
-            server = null;
+            this.server = null;
         }
     }
 
     public int clientCount() {
-        return clients.get();
+        return this.clients.get();
     }
 
     public boolean isRunning() {
-        return running;
+        return this.running;
     }
 
-    private void acceptLoop() {
-        while (running) {
+    /* JADX INFO: Access modifiers changed from: private */
+    public void acceptLoop() {
+        while (this.running) {
             try {
-                Socket s = server.accept();
-                Thread t = new Thread(() -> handleClient(s), "gw-relay-client");
-                t.setDaemon(true);
-                t.start();
+                final Socket socketAccept = this.server.accept();
+                Thread thread = new Thread(new Runnable() { // from class: app.control.launcher.GatewayRelay$$ExternalSyntheticLambda2
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        GatewayRelay.this.lambda$acceptLoop$0(socketAccept);
+                    }
+                }, "gw-relay-client");
+                thread.setDaemon(true);
+                thread.start();
             } catch (IOException e) {
-                if (running) Log.w(TAG, "accept failed: " + e.getMessage());
+                if (this.running) {
+                    Log.w(TAG, "accept failed: " + e.getMessage());
+                }
             }
         }
     }
 
-    private void handleClient(Socket socket) {
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX INFO: renamed from: handleClient, reason: merged with bridge method [inline-methods] */
+    public void lambda$acceptLoop$0(Socket socket) {
         try {
-            socket.setSoTimeout(HANDSHAKE_TIMEOUT_MS);
-            InputStream in = socket.getInputStream();
-            OutputStream out = socket.getOutputStream();
-            // 1. Auth preamble: challenge, then verify the response.
-            byte[] nonce = GatewayAuth.newNonce(rnd);
-            out.write(GatewayAuth.challenge(nonce));
-            out.flush();
-            byte[] resp = SocksClient.Session.readExact(in, GatewayAuth.RESPONSE_LEN);
-            if (GatewayAuth.verifyResponse(nonce, gatewayPub, resp, resp.length) == null) {
-                return; // silent drop: no auth, no proxy
-            }
-            // 2. SOCKS greeting, NO_AUTH only.
-            byte[] gHead = SocksClient.Session.readExact(in, 2);
-            int nMethods = gHead[1] & 0xFF;
-            if (gHead[0] != Socks5.VER || nMethods <= 0 || nMethods > 16) return;
-            byte[] gRest = SocksClient.Session.readExact(in, nMethods);
-            byte[] greeting = new byte[2 + nMethods];
-            greeting[0] = gHead[0];
-            greeting[1] = gHead[1];
-            System.arraycopy(gRest, 0, greeting, 2, nMethods);
-            if (!Socks5.greetingOffersNoAuth(greeting, greeting.length)) {
-                out.write(Socks5.greetingReply(Socks5.METHOD_NONE_ACCEPTABLE));
-                out.flush();
-                return;
-            }
-            out.write(Socks5.greetingReply(Socks5.METHOD_NO_AUTH));
-            out.flush();
-            // 3. One request per connection.
-            Socks5.Request req = readRequest(in);
-            if (req == null) {
-                out.write(Socks5.reply(Socks5.REP_ADDR_UNSUPPORTED, 0, 0));
-                out.flush();
-                return;
-            }
-            socket.setSoTimeout(0);
-            if (req.cmd == Socks5.CMD_CONNECT) {
-                clients.incrementAndGet();
-                notifyCount();
-                try {
-                    handleConnect(socket, in, out, req);
-                } finally {
-                    clients.decrementAndGet();
-                    notifyCount();
-                }
-            } else if (req.cmd == Socks5.CMD_UDP_ASSOCIATE) {
-                clients.incrementAndGet();
-                notifyCount();
-                try {
-                    handleUdpAssociate(socket, in, out);
-                } finally {
-                    clients.decrementAndGet();
-                    notifyCount();
-                }
-            } else {
-                out.write(Socks5.reply(Socks5.REP_CMD_UNSUPPORTED, 0, 0));
-                out.flush();
-            }
-        } catch (SocketTimeoutException e) {
-            // Handshake timed out: drop silently.
-        } catch (EOFException e) {
-            // Client went away mid-handshake.
-        } catch (IOException e) {
-            Log.w(TAG, "client handling failed: " + e.getMessage());
-        } finally {
             try {
+                try {
+                    try {
+                        try {
+                            socket.setSoTimeout(5000);
+                            InputStream inputStream = socket.getInputStream();
+                            OutputStream outputStream = socket.getOutputStream();
+                            byte[] bArrNewNonce = GatewayAuth.newNonce(this.rnd);
+                            outputStream.write(GatewayAuth.challenge(bArrNewNonce));
+                            outputStream.flush();
+                            byte[] exact = SocksClient.Session.readExact(inputStream, 96);
+                            byte[] bArrVerifyResponse = GatewayAuth.verifyResponse(bArrNewNonce, this.gatewayPub, exact, exact.length);
+                            if (bArrVerifyResponse == null) {
+                                try {
+                                    socket.close();
+                                    return;
+                                } catch (IOException e) {
+                                    return;
+                                }
+                            }
+                            if (!MeshHotspotGuard.gatewayClientAllowed(this.appContext, bArrVerifyResponse)) {
+                                try {
+                                    socket.close();
+                                    return;
+                                } catch (IOException e2) {
+                                    return;
+                                }
+                            }
+                            byte[] exact2 = SocksClient.Session.readExact(inputStream, 2);
+                            int i = exact2[1] & 255;
+                            if (exact2[0] == 5 && i > 0 && i <= 16) {
+                                byte[] exact3 = SocksClient.Session.readExact(inputStream, i);
+                                int i2 = i + 2;
+                                byte[] bArr = new byte[i2];
+                                bArr[0] = exact2[0];
+                                bArr[1] = exact2[1];
+                                System.arraycopy(exact3, 0, bArr, 2, i);
+                                if (!Socks5.greetingOffersNoAuth(bArr, i2)) {
+                                    outputStream.write(Socks5.greetingReply(255));
+                                    outputStream.flush();
+                                    try {
+                                        socket.close();
+                                        return;
+                                    } catch (IOException e3) {
+                                        return;
+                                    }
+                                }
+                                outputStream.write(Socks5.greetingReply(0));
+                                outputStream.flush();
+                                Socks5.Request request = readRequest(inputStream);
+                                if (request == null) {
+                                    outputStream.write(Socks5.reply(8, 0, 0));
+                                    outputStream.flush();
+                                    try {
+                                        socket.close();
+                                        return;
+                                    } catch (IOException e4) {
+                                        return;
+                                    }
+                                }
+                                socket.setSoTimeout(0);
+                                if (request.cmd == 1) {
+                                    this.clients.incrementAndGet();
+                                    notifyCount();
+                                    try {
+                                        handleConnect(socket, inputStream, outputStream, request);
+                                        this.clients.decrementAndGet();
+                                        notifyCount();
+                                    } catch (Throwable th) {
+                                        this.clients.decrementAndGet();
+                                        notifyCount();
+                                        throw th;
+                                    }
+                                } else if (request.cmd == 3) {
+                                    this.clients.incrementAndGet();
+                                    notifyCount();
+                                    try {
+                                        handleUdpAssociate(socket, inputStream, outputStream);
+                                        this.clients.decrementAndGet();
+                                        notifyCount();
+                                    } catch (Throwable th2) {
+                                        this.clients.decrementAndGet();
+                                        notifyCount();
+                                        throw th2;
+                                    }
+                                } else {
+                                    outputStream.write(Socks5.reply(7, 0, 0));
+                                    outputStream.flush();
+                                }
+                                socket.close();
+                                return;
+                            }
+                            try {
+                                socket.close();
+                            } catch (IOException e5) {
+                            }
+                        } catch (Throwable th3) {
+                            try {
+                                socket.close();
+                            } catch (IOException e6) {
+                            }
+                            throw th3;
+                        }
+                    } catch (EOFException e7) {
+                        socket.close();
+                    }
+                } catch (SocketTimeoutException e8) {
+                    socket.close();
+                }
+            } catch (IOException e9) {
+                Log.w(TAG, "client handling failed: " + e9.getMessage());
                 socket.close();
-            } catch (IOException ignored) {
             }
+        } catch (IOException e10) {
         }
     }
 
     private void notifyCount() {
-        if (listener != null) listener.onClientCountChanged(clients.get());
+        if (this.listener != null) {
+            this.listener.onClientCountChanged(this.clients.get());
+        }
     }
 
-    private Socks5.Request readRequest(InputStream in) throws IOException {
-        byte[] head = SocksClient.Session.readExact(in, 4);
-        if (head[0] != Socks5.VER) return null;
-        int atyp = head[3] & 0xFF;
-        if (atyp == Socks5.ATYP_IPV4) {
-            byte[] rest = SocksClient.Session.readExact(in, 6);
-            byte[] full = new byte[10];
-            System.arraycopy(head, 0, full, 0, 4);
-            System.arraycopy(rest, 0, full, 4, 6);
-            return Socks5.parseRequest(full, full.length);
+    private Socks5.Request readRequest(InputStream inputStream) throws IOException {
+        byte[] exact = SocksClient.Session.readExact(inputStream, 4);
+        if (exact[0] != 5) {
+            return null;
         }
-        if (atyp == Socks5.ATYP_DOMAIN) {
-            byte[] ln = SocksClient.Session.readExact(in, 1);
-            int n = ln[0] & 0xFF;
-            byte[] rest = SocksClient.Session.readExact(in, n + 2);
-            byte[] full = new byte[5 + rest.length];
-            System.arraycopy(head, 0, full, 0, 4);
-            full[4] = ln[0];
-            System.arraycopy(rest, 0, full, 5, rest.length);
-            return Socks5.parseRequest(full, full.length);
+        int i = exact[3] & 255;
+        if (i == 1) {
+            byte[] exact2 = SocksClient.Session.readExact(inputStream, 6);
+            byte[] bArr = new byte[10];
+            System.arraycopy(exact, 0, bArr, 0, 4);
+            System.arraycopy(exact2, 0, bArr, 4, 6);
+            return Socks5.parseRequest(bArr, 10);
         }
-        return null; // IPv6 and anything else: unsupported
+        if (i != 3) {
+            return null;
+        }
+        byte[] exact3 = SocksClient.Session.readExact(inputStream, 1);
+        byte[] exact4 = SocksClient.Session.readExact(inputStream, (exact3[0] & 255) + 2);
+        int length = exact4.length + 5;
+        byte[] bArr2 = new byte[length];
+        System.arraycopy(exact, 0, bArr2, 0, 4);
+        bArr2[4] = exact3[0];
+        System.arraycopy(exact4, 0, bArr2, 5, exact4.length);
+        return Socks5.parseRequest(bArr2, length);
     }
 
-    // ---- CONNECT ----
-
-    private void handleConnect(Socket client, InputStream cin, OutputStream cout,
-                               Socks5.Request req) throws IOException {
-        InetAddress target;
-        int port = req.port;
-        if (req.atyp == Socks5.ATYP_DOMAIN) {
+    private void handleConnect(Socket socket, InputStream inputStream, OutputStream outputStream, Socks5.Request request) throws IOException {
+        InetAddress byName;
+        int i = request.port;
+        if (request.atyp == 3) {
             try {
-                target = InetAddress.getByName(req.domain);
+                byName = InetAddress.getByName(request.domain);
             } catch (Exception e) {
-                cout.write(Socks5.reply(Socks5.REP_HOST_UNREACHABLE, 0, 0));
-                cout.flush();
+                outputStream.write(Socks5.reply(4, 0, 0));
+                outputStream.flush();
                 return;
             }
         } else {
-            target = ipv4Address(req.ipv4);
+            byName = ipv4Address(request.ipv4);
         }
-        // Virtual DNS rewrite (DNS-over-TCP): the client's 10.0.0.1
-        // means "this gateway's upstream resolver".
-        if (req.atyp == Socks5.ATYP_IPV4 && req.ipv4 == NatEngine.VIRTUAL_DNS_IP && port == 53) {
+        if (request.atyp == 1 && request.ipv4 == 167772161 && i == 53) {
             try {
-                target = InetAddress.getByName(upstreamDns);
-            } catch (Exception e) {
-                cout.write(Socks5.reply(Socks5.REP_HOST_UNREACHABLE, 0, 0));
-                cout.flush();
+                byName = InetAddress.getByName(this.upstreamDns);
+            } catch (Exception e2) {
+                outputStream.write(Socks5.reply(4, 0, 0));
+                outputStream.flush();
                 return;
             }
         }
-        Socket remote = new Socket();
         try {
-            remote.connect(new InetSocketAddress(target, port), CONNECT_TIMEOUT_MS);
-        } catch (IOException e) {
-            int rep = e instanceof java.net.ConnectException
-                    ? Socks5.REP_CONN_REFUSED : Socks5.REP_HOST_UNREACHABLE;
-            cout.write(Socks5.reply(rep, 0, 0));
-            cout.flush();
-            try {
-                remote.close();
-            } catch (IOException ignored) {
-            }
-            return;
-        }
-        InetSocketAddress local = (InetSocketAddress) remote.getLocalSocketAddress();
-        cout.write(Socks5.reply(Socks5.REP_OK, ipv4Int(local.getAddress()), local.getPort()));
-        cout.flush();
-        pumpBidirectional(client, remote);
-    }
-
-    /** Copies both directions with half-close: EOF on one side
-     *  shuts down the other side's output, and the connection ends
-     *  when both directions are done. */
-    private void pumpBidirectional(Socket a, Socket b) {
-        Thread t1 = pumpOneWay(a, b, "gw-pump-c2r");
-        Thread t2 = pumpOneWay(b, a, "gw-pump-r2c");
-        try {
-            t1.join();
-            t2.join();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } finally {
-            try {
-                a.close();
-            } catch (IOException ignored) {
-            }
-            try {
-                b.close();
-            } catch (IOException ignored) {
-            }
+            Socket socketConnectEgress = connectEgress(request, byName, i);
+            InetSocketAddress inetSocketAddress = (InetSocketAddress) socketConnectEgress.getLocalSocketAddress();
+            outputStream.write(Socks5.reply(0, ipv4Int(inetSocketAddress.getAddress()), inetSocketAddress.getPort()));
+            outputStream.flush();
+            pumpBidirectional(socket, socketConnectEgress);
+        } catch (IOException e3) {
+            outputStream.write(Socks5.reply(e3 instanceof ConnectException ? 5 : 4, 0, 0));
+            outputStream.flush();
         }
     }
 
-    private Thread pumpOneWay(Socket from, Socket to, String name) {
-        Thread t = new Thread(() -> {
-            byte[] buf = new byte[16384];
+    private Socket connectEgress(Socks5.Request request, InetAddress inetAddress, int i) throws IOException {
+        if (PsiphonShare.egressReady(this.appContext)) {
+            Socket socket = new Socket();
             try {
-                InputStream in = from.getInputStream();
-                OutputStream out = to.getOutputStream();
-                int n;
-                while ((n = in.read(buf)) >= 0) {
-                    if (n == 0) continue;
-                    out.write(buf, 0, n);
-                    out.flush();
+                socket.connect(new InetSocketAddress("127.0.0.1", PsiphonShare.PSIPHON_SOCKS_PORT), CONNECT_TIMEOUT_MS);
+                socket.setSoTimeout(5000);
+                InputStream inputStream = socket.getInputStream();
+                OutputStream outputStream = socket.getOutputStream();
+                SocksClient.Session.greeting(inputStream, outputStream);
+                boolean z = request.atyp == 1 && request.ipv4 == 167772161 && i == 53;
+                if (request.atyp == 3 && !z) {
+                    outputStream.write(Socks5.requestDomain(1, request.domain, i));
+                    outputStream.flush();
+                    Socks5.Reply socksReply = readSocksReply(inputStream);
+                    if (socksReply != null && socksReply.rep == 0) {
+                    }
+                    throw new IOException("Psiphon CONNECT refused rep=" + String.valueOf(socksReply == null ? "?" : Integer.valueOf(socksReply.rep)));
                 }
-            } catch (IOException ignored) {
+                Socks5.Reply replyConnectRequest = SocksClient.Session.connectRequest(inputStream, outputStream, ipv4Int(inetAddress), i);
+                if (replyConnectRequest.rep != 0) {
+                    throw new IOException("Psiphon CONNECT refused rep=" + replyConnectRequest.rep);
+                }
+                socket.setSoTimeout(0);
+                return socket;
+            } catch (IOException e) {
+                try {
+                    socket.close();
+                } catch (IOException e2) {
+                }
+                throw e;
+            }
+        }
+        Socket socket2 = new Socket();
+        socket2.connect(new InetSocketAddress(inetAddress, i), CONNECT_TIMEOUT_MS);
+        return socket2;
+    }
+
+    private static Socks5.Reply readSocksReply(InputStream inputStream) throws IOException {
+        byte[] exact = SocksClient.Session.readExact(inputStream, 4);
+        int i = exact[3] & 255;
+        if (i == 1) {
+            byte[] exact2 = SocksClient.Session.readExact(inputStream, 6);
+            byte[] bArr = new byte[10];
+            System.arraycopy(exact, 0, bArr, 0, 4);
+            System.arraycopy(exact2, 0, bArr, 4, 6);
+            return Socks5.parseReply(bArr, 10);
+        }
+        if (i == 3) {
+            byte[] exact3 = SocksClient.Session.readExact(inputStream, 1);
+            byte[] exact4 = SocksClient.Session.readExact(inputStream, (exact3[0] & 255) + 2);
+            int length = exact4.length + 5;
+            byte[] bArr2 = new byte[length];
+            System.arraycopy(exact, 0, bArr2, 0, 4);
+            bArr2[4] = exact3[0];
+            System.arraycopy(exact4, 0, bArr2, 5, exact4.length);
+            return Socks5.parseReply(bArr2, length);
+        }
+        return null;
+    }
+
+    private Object[] psiphonUdpAssociate() {
+        if (!PsiphonShare.egressReady(this.appContext)) {
+            return null;
+        }
+        Socket socket = new Socket();
+        try {
+            socket.connect(new InetSocketAddress("127.0.0.1", PsiphonShare.PSIPHON_SOCKS_PORT), CONNECT_TIMEOUT_MS);
+            socket.setSoTimeout(5000);
+            SocksClient.Session.greeting(socket.getInputStream(), socket.getOutputStream());
+            Socks5.Reply replyUdpAssociateRequest = SocksClient.Session.udpAssociateRequest(socket.getInputStream(), socket.getOutputStream());
+            if (replyUdpAssociateRequest.rep != 0) {
+                throw new IOException("rep=" + replyUdpAssociateRequest.rep);
+            }
+            socket.setSoTimeout(0);
+            return new Object[]{socket, replyUdpAssociateRequest.bndIpv4 == 0 ? InetAddress.getByName("127.0.0.1") : ipv4Address(replyUdpAssociateRequest.bndIpv4), Integer.valueOf(replyUdpAssociateRequest.bndPort)};
+        } catch (Exception e) {
+            try {
+                socket.close();
+            } catch (IOException e2) {
+            }
+            MeshInternet.diag(this.appContext, "Gateway: Psiphon UDP associate failed (" + String.valueOf(e) + ") — UDP/DNS falls back to direct egress (still inside Psiphon if its VPN covers Control).");
+            return null;
+        }
+    }
+
+    private void pumpBidirectional(Socket socket, Socket socket2) {
+        Thread threadPumpOneWay = pumpOneWay(socket, socket2, "gw-pump-c2r");
+        Thread threadPumpOneWay2 = pumpOneWay(socket2, socket, "gw-pump-r2c");
+        try {
+            try {
+                threadPumpOneWay.join();
+                threadPumpOneWay2.join();
+                try {
+                    socket.close();
+                } catch (IOException e) {
+                }
+                socket2.close();
+            } catch (InterruptedException e2) {
+                Thread.currentThread().interrupt();
+                try {
+                    socket.close();
+                } catch (IOException e3) {
+                }
+                socket2.close();
             } finally {
                 try {
-                    to.shutdownOutput();
-                } catch (IOException ignored) {
+                    socket.close();
+                } catch (IOException e4) {
+                }
+                try {
+                    socket2.close();
+                } catch (IOException e5) {
                 }
             }
-        }, name);
-        t.setDaemon(true);
-        t.start();
-        return t;
-    }
-
-    // ---- UDP ASSOCIATE ----
-
-    private void handleUdpAssociate(Socket control, InputStream cin, OutputStream cout)
-            throws IOException {
-        InetAddress bindAddr = ((InetSocketAddress) control.getLocalSocketAddress()).getAddress();
-        InetAddress clientAddr = ((InetSocketAddress) control.getRemoteSocketAddress()).getAddress();
-        DatagramSocket relay = new DatagramSocket(0, bindAddr);
-        DatagramSocket upstream = new DatagramSocket();
-        try {
-            int relayPort = relay.getLocalPort();
-            cout.write(Socks5.reply(Socks5.REP_OK, ipv4Int(bindAddr), relayPort));
-            cout.flush();
-            // Map: real reply source -> original destination, for the
-            // virtual-DNS rewrite (replies from the upstream resolver
-            // must be headed back to 10.0.0.1:53).
-            Map<String, int[]> rewrite = new ConcurrentHashMap<>();
-            // The client's UDP source port, learned from its first
-            // datagram. Replies go back to that port — per-session
-            // state, never shared between clients.
-            final int[] clientUdpPortBox = new int[]{-1};
-            Thread replyPump = new Thread(() -> {
-                byte[] buf = new byte[65535];
-                DatagramPacket p = new DatagramPacket(buf, buf.length);
-                while (!relay.isClosed()) {
-                    try {
-                        upstream.receive(p);
-                    } catch (IOException e) {
-                        break;
-                    }
-                    int port = clientUdpPortBox[0];
-                    if (port <= 0) continue; // no client datagram yet
-                    int srcIp = ipv4Int(p.getAddress());
-                    int srcPort = p.getPort();
-                    int[] orig = rewrite.get(srcIp + ":" + srcPort);
-                    int dstIp = orig != null ? orig[0] : srcIp;
-                    int dstPort = orig != null ? orig[1] : srcPort;
-                    byte[] dg = Socks5.wrapUdp(dstIp, dstPort,
-                            p.getData(), p.getOffset(), p.getLength());
-                    try {
-                        relay.send(new DatagramPacket(dg, dg.length, clientAddr, port));
-                    } catch (IOException ignored) {
-                    }
-                }
-            }, "gw-udp-reply");
-            replyPump.setDaemon(true);
-            replyPump.start();
-            // Control EOF ends the session.
-            Thread watcher = new Thread(() -> {
-                try {
-                    while (cin.read() >= 0) {
-                        // The client sends nothing here; EOF ends it.
-                    }
-                } catch (IOException ignored) {
-                }
-                relay.close();
-                upstream.close();
-            }, "gw-udp-watch");
-            watcher.setDaemon(true);
-            watcher.start();
-            // Main loop: client datagrams -> upstream.
-            byte[] buf = new byte[65535];
-            DatagramPacket p = new DatagramPacket(buf, buf.length);
-            while (!relay.isClosed()) {
-                try {
-                    relay.receive(p);
-                } catch (IOException e) {
-                    break;
-                }
-                if (!p.getAddress().equals(clientAddr)) continue;
-                clientUdpPortBox[0] = p.getPort();
-                Socks5.Datagram g = Socks5.parseUdp(p.getData(), p.getLength());
-                if (g == null) continue;
-                int dstIp = g.dstIpv4;
-                int dstPort = g.dstPort;
-                InetAddress dstAddr;
-                if (g.dstDomain != null) {
-                    try {
-                        dstAddr = InetAddress.getByName(g.dstDomain);
-                    } catch (Exception e) {
-                        continue;
-                    }
-                    dstIp = ipv4Int(dstAddr);
-                } else {
-                    dstAddr = ipv4Address(dstIp);
-                }
-                if (dstIp == NatEngine.VIRTUAL_DNS_IP && dstPort == 53) {
-                    try {
-                        InetAddress up = InetAddress.getByName(upstreamDns);
-                        rewrite.put(ipv4Int(up) + ":53",
-                                new int[]{NatEngine.VIRTUAL_DNS_IP, 53});
-                        dstAddr = up;
-                    } catch (Exception e) {
-                        continue;
-                    }
-                }
-                byte[] payload = new byte[g.dataLen];
-                System.arraycopy(p.getData(), g.dataOff, payload, 0, g.dataLen);
-                try {
-                    upstream.send(new DatagramPacket(payload, payload.length, dstAddr, dstPort));
-                } catch (IOException ignored) {
-                }
-            }
-            try {
-                replyPump.join(1000);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        } finally {
-            relay.close();
-            upstream.close();
+        } catch (IOException e6) {
         }
     }
 
-    // ---- address helpers ----
+    private Thread pumpOneWay(final Socket socket, final Socket socket2, String str) {
+        Thread thread = new Thread(new Runnable() { // from class: app.control.launcher.GatewayRelay$$ExternalSyntheticLambda1
+            @Override // java.lang.Runnable
+            public final void run() {
+                GatewayRelay.lambda$pumpOneWay$1(socket, socket2);
+            }
+        }, str);
+        thread.setDaemon(true);
+        thread.start();
+        return thread;
+    }
 
-    private static InetAddress ipv4Address(int ip) {
+    static /* synthetic */ void lambda$pumpOneWay$1(Socket socket, Socket socket2) {
+        byte[] bArr = new byte[16384];
         try {
-            return InetAddress.getByAddress(new byte[]{
-                    (byte) (ip >> 24), (byte) (ip >> 16), (byte) (ip >> 8), (byte) ip});
+            try {
+                InputStream inputStream = socket.getInputStream();
+                OutputStream outputStream = socket2.getOutputStream();
+                while (true) {
+                    int i = inputStream.read(bArr);
+                    if (i >= 0) {
+                        if (i != 0) {
+                            outputStream.write(bArr, 0, i);
+                            outputStream.flush();
+                        }
+                    } else {
+                        socket2.shutdownOutput();
+                        return;
+                    }
+                }
+            } catch (IOException e) {
+                socket2.shutdownOutput();
+            } catch (Throwable th) {
+                try {
+                    socket2.shutdownOutput();
+                } catch (IOException e2) {
+                }
+                throw th;
+            }
+        } catch (IOException e3) {
+        }
+    }
+
+    private void handleUdpAssociate(Socket socket, final InputStream inputStream, OutputStream outputStream) throws IOException {
+        InetAddress inetAddressIpv4Address;
+        ConcurrentHashMap concurrentHashMap;
+        int i;
+        InetAddress inetAddress;
+        int i2;
+        GatewayRelay gatewayRelay = this;
+        InetAddress address = ((InetSocketAddress) socket.getLocalSocketAddress()).getAddress();
+        InetAddress address2 = ((InetSocketAddress) socket.getRemoteSocketAddress()).getAddress();
+        final DatagramSocket datagramSocket = new DatagramSocket(0, address);
+        final DatagramSocket datagramSocket2 = new DatagramSocket();
+        final Object[] objArrPsiphonUdpAssociate = psiphonUdpAssociate();
+        InetAddress inetAddress2 = null;
+        Socket socket2 = objArrPsiphonUdpAssociate != null ? (Socket) objArrPsiphonUdpAssociate[0] : null;
+        if (objArrPsiphonUdpAssociate != null) {
+            inetAddress2 = (InetAddress) objArrPsiphonUdpAssociate[1];
+        }
+        InetAddress inetAddress3 = inetAddress2;
+        int iIntValue = objArrPsiphonUdpAssociate != null ? ((Integer) objArrPsiphonUdpAssociate[2]).intValue() : 0;
+        if (objArrPsiphonUdpAssociate != null) {
+            MeshInternet.diag(gatewayRelay.appContext, "Gateway: client UDP/DNS egress via Psiphon SOCKS associate.");
+        }
+        try {
+            outputStream.write(Socks5.reply(0, ipv4Int(address), datagramSocket.getLocalPort()));
+            outputStream.flush();
+            final int[] iArr = {-1};
+            ConcurrentHashMap concurrentHashMap2 = new ConcurrentHashMap();
+            int i3 = iIntValue;
+            InetAddress inetAddress4 = inetAddress3;
+            // M2: capture copies; both locals are register-reassigned in the
+            // loop below (always to the same object), so they are not
+            // effectively final for the reply thread.
+            final ConcurrentHashMap concurrentHashMapCapture = concurrentHashMap2;
+            final InetAddress address2Capture = address2;
+            Thread thread = new Thread(new Runnable() { // from class: app.control.launcher.GatewayRelay$$ExternalSyntheticLambda3
+                @Override // java.lang.Runnable
+                public final void run() {
+                    GatewayRelay.lambda$handleUdpAssociate$2(datagramSocket, datagramSocket2, iArr, objArrPsiphonUdpAssociate, concurrentHashMapCapture, address2Capture);
+                }
+            }, "gw-udp-reply");
+            thread.setDaemon(true);
+            thread.start();
+            Thread thread2 = new Thread(new Runnable() { // from class: app.control.launcher.GatewayRelay$$ExternalSyntheticLambda4
+                @Override // java.lang.Runnable
+                public final void run() {
+                    GatewayRelay.lambda$handleUdpAssociate$3(inputStream, datagramSocket, datagramSocket2);
+                }
+            }, "gw-udp-watch");
+            thread2.setDaemon(true);
+            thread2.start();
+            DatagramPacket datagramPacket = new DatagramPacket(new byte[65535], 65535);
+            while (!datagramSocket.isClosed()) {
+                try {
+                    datagramSocket.receive(datagramPacket);
+                    if (datagramPacket.getAddress().equals(address2)) {
+                        iArr[0] = datagramPacket.getPort();
+                        Socks5.Datagram udp = Socks5.parseUdp(datagramPacket.getData(), datagramPacket.getLength());
+                        if (udp != null) {
+                            int iIpv4Int = udp.dstIpv4;
+                            int i4 = udp.dstPort;
+                            if (udp.dstDomain != null) {
+                                try {
+                                    InetAddress byName = InetAddress.getByName(udp.dstDomain);
+                                    inetAddressIpv4Address = byName;
+                                    iIpv4Int = ipv4Int(byName);
+                                } catch (Exception e) {
+                                    continue; // M3 parity: smali drops packet on resolve failure
+                                }
+                            } else {
+                                inetAddressIpv4Address = ipv4Address(iIpv4Int);
+                            }
+                            if (iIpv4Int != 167772161 || i4 != 53) {
+                                concurrentHashMap = concurrentHashMap2;
+                            } else {
+                                try {
+                                    inetAddressIpv4Address = InetAddress.getByName(gatewayRelay.upstreamDns);
+                                    concurrentHashMap = concurrentHashMap2;
+                                    try {
+                                        concurrentHashMap.put(ipv4Int(inetAddressIpv4Address) + ":53", new int[]{NatEngine.VIRTUAL_DNS_IP, 53});
+                                    } catch (Exception e2) {
+                                        continue; // M3 parity: smali drops packet
+                                    }
+                                } catch (Exception e3) {
+                                    continue; // M3 parity: smali drops packet
+                                }
+                            }
+                            int i5 = udp.dataLen;
+                            byte[] bArr = new byte[i5];
+                            InetAddress inetAddress5 = address2;
+                            System.arraycopy(datagramPacket.getData(), udp.dataOff, bArr, 0, udp.dataLen);
+                            if (objArrPsiphonUdpAssociate != null) {
+                                // M2: wrapUdp throws no checked exception, so jadx's
+                                // outer catch (IOException) was unreachable and left
+                                // i2 unassigned on that road; keep the inner catch only.
+                                byte[] bArrWrapUdp = Socks5.wrapUdp(iIpv4Int, i4, bArr, 0, i5);
+                                i = i3;
+                                inetAddress = inetAddress4;
+                                i2 = i;
+                                try {
+                                    datagramSocket2.send(new DatagramPacket(bArrWrapUdp, bArrWrapUdp.length, inetAddress, i));
+                                } catch (IOException e4) {
+                                }
+                            } else {
+                                i2 = i3;
+                                inetAddress = inetAddress4;
+                                try {
+                                    datagramSocket2.send(new DatagramPacket(bArr, i5, inetAddressIpv4Address, i4));
+                                } catch (IOException e6) {
+                                }
+                            }
+                            gatewayRelay = this;
+                            i3 = i2;
+                            concurrentHashMap2 = concurrentHashMap;
+                            inetAddress4 = inetAddress;
+                            address2 = inetAddress5;
+                        }
+                    }
+                } catch (IOException e7) {
+                }
+            }
+            try {
+                thread.join(1000L);
+            } catch (InterruptedException e8) {
+                Thread.currentThread().interrupt();
+            }
+            datagramSocket.close();
+            datagramSocket2.close();
+            if (socket2 != null) {
+                try {
+                    socket2.close();
+                } catch (IOException e9) {
+                }
+            }
+        } catch (Throwable th) {
+            datagramSocket.close();
+            datagramSocket2.close();
+            if (socket2 != null) {
+                try {
+                    socket2.close();
+                    throw th;
+                } catch (IOException e10) {
+                    throw th;
+                }
+            }
+            throw th;
+        }
+    }
+
+    static /* synthetic */ void lambda$handleUdpAssociate$2(DatagramSocket datagramSocket, DatagramSocket datagramSocket2, int[] iArr, Object[] objArr, Map map, InetAddress inetAddress) {
+        int i;
+        int iIpv4Int;
+        int i2;
+        int port;
+        DatagramPacket datagramPacket = new DatagramPacket(new byte[65535], 65535);
+        while (!datagramSocket.isClosed()) {
+            try {
+                datagramSocket2.receive(datagramPacket);
+                int i3 = iArr[0];
+                if (i3 > 0) {
+                    byte[] data = datagramPacket.getData();
+                    int offset = datagramPacket.getOffset();
+                    int length = datagramPacket.getLength();
+                    if (objArr != null) {
+                        Socks5.Datagram udp = Socks5.parseUdp(datagramPacket.getData(), datagramPacket.getLength());
+                        if (udp == null) {
+                            // M2: unparseable reply packet; drop it instead of
+                            // wrapping/sending with uninitialized dst/offset/len.
+                            continue;
+                        }
+                        iIpv4Int = udp.dstIpv4;
+                        port = udp.dstPort;
+                        byte[] data2 = datagramPacket.getData();
+                        i = udp.dataOff;
+                        i2 = udp.dataLen;
+                        data = data2;
+                    } else {
+                        i = offset;
+                        iIpv4Int = ipv4Int(datagramPacket.getAddress());
+                        i2 = length;
+                        port = datagramPacket.getPort();
+                    }
+                    int[] iArr2 = (int[]) map.get(iIpv4Int + ":" + port);
+                    if (iArr2 != null) {
+                        iIpv4Int = iArr2[0];
+                    }
+                    if (iArr2 != null) {
+                        port = iArr2[1];
+                    }
+                    byte[] bArrWrapUdp = Socks5.wrapUdp(iIpv4Int, port, data, i, i2);
+                    try {
+                        // M2: jadx rendered three nested catch (IOException)
+                        // layers; the outer two were unreachable.
+                        datagramSocket.send(new DatagramPacket(bArrWrapUdp, bArrWrapUdp.length, inetAddress, i3));
+                    } catch (IOException e) {
+                    }
+                }
+            } catch (IOException e4) {
+                return;
+            }
+        }
+    }
+
+    static /* synthetic */ void lambda$handleUdpAssociate$3(InputStream inputStream, DatagramSocket datagramSocket, DatagramSocket datagramSocket2) {
+        try {
+            do {
+            } while (inputStream.read() >= 0);
+        } catch (IOException e) {
+            // M2: Runnable road cannot throw; a read error ends the watch
+            // the same way EOF does, then the sockets close below.
+        }
+        datagramSocket.close();
+        datagramSocket2.close();
+    }
+
+    private static InetAddress ipv4Address(int i) {
+        try {
+            return InetAddress.getByAddress(new byte[]{(byte) (i >> 24), (byte) (i >> 16), (byte) (i >> 8), (byte) i});
         } catch (Exception e) {
             throw new IllegalArgumentException("bad ipv4", e);
         }
     }
 
-    private static int ipv4Int(InetAddress addr) {
-        byte[] b = addr.getAddress();
-        if (b.length != 4) return 0;
-        return ((b[0] & 0xFF) << 24) | ((b[1] & 0xFF) << 16)
-                | ((b[2] & 0xFF) << 8) | (b[3] & 0xFF);
+    private static int ipv4Int(InetAddress inetAddress) {
+        byte[] address = inetAddress.getAddress();
+        if (address.length != 4) {
+            return 0;
+        }
+        return (address[3] & 255) | ((address[0] & 255) << 24) | ((address[1] & 255) << 16) | ((address[2] & 255) << 8);
     }
 }

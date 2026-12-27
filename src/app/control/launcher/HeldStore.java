@@ -1,14 +1,12 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import android.content.Context;
-
+import java.util.ArrayList;
+import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.util.ArrayList;
-import java.util.List;
-
-/** Notifications held back by the listener, newest first. JSON in prefs. */
 public final class HeldStore {
     private static final String FILE = "held_store";
     private static final String KEY = "held";
@@ -16,71 +14,77 @@ public final class HeldStore {
 
     public static final class Held {
         public final String pkg;
-        public final String title;
         public final String text;
         public final long time;
+        public final String title;
 
-        Held(String pkg, String title, String text, long time) {
-            this.pkg = pkg;
-            this.title = title;
-            this.text = text;
-            this.time = time;
+        Held(String str, String str2, String str3, long j) {
+            this.pkg = str;
+            this.title = str2;
+            this.text = str3;
+            this.time = j;
         }
     }
 
-    private HeldStore() {}
+    private HeldStore() {
+    }
 
-    public static synchronized void add(Context c, String pkg, String title, String text) {
+    public static synchronized void add(Context context, String str, String str2, String str3) {
         try {
-            JSONArray arr = raw(c);
-            JSONObject o = new JSONObject();
-            o.put("pkg", pkg);
-            o.put("title", title == null ? "" : title);
-            o.put("text", text == null ? "" : text);
-            o.put("time", System.currentTimeMillis());
-            JSONArray next = new JSONArray();
-            next.put(o);
-            for (int i = 0; i < arr.length() && next.length() < MAX; i++) {
-                next.put(arr.get(i));
+            JSONArray jSONArrayRaw = raw(context);
+            JSONObject jSONObject = new JSONObject();
+            jSONObject.put("pkg", str);
+            if (str2 == null) {
+                str2 = "";
             }
-            save(c, next);
-        } catch (Exception ignored) {
-        }
-    }
-
-    public static synchronized List<Held> list(Context c) {
-        List<Held> out = new ArrayList<>();
-        try {
-            JSONArray arr = raw(c);
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject o = arr.getJSONObject(i);
-                out.add(new Held(o.optString("pkg"), o.optString("title"),
-                        o.optString("text"), o.optLong("time")));
+            jSONObject.put("title", str2);
+            if (str3 == null) {
+                str3 = "";
             }
-        } catch (Exception ignored) {
+            jSONObject.put("text", str3);
+            jSONObject.put("time", System.currentTimeMillis());
+            JSONArray jSONArray = new JSONArray();
+            jSONArray.put(jSONObject);
+            for (int i = 0; i < jSONArrayRaw.length() && jSONArray.length() < 100; i++) {
+                jSONArray.put(jSONArrayRaw.get(i));
+            }
+            save(context, jSONArray);
+        } catch (Exception e) {
         }
-        return out;
     }
 
-    public static int count(Context c) {
+    public static synchronized List<Held> list(Context context) {
+        ArrayList arrayList;
+        arrayList = new ArrayList();
         try {
-            return raw(c).length();
+            JSONArray jSONArrayRaw = raw(context);
+            for (int i = 0; i < jSONArrayRaw.length(); i++) {
+                JSONObject jSONObject = jSONArrayRaw.getJSONObject(i);
+                arrayList.add(new Held(jSONObject.optString("pkg"), jSONObject.optString("title"), jSONObject.optString("text"), jSONObject.optLong("time")));
+            }
+        } catch (Exception e) {
+        }
+        return arrayList;
+    }
+
+    public static int count(Context context) {
+        try {
+            return raw(context).length();
         } catch (Exception e) {
             return 0;
         }
     }
 
-    public static synchronized void clear(Context c) {
-        save(c, new JSONArray());
+    public static synchronized void clear(Context context) {
+        save(context, new JSONArray());
     }
 
-    private static JSONArray raw(Context c) throws Exception {
-        String s = c.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY, "[]");
-        return new JSONArray(s == null ? "[]" : s);
+    private static JSONArray raw(Context context) throws Exception {
+        String string = context.getSharedPreferences(FILE, 0).getString(KEY, "[]");
+        return new JSONArray(string != null ? string : "[]");
     }
 
-    private static void save(Context c, JSONArray arr) {
-        c.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-                .edit().putString(KEY, arr.toString()).apply();
+    private static void save(Context context, JSONArray jSONArray) {
+        context.getSharedPreferences(FILE, 0).edit().putString(KEY, jSONArray.toString()).apply();
     }
 }

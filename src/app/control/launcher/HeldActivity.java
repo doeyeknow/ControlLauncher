@@ -1,60 +1,57 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
-import android.app.Activity;
 import android.os.Bundle;
-import android.view.ViewGroup;
+import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.TextView;
-
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
-/** The held-notifications list: what the shade never showed you. */
 public class HeldActivity extends ThemedActivity {
-
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(Ui.BG);
-        LinearLayout root = Ui.column(this);
-        int pad = Ui.dp(this, 20);
-        root.setPadding(pad, Ui.dp(this, 20), pad, Ui.dp(this, 24));
-        scroll.addView(root);
-        setContentView(scroll);
-
-        root.addView(Ui.screenTitle(this, "Held notifications"));
-        List<HeldStore.Held> held = HeldStore.list(this);
-        root.addView(Ui.body(this, held.isEmpty()
-                ? "Nothing held. Notifications from apps you mute in Settings "
-                + "will be kept here instead of the shade."
-                : held.size() + " held. These never reached your shade."));
-
-        SimpleDateFormat fmt = new SimpleDateFormat("MMM d, h:mm a", Locale.getDefault());
-        for (HeldStore.Held h : held) {
-            InstalledApps.Entry e = InstalledApps.one(this, h.pkg);
-            String app = e != null ? e.label : h.pkg;
-            TextView head = Ui.text(this, app + "  ·  " + fmt.format(new Date(h.time)), 13, Ui.ACCENT);
-            root.addView(head, Ui.wrap(0, 16, 0, 0, this));
-            if (!h.title.isEmpty()) {
-                root.addView(Ui.text(this, h.title, 16, Ui.TEXT));
+    @Override // app.control.launcher.ThemedActivity, android.app.Activity
+    protected void onCreate(Bundle bundle) {
+        super.onCreate(bundle);
+        ScrollView scrollView = new ScrollView(this);
+        scrollView.setBackgroundColor(Ui.BG);
+        LinearLayout linearLayoutColumn = Ui.column(this);
+        int iDp = Ui.dp(this, 20.0f);
+        linearLayoutColumn.setPadding(iDp, Ui.dp(this, 20.0f), iDp, Ui.dp(this, 24.0f));
+        scrollView.addView(linearLayoutColumn);
+        setContentView(scrollView);
+        linearLayoutColumn.addView(Ui.settingsBackButton(this), Ui.wrap(0, 0, 0, 12, this));
+        linearLayoutColumn.addView(Ui.screenTitle(this, "Held notifications"));
+        List<HeldStore.Held> list = HeldStore.list(this);
+        linearLayoutColumn.addView(Ui.body(this, list.isEmpty() ? "Nothing held. Notifications from apps you mute in Settings will be kept here instead of the shade." : list.size() + " held. These never reached your shade."));
+        SimpleDateFormat simpleDateFormat = new SimpleDateFormat("MMM d, h:mm a", Locale.getDefault());
+        for (HeldStore.Held held : list) {
+            InstalledApps.Entry entryOne = InstalledApps.one(this, held.pkg);
+            linearLayoutColumn.addView(Ui.text(this, (entryOne != null ? entryOne.label : held.pkg) + "  ·  " + simpleDateFormat.format(new Date(held.time)), 13.0f, Ui.ACCENT), Ui.wrap(0, 16, 0, 0, this));
+            if (!held.title.isEmpty()) {
+                linearLayoutColumn.addView(Ui.text(this, held.title, 16.0f, Ui.TEXT));
             }
-            if (!h.text.isEmpty()) {
-                root.addView(Ui.body(this, h.text));
+            if (!held.text.isEmpty()) {
+                linearLayoutColumn.addView(Ui.body(this, held.text));
             }
         }
-
-        if (!held.isEmpty()) {
-            Button clear = Ui.button(this, "Clear held list", false);
-            clear.setOnClickListener(v -> {
-                HeldStore.clear(this);
-                recreate();
+        if (!list.isEmpty()) {
+            Button button = Ui.button(this, "Clear held list", false);
+            button.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.HeldActivity$$ExternalSyntheticLambda0
+                @Override // android.view.View.OnClickListener
+                public final void onClick(View view) {
+                    HeldActivity.this.lambda$onCreate$0(view);
+                }
             });
-            root.addView(clear, Ui.wrap(0, 24, 0, 0, this));
+            linearLayoutColumn.addView(button, Ui.wrap(0, 24, 0, 0, this));
         }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$0(View view) {
+        HeldStore.clear(this);
+        recreate();
     }
 }

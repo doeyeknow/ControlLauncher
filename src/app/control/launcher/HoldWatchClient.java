@@ -1,3 +1,4 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import android.content.Context;
@@ -7,215 +8,205 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.DisplayMetrics;
 import android.view.WindowManager;
-
-import org.json.JSONObject;
-
 import java.io.BufferedReader;
+import java.io.Closeable;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import org.apache.commons.lang3.StringUtils;
+import org.json.JSONObject;
 
-/**
- * App-side client for the bridge's streaming HOLD_WATCH op
- * (v1.14). One long-lived connection: the request carries the
- * hold radius (computed from this display's metrics) and the
- * hold threshold, the bridge answers an ack line and then one
- * JSON line per detected hold, and the client maps each hold's
- * normalized native-orientation coordinates to current display
- * pixels (rotation read fresh per hold) before delivering it.
- *
- * Transport preference mirrors ShellBridgeClient: the abstract
- * local socket first, loopback TCP as the fallback. The client
- * never sees the raw touch stream — only hold points, one line
- * each — and it never logs coordinates.
- *
- * Lifecycle: {@link #start} spawns the reader thread;
- * {@link #stop} closes the socket, which the bridge notices
- * (its drain thread ends the watch and kills getevent). Any
- * end — clean close, error, refused ack — is reported once via
- * {@link Callback#onEnded} on the main thread.
- */
 public final class HoldWatchClient {
+    public static final long HOLD_MS = 1000;
+    public static final float HOLD_RADIUS_DP = 12.0f;
 
-    /** Hold radius on screen: the same 12dp the ring's dwell
-     *  tolerance uses — a hold is a finger that stays put. */
-    public static final float HOLD_RADIUS_DP = 12f;
-
-    /** Stationary time that fires a hold (strictly greater-than
-     *  in the parser). */
-    public static final long HOLD_MS = 1000L;
-
-    public interface Callback {
-        /** A hold, in current-orientation display pixels. */
-        void onHold(float xPx, float yPx);
-
-        /** The watch ended (bridge down, refused, error, or
-         *  stopped). The reason is a short human line, never a
-         *  coordinate. */
-        void onEnded(String reason);
-    }
-
-    private final Context app;
+    /* JADX INFO: renamed from: app, reason: collision with root package name */
+    private final Context f10app;
     private final Callback callback;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private Thread worker;
+    private volatile Closeable socket;
     private volatile boolean stopped;
-    private volatile java.io.Closeable socket;
+    private Thread worker;
+
+    public interface Callback {
+        void onEnded(String str);
+
+        void onHold(float f, float f2);
+    }
 
     public HoldWatchClient(Context context, Callback callback) {
-        this.app = context.getApplicationContext();
+        this.f10app = context.getApplicationContext();
         this.callback = callback;
     }
 
     public synchronized void start() {
-        if (worker != null && worker.isAlive()) return;
-        stopped = false;
-        worker = new Thread(this::run, "hold-watch");
-        worker.setDaemon(true);
-        worker.start();
+        if (this.worker == null || !this.worker.isAlive()) {
+            this.stopped = false;
+            this.worker = new Thread(new Runnable() { // from class: app.control.launcher.HoldWatchClient$$ExternalSyntheticLambda1
+                @Override // java.lang.Runnable
+                public final void run() {
+                    HoldWatchClient.this.run();
+                }
+            }, "hold-watch");
+            this.worker.setDaemon(true);
+            this.worker.start();
+        }
     }
 
     public synchronized void stop() {
-        stopped = true;
+        this.stopped = true;
         try {
-            if (socket != null) socket.close();
-        } catch (Exception ignored) {
+            if (this.socket != null) {
+                this.socket.close();
+            }
+        } catch (Exception e) {
         }
-        if (worker != null) worker.interrupt();
+        if (this.worker != null) {
+            this.worker.interrupt();
+        }
     }
 
-    private void run() {
-        String endReason = "The hold watch ended.";
+    /* JADX INFO: Access modifiers changed from: private */
+    public void run() {
+        String strRunStream; // M2: assigned in try, catch, and the stopped check; capture copy below
         try {
-            endReason = runStream();
+            strRunStream = runStream();
         } catch (Exception e) {
-            endReason = "The hold watch failed: "
-                    + (e.getMessage() == null ? "connection error" : e.getMessage());
+            strRunStream = "The hold watch failed: " + (e.getMessage() == null ? "connection error" : e.getMessage());
         }
-        final String reason = stopped ? "The hold watch was stopped." : endReason;
-        mainHandler.post(() -> callback.onEnded(reason));
+        if (this.stopped) {
+            strRunStream = "The hold watch was stopped.";
+        }
+        final String strRunStreamCapture = strRunStream;
+        this.mainHandler.post(new Runnable() { // from class: app.control.launcher.HoldWatchClient$$ExternalSyntheticLambda2
+            @Override // java.lang.Runnable
+            public final void run() {
+                HoldWatchClient.this.lambda$run$0(strRunStreamCapture);
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$run$0(String str) {
+        this.callback.onEnded(str);
     }
 
     private String runStream() throws Exception {
-        DisplayMetrics dm = app.getResources().getDisplayMetrics();
-        double radiusNorm = HoldCoordinateMapper.radiusNorm(
-                dm.density, dm.widthPixels, dm.heightPixels, HOLD_RADIUS_DP);
-        JSONObject request = new JSONObject();
-        request.put("op", "HOLD_WATCH");
-        request.put("token", ShellBridgeClient.token(app));
-        request.put("radiusNorm", radiusNorm);
-        request.put("holdMs", HOLD_MS);
-
-        Stream stream = connect();
-        if (stream == null) {
+        String line;
+        DisplayMetrics displayMetrics = this.f10app.getResources().getDisplayMetrics();
+        double dRadiusNorm = HoldCoordinateMapper.radiusNorm(displayMetrics.density, displayMetrics.widthPixels, displayMetrics.heightPixels, 12.0f);
+        JSONObject jSONObject = new JSONObject();
+        jSONObject.put("op", "HOLD_WATCH");
+        jSONObject.put("token", ShellBridgeClient.token(this.f10app));
+        jSONObject.put("radiusNorm", dRadiusNorm);
+        jSONObject.put("holdMs", 1000L);
+        Stream streamConnect = connect();
+        if (streamConnect == null) {
             return "The bridge is not running.";
         }
-        socket = stream.closeable;
-        if (stopped) {
-            // stop() landed during the connect: close what just
-            // opened instead of leaving an orphaned watch running.
+        this.socket = streamConnect.closeable;
+        if (this.stopped) {
             try {
-                stream.closeable.close();
-            } catch (Exception ignored) {
+                streamConnect.closeable.close();
+            } catch (Exception e) {
             }
             return "The hold watch was stopped.";
         }
-        OutputStream out = stream.out;
-        out.write((request.toString() + "\n").getBytes(StandardCharsets.UTF_8));
-        out.flush();
-        BufferedReader reader = new BufferedReader(
-                new InputStreamReader(stream.in, StandardCharsets.UTF_8));
-        String ack = reader.readLine();
-        if (ack == null) return "The bridge closed the hold watch.";
-        JSONObject ackJson;
+        OutputStream outputStream = streamConnect.out;
+        outputStream.write((jSONObject.toString() + StringUtils.LF).getBytes(StandardCharsets.UTF_8));
+        outputStream.flush();
+        BufferedReader bufferedReader = new BufferedReader(new InputStreamReader(streamConnect.in, StandardCharsets.UTF_8));
+        String line2 = bufferedReader.readLine();
+        if (line2 == null) {
+            return "The bridge closed the hold watch.";
+        }
         try {
-            ackJson = new JSONObject(ack);
-        } catch (Exception e) {
+            JSONObject jSONObject2 = new JSONObject(line2);
+            if (!jSONObject2.optBoolean("ok", false)) {
+                if (BridgeGate.isStaleRefusal(jSONObject2)) {
+                    return "The bridge is too old — restart it (Deep view → Restart).";
+                }
+                String strOptString = jSONObject2.optString("error", "");
+                return strOptString.isEmpty() ? "The bridge refused the hold watch." : strOptString;
+            }
+            while (!this.stopped && (line = bufferedReader.readLine()) != null) {
+                try {
+                    JSONObject jSONObject3 = new JSONObject(line);
+                    if (jSONObject3.optBoolean("hold", false)) {
+                        double dOptDouble = jSONObject3.optDouble("nx", -1.0d);
+                        double dOptDouble2 = jSONObject3.optDouble("ny", -1.0d);
+                        if (dOptDouble >= 0.0d && dOptDouble <= 1.0d && dOptDouble2 >= 0.0d && dOptDouble2 <= 1.0d) {
+                            final float[] fArrMapHold = mapHold(dOptDouble, dOptDouble2);
+                            this.mainHandler.post(new Runnable() { // from class: app.control.launcher.HoldWatchClient$$ExternalSyntheticLambda0
+                                @Override // java.lang.Runnable
+                                public final void run() {
+                                    HoldWatchClient.this.lambda$runStream$1(fArrMapHold);
+                                }
+                            });
+                        }
+                    }
+                } catch (Exception e2) {
+                }
+            }
+            return this.stopped ? "The hold watch was stopped." : "The bridge ended the hold watch.";
+        } catch (Exception e3) {
             return "The bridge answered the hold watch with bad data.";
         }
-        if (!ackJson.optBoolean("ok", false)) {
-            // Defense in depth (v1.15.1): a bridge too old for
-            // HOLD_WATCH refuses with the allowlist error. Name
-            // the stale bridge so the log tells the truth even
-            // if the version gate was somehow bypassed — the
-            // version gate in reconcile() should have kept the
-            // service from starting at all against this bridge.
-            if (BridgeGate.isStaleRefusal(ackJson)) {
-                return "The bridge is too old — restart it (Deep view → Restart).";
-            }
-            String err = ackJson.optString("error", "");
-            return err.isEmpty() ? "The bridge refused the hold watch." : err;
-        }
-        String line;
-        while (!stopped && (line = reader.readLine()) != null) {
-            JSONObject hold;
-            try {
-                hold = new JSONObject(line);
-            } catch (Exception ignored) {
-                continue;
-            }
-            if (!hold.optBoolean("hold", false)) continue;
-            double nx = hold.optDouble("nx", -1.0);
-            double ny = hold.optDouble("ny", -1.0);
-            if (nx < 0.0 || nx > 1.0 || ny < 0.0 || ny > 1.0) continue;
-            float[] xy = mapHold(nx, ny);
-            mainHandler.post(() -> callback.onHold(xy[0], xy[1]));
-        }
-        return stopped
-                ? "The hold watch was stopped."
-                : "The bridge ended the hold watch.";
     }
 
-    /** Current rotation + metrics, read fresh per hold so a
-     *  rotation mid-watch maps the next hold correctly. */
-    private float[] mapHold(double nx, double ny) {
-        int rotation = HoldCoordinateMapper.ROTATION_0;
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$runStream$1(float[] fArr) {
+        this.callback.onHold(fArr[0], fArr[1]);
+    }
+
+    private float[] mapHold(double d, double d2) {
+        int rotation;
         try {
-            WindowManager wm = (WindowManager) app.getSystemService(Context.WINDOW_SERVICE);
-            if (wm != null) rotation = wm.getDefaultDisplay().getRotation();
-        } catch (Exception ignored) {
+            WindowManager windowManager = (WindowManager) this.f10app.getSystemService("window");
+            rotation = windowManager != null ? windowManager.getDefaultDisplay().getRotation() : 0;
+        } catch (Exception e) {
+            rotation = 0;
         }
-        DisplayMetrics dm = app.getResources().getDisplayMetrics();
-        return HoldCoordinateMapper.map(nx, ny, rotation,
-                dm.widthPixels, dm.heightPixels);
+        DisplayMetrics displayMetrics = this.f10app.getResources().getDisplayMetrics();
+        return HoldCoordinateMapper.map(d, d2, rotation, displayMetrics.widthPixels, displayMetrics.heightPixels);
     }
 
     private static final class Stream {
-        java.io.InputStream in;
+        Closeable closeable;
+        InputStream in;
         OutputStream out;
-        java.io.Closeable closeable;
+
+        private Stream() {
+        }
     }
 
-    /** Local socket first (peer-UID verified by the bridge),
-     *  loopback TCP second — the ShellBridgeClient order. */
     private Stream connect() {
-        LocalSocket local = new LocalSocket();
+        LocalSocket localSocket = new LocalSocket();
         try {
-            local.connect(new LocalSocketAddress(ShellBridgeMain.SOCKET_NAME,
-                    LocalSocketAddress.Namespace.ABSTRACT), 2500);
-            Stream s = new Stream();
-            s.in = local.getInputStream();
-            s.out = local.getOutputStream();
-            s.closeable = local;
-            return s;
+            localSocket.connect(new LocalSocketAddress(ShellBridgeMain.SOCKET_NAME, LocalSocketAddress.Namespace.ABSTRACT), 2500);
+            Stream stream = new Stream();
+            stream.in = localSocket.getInputStream();
+            stream.out = localSocket.getOutputStream();
+            stream.closeable = localSocket;
+            return stream;
         } catch (Exception e) {
             try {
-                local.close();
-            } catch (Exception ignored) {
+                localSocket.close();
+            } catch (Exception e2) {
             }
-        }
-        try {
-            Socket tcp = new Socket(InetAddress.getByName("127.0.0.1"),
-                    ShellBridgeMain.TCP_PORT);
-            Stream s = new Stream();
-            s.in = tcp.getInputStream();
-            s.out = tcp.getOutputStream();
-            s.closeable = tcp;
-            return s;
-        } catch (Exception e) {
-            return null;
+            try {
+                Socket socket = new Socket(InetAddress.getByName("127.0.0.1"), ShellBridgeMain.TCP_PORT);
+                Stream stream2 = new Stream();
+                stream2.in = socket.getInputStream();
+                stream2.out = socket.getOutputStream();
+                stream2.closeable = socket;
+                return stream2;
+            } catch (Exception e3) {
+                return null;
+            }
         }
     }
 }
