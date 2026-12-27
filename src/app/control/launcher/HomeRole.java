@@ -1,68 +1,47 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import android.app.Activity;
 import android.app.role.RoleManager;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.os.Build;
-import android.provider.Settings;
 import android.widget.Toast;
 
-/**
- * Default-home (ROLE_HOME) detection and request.
- *
- * On API 29+ the RoleManager is the sanctioned path: the system shows
- * its own picker with Control as the candidate. On older versions
- * (26–28) there is no role API, so detection resolves the HOME intent
- * and the request opens the system's home settings.
- */
 public final class HomeRole {
+    private HomeRole() {
+    }
 
-    private HomeRole() {}
-
-    public static boolean isHeld(Context c) {
-        if (Build.VERSION.SDK_INT >= 29) {
-            RoleManager rm = (RoleManager) c.getSystemService(Context.ROLE_SERVICE);
-            if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME)) {
-                return rm.isRoleHeld(RoleManager.ROLE_HOME);
-            }
+    public static boolean isHeld(Context context) {
+        RoleManager roleManager;
+        if (Build.VERSION.SDK_INT >= 29 && (roleManager = (RoleManager) context.getSystemService("role")) != null && roleManager.isRoleAvailable("android.app.role.HOME")) {
+            return roleManager.isRoleHeld("android.app.role.HOME");
         }
         try {
-            Intent home = new Intent(Intent.ACTION_MAIN);
-            home.addCategory(Intent.CATEGORY_HOME);
-            ResolveInfo ri = c.getPackageManager().resolveActivity(home,
-                    PackageManager.MATCH_DEFAULT_ONLY);
-            return ri != null && ri.activityInfo != null
-                    && c.getPackageName().equals(ri.activityInfo.packageName);
+            Intent intent = new Intent("android.intent.action.MAIN");
+            intent.addCategory("android.intent.category.HOME");
+            ResolveInfo resolveInfoResolveActivity = context.getPackageManager().resolveActivity(intent, 65536);
+            return (resolveInfoResolveActivity == null || resolveInfoResolveActivity.activityInfo == null || !context.getPackageName().equals(resolveInfoResolveActivity.activityInfo.packageName)) ? false : true;
         } catch (Exception e) {
             return false;
         }
     }
 
-    /** Ask for the home role. Result (API 29+) arrives via
-     *  onActivityResult with the caller's request code; older versions
-     *  just open the home-settings screen. */
-    public static void request(Activity a, int requestCode) {
-        if (isHeld(a)) {
-            Toast.makeText(a, "Control is already your home app.",
-                    Toast.LENGTH_SHORT).show();
+    public static void request(Activity activity, int i) {
+        RoleManager roleManager;
+        if (isHeld(activity)) {
+            Toast.makeText(activity, "Control is already your home app.", 0).show();
             return;
         }
-        if (Build.VERSION.SDK_INT >= 29) {
-            RoleManager rm = (RoleManager) a.getSystemService(Context.ROLE_SERVICE);
-            if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME)) {
-                a.startActivityForResult(
-                        rm.createRequestRoleIntent(RoleManager.ROLE_HOME), requestCode);
-                return;
-            }
+        if (Build.VERSION.SDK_INT >= 29 && (roleManager = (RoleManager) activity.getSystemService("role")) != null && roleManager.isRoleAvailable("android.app.role.HOME")) {
+            activity.startActivityForResult(roleManager.createRequestRoleIntent("android.app.role.HOME"), i);
+            return;
         }
         try {
-            a.startActivity(new Intent(Settings.ACTION_HOME_SETTINGS));
+            activity.startActivity(new Intent("android.settings.HOME_SETTINGS"));
         } catch (Exception e) {
-            Toast.makeText(a, "Open Settings → Apps → Default apps → Home app",
-                    Toast.LENGTH_LONG).show();
+            Toast.makeText(activity, "Open Settings → Apps → Default apps → Home app", 1).show();
         }
     }
 }
