@@ -1,215 +1,234 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
-import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
-
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * The peer side of camera sharing: while the Cameras page
- * is visible, this listens for sharing announcements on
- * UDP 8994 and keeps the live set of proxied cameras —
- * each one a camera on another phone, fetched over plain
- * HTTP from that phone's proxy. Proxied cameras are
- * session-only: they are never stored, they vanish when
- * the sharing phone goes quiet (15s without an
- * announcement), and the page marks every one "via
- * <phone name>" so a shared camera is never mistaken for
- * one of this phone's own.
- *
- * Fetching a proxied camera is one CamHttp GET with no
- * credentials (the proxy asks for none — it already
- * authenticated to the camera itself). The peer never
- * learns the camera's address or credentials: the URL it
- * fetches names the proxy phone and an opaque camera id.
- */
 public final class CamProxyClient {
-
-    /** One proxied camera, live in this session. */
-    public static final class Proxied {
-        public final String proxyIp;
-        public final String phoneName;
-        public final String cameraId;
-        public final String cameraName;
-        public final int proxyPort;
-        public long lastSeenMs;
-
-        Proxied(String proxyIp, String phoneName, String cameraId,
-                String cameraName, int proxyPort, long lastSeenMs) {
-            this.proxyIp = proxyIp;
-            this.phoneName = phoneName;
-            this.cameraId = cameraId;
-            this.cameraName = cameraName;
-            this.proxyPort = proxyPort;
-            this.lastSeenMs = lastSeenMs;
-        }
-
-        /** The fetch URL: proxy phone + opaque id only. */
-        public String url() {
-            return "http://" + proxyIp + ":" + proxyPort + "/cam/" + cameraId;
-        }
-
-        /** Session key: proxy + camera id. */
-        public String key() {
-            return proxyIp + "|" + cameraId;
-        }
-
-        public String displayName() {
-            return cameraName.isEmpty() ? "Shared camera" : cameraName;
-        }
-    }
-
-    public interface Listener {
-        /** The proxied set changed (main thread). */
-        void onProxiedChanged(List<Proxied> proxied);
-    }
-
-    private final Handler main = new Handler(Looper.getMainLooper());
-    private final Map<String, Proxied> live = new LinkedHashMap<>();
+    private Thread listenThread;
     private Listener listener;
     private volatile boolean listening;
     private DatagramSocket socket;
-    private Thread listenThread;
     private Thread sweepThread;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Map<String, Proxied> live = new LinkedHashMap();
+
+    public interface Listener {
+        void onProxiedChanged(List<Proxied> list);
+    }
+
+    public static final class Proxied {
+        public final String cameraId;
+        public final String cameraName;
+        public long lastSeenMs;
+        public final String phoneName;
+        public final String proxyIp;
+        public final int proxyPort;
+
+        Proxied(String str, String str2, String str3, String str4, int i, long j) {
+            this.proxyIp = str;
+            this.phoneName = str2;
+            this.cameraId = str3;
+            this.cameraName = str4;
+            this.proxyPort = i;
+            this.lastSeenMs = j;
+        }
+
+        public String url() {
+            return "http://" + this.proxyIp + ":" + this.proxyPort + "/cam/" + this.cameraId;
+        }
+
+        public String key() {
+            return this.proxyIp + "|" + this.cameraId;
+        }
+
+        public String displayName() {
+            return this.cameraName.isEmpty() ? "Shared camera" : this.cameraName;
+        }
+    }
 
     public void setListener(Listener listener) {
         this.listener = listener;
     }
 
-    /** Starts listening for announcements. */
     public synchronized void start() {
-        if (listening) return;
-        listening = true;
-        listenThread = new Thread(this::listenLoop, "cam-proxy-listen");
-        listenThread.setDaemon(true);
-        listenThread.start();
-        sweepThread = new Thread(this::sweepLoop, "cam-proxy-sweep");
-        sweepThread.setDaemon(true);
-        sweepThread.start();
+        if (this.listening) {
+            return;
+        }
+        this.listening = true;
+        this.listenThread = new Thread(new Runnable() { // from class: app.control.launcher.CamProxyClient$$ExternalSyntheticLambda1
+            @Override // java.lang.Runnable
+            public final void run() {
+                CamProxyClient.this.listenLoop();
+            }
+        }, "cam-proxy-listen");
+        this.listenThread.setDaemon(true);
+        this.listenThread.start();
+        this.sweepThread = new Thread(new Runnable() { // from class: app.control.launcher.CamProxyClient$$ExternalSyntheticLambda2
+            @Override // java.lang.Runnable
+            public final void run() {
+                CamProxyClient.this.sweepLoop();
+            }
+        }, "cam-proxy-sweep");
+        this.sweepThread.setDaemon(true);
+        this.sweepThread.start();
     }
 
-    /** Stops listening and forgets every proxied camera. */
     public synchronized void stop() {
-        listening = false;
+        this.listening = false;
         try {
-            if (socket != null) socket.close();
-        } catch (Exception ignored) {
+            if (this.socket != null) {
+                this.socket.close();
+            }
+        } catch (Exception e) {
         }
-        if (listenThread != null) listenThread.interrupt();
-        if (sweepThread != null) sweepThread.interrupt();
-        synchronized (live) {
-            live.clear();
+        if (this.listenThread != null) {
+            this.listenThread.interrupt();
+        }
+        if (this.sweepThread != null) {
+            this.sweepThread.interrupt();
+        }
+        synchronized (this.live) {
+            this.live.clear();
         }
     }
 
-    /** The currently live proxied cameras, freshest last. */
     public List<Proxied> current() {
-        synchronized (live) {
-            return new ArrayList<>(live.values());
+        ArrayList arrayList;
+        synchronized (this.live) {
+            arrayList = new ArrayList(this.live.values());
+        }
+        return arrayList;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void listenLoop() {
+        try {
+            this.socket = new DatagramSocket(CamProxy.UDP_PORT);
+            this.socket.setBroadcast(true);
+            this.socket.setSoTimeout(1000);
+            int i = 4096;
+            byte[] bArr = new byte[4096];
+            while (this.listening) {
+                DatagramPacket datagramPacket = new DatagramPacket(bArr, i);
+                try {
+                    this.socket.receive(datagramPacket);
+                    boolean z = false;
+                    CamProxy.Announcement announcement = CamProxy.parseAnnouncement(new String(datagramPacket.getData(), 0, datagramPacket.getLength(), StandardCharsets.UTF_8));
+                    if (announcement != null) {
+                        String hostAddress = datagramPacket.getAddress().getHostAddress();
+                        long jCurrentTimeMillis = System.currentTimeMillis();
+                        synchronized (this.live) {
+                            try {
+                                for (CamProxy.Shared shared : announcement.cameras) {
+                                    String str = hostAddress + "|" + shared.id;
+                                    Proxied proxied = this.live.get(str);
+                                    if (proxied == null) {
+                                        this.live.put(str, new Proxied(hostAddress, announcement.phoneName, shared.id, shared.name, announcement.tcpPort, jCurrentTimeMillis));
+                                        z = true;
+                                    } else {
+                                        proxied.lastSeenMs = jCurrentTimeMillis;
+                                    }
+                                }
+                            } catch (Throwable th) {
+                                throw th;
+                            }
+                        }
+                        if (z) {
+                            notifyChanged();
+                        }
+                        i = 4096;
+                    }
+                } catch (SocketTimeoutException e) {
+                    i = 4096;
+                }
+            }
+        } catch (Exception e2) {
         }
     }
 
-    private void listenLoop() {
-        try {
-            socket = new DatagramSocket(CamProxy.UDP_PORT);
-            socket.setBroadcast(true);
-            socket.setSoTimeout(1000);
-            byte[] buf = new byte[4096];
-            while (listening) {
-                DatagramPacket p = new DatagramPacket(buf, buf.length);
-                try {
-                    socket.receive(p);
-                } catch (java.net.SocketTimeoutException e) {
-                    continue;
+    /* JADX INFO: Access modifiers changed from: private */
+    public void sweepLoop() {
+        boolean z;
+        while (this.listening) {
+            try {
+                Thread.sleep(NotifyPolicy.TALKING_REFRESH_MS);
+                if (!this.listening) {
+                    return;
                 }
-                String text = new String(p.getData(), 0, p.getLength(),
-                        StandardCharsets.UTF_8);
-                CamProxy.Announcement a = CamProxy.parseAnnouncement(text);
-                if (a == null) continue;
-                String proxyIp = p.getAddress().getHostAddress();
-                long now = System.currentTimeMillis();
-                boolean changed = false;
-                synchronized (live) {
-                    for (CamProxy.Shared s : a.cameras) {
-                        String key = proxyIp + "|" + s.id;
-                        Proxied existing = live.get(key);
-                        if (existing == null) {
-                            live.put(key, new Proxied(proxyIp, a.phoneName, s.id,
-                                    s.name, a.tcpPort, now));
-                            changed = true;
-                        } else {
-                            existing.lastSeenMs = now;
+                long jCurrentTimeMillis = System.currentTimeMillis();
+                synchronized (this.live) {
+                    ArrayList arrayList = new ArrayList();
+                    for (Map.Entry<String, Proxied> entry : this.live.entrySet()) {
+                        if (CamProxy.isStale(entry.getValue().lastSeenMs, jCurrentTimeMillis)) {
+                            arrayList.add(entry.getKey());
                         }
                     }
+                    Iterator it = arrayList.iterator();
+                    z = false;
+                    while (it.hasNext()) {
+                        this.live.remove((String) it.next());
+                        z = true;
+                    }
                 }
-                if (changed) notifyChanged();
-            }
-        } catch (Exception ignored) {
-            // Socket closed on stop, or the port is taken:
-            // proxied cameras simply stay undiscovered.
-        }
-    }
-
-    private void sweepLoop() {
-        while (listening) {
-            try {
-                Thread.sleep(5000);
+                if (z) {
+                    notifyChanged();
+                }
             } catch (InterruptedException e) {
                 return;
             }
-            if (!listening) return;
-            long now = System.currentTimeMillis();
-            boolean changed = false;
-            synchronized (live) {
-                List<String> dead = new ArrayList<>();
-                for (Map.Entry<String, Proxied> e : live.entrySet()) {
-                    if (CamProxy.isStale(e.getValue().lastSeenMs, now)) {
-                        dead.add(e.getKey());
-                    }
-                }
-                for (String k : dead) {
-                    live.remove(k);
-                    changed = true;
-                }
-            }
-            if (changed) notifyChanged();
         }
     }
 
     private void notifyChanged() {
-        final List<Proxied> snapshot = current();
-        main.post(() -> {
-            if (listener != null) listener.onProxiedChanged(snapshot);
+        final List<Proxied> listCurrent = current();
+        this.main.post(new Runnable() { // from class: app.control.launcher.CamProxyClient$$ExternalSyntheticLambda3
+            @Override // java.lang.Runnable
+            public final void run() {
+                CamProxyClient.this.lambda$notifyChanged$0(listCurrent);
+            }
         });
     }
 
-    /** Fetches one proxied snapshot on a background thread. */
-    public static void fetchProxied(Proxied p, CamFetcher.SnapshotCallback cb) {
-        new Thread(() -> {
-            try {
-                CamHttp.Response r = CamHttp.get(p.url(), null, null, null,
-                        3000, 8000, 8 * 1024 * 1024);
-                if (r.status != 200) {
-                    cb.onFail("The sharing phone answered " + r.status, false);
-                    return;
-                }
-                if (!CamFeed.jpegLooksValid(r.body)) {
-                    cb.onFail("The sharing phone did not send a picture", false);
-                    return;
-                }
-                cb.onOk(r.body);
-            } catch (CamHttp.FetchException e) {
-                cb.onFail(e.getMessage(), false);
-            } catch (Exception e) {
-                cb.onFail("Could not reach the sharing phone", false);
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$notifyChanged$0(List list) {
+        if (this.listener != null) {
+            this.listener.onProxiedChanged(list);
+        }
+    }
+
+    public static void fetchProxied(final Proxied proxied, final CamFetcher.SnapshotCallback snapshotCallback) {
+        new Thread(new Runnable() { // from class: app.control.launcher.CamProxyClient$$ExternalSyntheticLambda0
+            @Override // java.lang.Runnable
+            public final void run() {
+                CamProxyClient.lambda$fetchProxied$1(proxied, snapshotCallback);
             }
         }, "cam-proxy-fetch").start();
+    }
+
+    static /* synthetic */ void lambda$fetchProxied$1(Proxied proxied, CamFetcher.SnapshotCallback snapshotCallback) {
+        try {
+            CamHttp.Response response = CamHttp.get(proxied.url(), null, null, null, AdbEndpoints.LOCALHOST_CONNECT_TIMEOUT_MS, 8000, 8388608);
+            if (response.status != 200) {
+                snapshotCallback.onFail("The sharing phone answered " + response.status, false);
+            } else if (!CamFeed.jpegLooksValid(response.body)) {
+                snapshotCallback.onFail("The sharing phone did not send a picture", false);
+            } else {
+                snapshotCallback.onOk(response.body);
+            }
+        } catch (CamHttp.FetchException e) {
+            snapshotCallback.onFail(e.getMessage(), false);
+        } catch (Exception e2) {
+            snapshotCallback.onFail("Could not reach the sharing phone", false);
+        }
     }
 }

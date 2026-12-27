@@ -1,1138 +1,1449 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.DialogInterface;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Color;
+import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
-import android.text.InputType;
-import android.view.Gravity;
+import android.text.TextUtils;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
+import android.widget.BaseAdapter;
 import android.widget.Button;
+import android.widget.CompoundButton;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ListAdapter;
+import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.Spinner;
+import android.widget.SpinnerAdapter;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
-
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.apache.commons.lang3.StringUtils;
 
-/**
- * The Cameras pager page (v1.31): network cameras on the
- * local network, as snapshots — plus live MJPEG where a
- * camera offers it. No account, no cloud: the page talks
- * to cameras on the Wi-Fi or hotspot the phone is on,
- * with credentials the user typed once and that never
- * leave the device except in an Authorization header to
- * the camera itself.
- *
- * Layout: a two-column grid of tiles (latest snapshot +
- * name + status + last-refresh time), tap for the
- * full-screen view. "Scan for cameras" runs the three
- * discovery layers (mDNS, ONVIF, subnet sweep) only while
- * the scan dialog is up; "Add manually" takes an address
- * by hand. Auto-refresh runs only while this page is the
- * pager's shown page, at each camera's own interval.
- *
- * Honesty rules, enforced in the tile states: a camera
- * that stops answering keeps its last picture, grayed,
- * with "Unreachable since <time>" and a retry — never a
- * spinner, never a blank tile hiding the failure. A 401
- * says "Check the username and password" and stops
- * auto-refresh for that camera until the user retries —
- * never a retry loop hammering a wrong password. A camera
- * with no picture yet says so. The empty state says
- * plainly that cloud-only cameras (Ring, Nest, Wyze
- * cloud) cannot be pulled directly, and that RTSP live
- * video, recording, motion alerts, and PTZ are not in
- * this version.
- *
- * Sharing: the "Share cameras with the mesh" switch
- * (default off) starts the app-level proxy
- * (CamProxyServer) and the announcement listener shows
- * other phones' shared cameras in this same grid, marked
- * "via <phone name>". Shared cameras are session-only
- * and read-only here.
- */
 public class CameraPage extends FrameLayout implements PagerLayout.PagerPage {
-
+    private static final long FRAME_UI_MIN_MS = 200;
+    private static final int MAX_GRID_STREAMS = 4;
     private final Activity act;
-    private final Handler main = new Handler(Looper.getMainLooper());
-
-    // Grid view.
+    private TextView detailAddr;
+    private Button detailEdit;
+    private ImageView detailImage;
+    private boolean detailIsProxy;
+    private String detailKey;
+    private TextView detailName;
+    private Button detailRefresh;
+    private Button detailRemove;
+    private LinearLayout detailRoot;
+    private TextView detailStatus;
+    private TextView emptyView;
     private LinearLayout gridRoot;
     private LinearLayout gridRows;
-    private TextView statusView;
-    private TextView emptyView;
-    private Switch shareSwitch;
-
-    // Detail view (swapped in-page, like ChatPage's thread).
-    private LinearLayout detailRoot;
-    private ImageView detailImage;
-    private TextView detailName;
-    private TextView detailAddr;
-    private TextView detailStatus;
-    private Button detailRefresh;
-    private Button detailEdit;
-    private Button detailRemove;
-    private String detailKey;      // own camera id, or proxy key
-    private boolean detailIsProxy;
-
+    private final Handler main;
     private boolean pageVisible;
-    private final Map<String, Tile> tiles = new LinkedHashMap<>();
-    private final Map<String, TileViews> tileViews = new HashMap<>();
-    private final CamProxyClient proxyClient = new CamProxyClient();
-    private CamScanner scanner;
+    private final CamProxyClient proxyClient;
+    private BaseAdapter scanAdapter;
     private AlertDialog scanDialog;
-    private final List<CamDiscovery.Found> scanResults = new ArrayList<>();
-    private android.widget.BaseAdapter scanAdapter;
+    private final List<CamDiscovery.Found> scanResults;
+    private CamScanner scanner;
+    private Switch shareSwitch;
+    private TextView statusView;
+    private final Runnable tick;
+    private final Map<String, TileViews> tileViews;
+    private final Map<String, Tile> tiles;
 
-    private static final int MAX_GRID_STREAMS = 4;
-    private static final long FRAME_UI_MIN_MS = 200; // ~5 fps per tile
-
-    /** One tile's live state. */
-    private static final class Tile {
-        String key;            // camera id (own) or proxy key
-        boolean proxy;
-        String proxyIp = "";
-        String phoneName = "";
-        String cameraId = "";
-        String name = "";      // proxied cameras: the shared name
-        int proxyPort;
-        CamRecord record;      // own cameras only
-        Bitmap bitmap;
-        String status = "";
-        long lastGoodAt;
-        long unreachableSince;
+    /* JADX INFO: Access modifiers changed from: private */
+    static final class Tile {
         boolean authFailed;
-        long nextFetchAt;
-        CamFetcher.Stream stream;
+        Bitmap bitmap;
+        String cameraId;
+        String key;
         long lastFrameUiMs;
+        long lastGoodAt;
         boolean liveBadge;
+        String name;
+        long nextFetchAt;
+        String phoneName;
+        boolean proxy;
+        String proxyIp;
+        int proxyPort;
+        CamRecord record;
+        String status;
+        CamFetcher.Stream stream;
+        long unreachableSince;
+
+        private Tile() {
+            this.proxyIp = "";
+            this.phoneName = "";
+            this.cameraId = "";
+            this.name = "";
+            this.status = "";
+        }
     }
 
     private static final class TileViews {
+        TextView badge;
         ImageView image;
         TextView name;
         TextView status;
-        TextView time;
-        TextView badge;
         View tile;
+        TextView time;
+
+        private TileViews() {
+        }
     }
 
-    private final Runnable tick = new Runnable() {
-        @Override public void run() {
-            if (!pageVisible) return;
-            refreshDue();
-            main.postDelayed(this, 1000);
-        }
-    };
-
-    public CameraPage(Activity host) {
-        super(host);
-        this.act = host;
-        setBackgroundColor(0x00000000);
-
+    public CameraPage(Activity activity) {
+        super(activity);
+        this.main = new Handler(Looper.getMainLooper());
+        this.tiles = new LinkedHashMap();
+        this.tileViews = new HashMap();
+        this.proxyClient = new CamProxyClient();
+        this.scanResults = new ArrayList();
+        this.tick = new Runnable() { // from class: app.control.launcher.CameraPage.1
+            @Override // java.lang.Runnable
+            public void run() {
+                if (CameraPage.this.pageVisible) {
+                    CameraPage.this.refreshDue();
+                    CameraPage.this.main.postDelayed(this, 1000L);
+                }
+            }
+        };
+        this.act = activity;
+        setBackgroundColor(0);
         buildGridView();
         buildDetailView();
-        detailRoot.setVisibility(View.GONE);
-
-        proxyClient.setListener(proxied -> {
-            if (!pageVisible) return;
-            syncProxied(proxied);
+        this.detailRoot.setVisibility(8);
+        this.proxyClient.setListener(new CamProxyClient.Listener() { // from class: app.control.launcher.CameraPage$$ExternalSyntheticLambda4
+            @Override // app.control.launcher.CamProxyClient.Listener
+            public final void onProxiedChanged(List list) {
+                CameraPage.this.lambda$new$0(list);
+            }
         });
     }
 
-    // ---- construction ----
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$0(List list) {
+        if (this.pageVisible) {
+            syncProxied(list);
+        }
+    }
 
     private void buildGridView() {
-        gridRoot = Ui.column(act);
-        gridRoot.setBackgroundColor(0x00000000);
-        int pad = Ui.dp(act, 20);
-        gridRoot.setPadding(pad, Ui.dp(act, 20), pad, Ui.dp(act, 16));
-
-        LinearLayout header = Ui.row(act);
-        header.addView(Ui.screenTitle(act, "Cameras"));
-        gridRoot.addView(header);
-
-        LinearLayout buttons = Ui.row(act);
-        Button scan = Ui.button(act, "Scan for cameras", true);
-        scan.setOnClickListener(v -> openScanDialog());
-        buttons.addView(scan, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Button add = Ui.button(act, "Add manually", false);
-        add.setOnClickListener(v -> openEditDialog(null, null));
-        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        ap.setMargins(Ui.dp(act, 8), 0, 0, 0);
-        buttons.addView(add, ap);
-        Button refreshAll = Ui.button(act, "Refresh all", false);
-        refreshAll.setOnClickListener(v -> refreshAllNow());
-        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        rp.setMargins(Ui.dp(act, 8), 0, 0, 0);
-        buttons.addView(refreshAll, rp);
-        gridRoot.addView(buttons, Ui.wrap(0, 4, 0, 0, act));
-
-        // Sharing switch: default off, and the row says what
-        // it does in one line.
-        LinearLayout shareRow = Ui.row(act);
-        shareRow.setPadding(0, Ui.dp(act, 10), 0, 0);
-        LinearLayout shareText = Ui.column(act);
-        shareText.setBackgroundColor(0x00000000);
-        shareText.addView(Ui.text(act, "Share cameras with the mesh", 15, Ui.TEXT));
-        shareText.addView(Ui.text(act,
-                "Other Control phones nearby can view these cameras. "
-                        + "They get pictures only — never addresses or passwords.",
-                13, Ui.DIM));
-        shareRow.addView(shareText, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        shareSwitch = new Switch(act);
-        shareSwitch.setChecked(Prefs.get(act).getBoolean(Prefs.KEY_CAM_SHARE, false));
-        shareSwitch.setOnCheckedChangeListener((v, checked) -> {
-            Prefs.get(act).edit().putBoolean(Prefs.KEY_CAM_SHARE, checked).apply();
-            CamProxyServer.reconcile(act);
-            updateStatusLine();
+        this.gridRoot = Ui.column(this.act);
+        this.gridRoot.setBackgroundColor(0);
+        int iDp = Ui.dp(this.act, 20.0f);
+        this.gridRoot.setPadding(iDp, Ui.dp(this.act, 20.0f), iDp, Ui.dp(this.act, 16.0f));
+        LinearLayout linearLayoutRow = Ui.row(this.act);
+        linearLayoutRow.addView(Ui.screenTitle(this.act, "Cameras"));
+        this.gridRoot.addView(linearLayoutRow);
+        LinearLayout linearLayoutRow2 = Ui.row(this.act);
+        Button button = Ui.button(this.act, "Scan for cameras", true);
+        button.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.CameraPage$$ExternalSyntheticLambda8
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                CameraPage.this.lambda$buildGridView$1(view);
+            }
         });
-        shareRow.addView(shareSwitch);
-        gridRoot.addView(shareRow);
+        linearLayoutRow2.addView(button, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        Button button2 = Ui.button(this.act, "Add manually", false);
+        button2.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.CameraPage$$ExternalSyntheticLambda9
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                CameraPage.this.lambda$buildGridView$2(view);
+            }
+        });
+        LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(0, -2, 1.0f);
+        layoutParams.setMargins(Ui.dp(this.act, 8.0f), 0, 0, 0);
+        linearLayoutRow2.addView(button2, layoutParams);
+        Button button3 = Ui.button(this.act, "Refresh all", false);
+        button3.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.CameraPage$$ExternalSyntheticLambda10
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                CameraPage.this.lambda$buildGridView$3(view);
+            }
+        });
+        LinearLayout.LayoutParams layoutParams2 = new LinearLayout.LayoutParams(0, -2, 1.0f);
+        layoutParams2.setMargins(Ui.dp(this.act, 8.0f), 0, 0, 0);
+        linearLayoutRow2.addView(button3, layoutParams2);
+        this.gridRoot.addView(linearLayoutRow2, Ui.wrap(0, 4, 0, 0, this.act));
+        LinearLayout linearLayoutRow3 = Ui.row(this.act);
+        linearLayoutRow3.setPadding(0, Ui.dp(this.act, 10.0f), 0, 0);
+        LinearLayout linearLayoutColumn = Ui.column(this.act);
+        linearLayoutColumn.setBackgroundColor(0);
+        linearLayoutColumn.addView(Ui.text(this.act, "Share cameras with the mesh", 15.0f, Ui.TEXT));
+        linearLayoutColumn.addView(Ui.text(this.act, "Other Control phones nearby can view these cameras. They get pictures only — never addresses or passwords.", 13.0f, Ui.DIM));
+        linearLayoutRow3.addView(linearLayoutColumn, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        this.shareSwitch = new Switch(this.act);
+        this.shareSwitch.setChecked(Prefs.get(this.act).getBoolean(Prefs.KEY_CAM_SHARE, false));
+        this.shareSwitch.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { // from class: app.control.launcher.CameraPage$$ExternalSyntheticLambda11
+            @Override // android.widget.CompoundButton.OnCheckedChangeListener
+            public final void onCheckedChanged(CompoundButton compoundButton, boolean z) {
+                CameraPage.this.lambda$buildGridView$4(compoundButton, z);
+            }
+        });
+        linearLayoutRow3.addView(this.shareSwitch);
+        this.gridRoot.addView(linearLayoutRow3);
+        this.statusView = Ui.text(this.act, "", 13.0f, Ui.DIM);
+        this.statusView.setTypeface(Typeface.MONOSPACE);
+        this.gridRoot.addView(this.statusView, Ui.wrap(0, 8, 0, 0, this.act));
+        this.emptyView = Ui.body(this.act, "No cameras yet. Scan finds cameras on this Wi-Fi network or hotspot; add one by hand when you know its address.\n\nCloud-only cameras (Ring, Nest, Wyze cloud, and the like) cannot be pulled directly — they show their picture only through the maker's app. This page shows snapshots, and live view where a camera offers it. It does not record, watch for motion, or move cameras.");
+        this.gridRoot.addView(this.emptyView, Ui.wrap(0, 12, 0, 0, this.act));
+        ScrollView scrollView = new ScrollView(this.act);
+        this.gridRows = Ui.column(this.act);
+        this.gridRows.setBackgroundColor(0);
+        scrollView.addView(this.gridRows, new ViewGroup.LayoutParams(-1, -2));
+        this.gridRoot.addView(scrollView, new LinearLayout.LayoutParams(-1, 0, 1.0f));
+        addView(this.gridRoot, new FrameLayout.LayoutParams(-1, -1));
+    }
 
-        statusView = Ui.text(act, "", 13, Ui.DIM);
-        statusView.setTypeface(android.graphics.Typeface.MONOSPACE);
-        gridRoot.addView(statusView, Ui.wrap(0, 8, 0, 0, act));
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$buildGridView$1(View view) {
+        openScanDialog();
+    }
 
-        emptyView = Ui.body(act, "No cameras yet. Scan finds cameras on "
-                + "this Wi-Fi network or hotspot; add one by hand when you "
-                + "know its address.\n\n"
-                + "Cloud-only cameras (Ring, Nest, Wyze cloud, and the "
-                + "like) cannot be pulled directly — they show their "
-                + "picture only through the maker's app. This page shows "
-                + "snapshots, and live view where a camera offers it. "
-                + "It does not record, watch for motion, or move cameras.");
-        gridRoot.addView(emptyView, Ui.wrap(0, 12, 0, 0, act));
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$buildGridView$2(View view) {
+        openEditDialog(null, null);
+    }
 
-        ScrollView scroll = new ScrollView(act);
-        gridRows = Ui.column(act);
-        gridRows.setBackgroundColor(0x00000000);
-        scroll.addView(gridRows, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        gridRoot.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        addView(gridRoot, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$buildGridView$3(View view) {
+        refreshAllNow();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$buildGridView$4(CompoundButton compoundButton, boolean z) {
+        Prefs.get(this.act).edit().putBoolean(Prefs.KEY_CAM_SHARE, z).apply();
+        CamProxyServer.reconcile(this.act);
+        updateStatusLine();
     }
 
     private void buildDetailView() {
-        detailRoot = Ui.column(act);
-        detailRoot.setBackgroundColor(Ui.BG);
-        int pad = Ui.dp(act, 20);
-        detailRoot.setPadding(pad, Ui.dp(act, 20), pad, Ui.dp(act, 16));
-
-        detailImage = new ImageView(act);
-        detailImage.setBackgroundColor(Color.BLACK);
-        detailImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        detailImage.setAdjustViewBounds(false);
-        detailRoot.addView(detailImage, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        detailName = Ui.text(act, "", 20, Ui.TEXT);
-        detailName.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        detailRoot.addView(detailName, Ui.wrap(0, 12, 0, 0, act));
-        detailAddr = Ui.text(act, "", 13, Ui.DIM);
-        detailAddr.setTypeface(android.graphics.Typeface.MONOSPACE);
-        detailRoot.addView(detailAddr);
-        detailStatus = Ui.text(act, "", 13, Ui.DIM);
-        detailRoot.addView(detailStatus, Ui.wrap(0, 4, 0, 0, act));
-
-        LinearLayout buttons = Ui.row(act);
-        detailRefresh = Ui.button(act, "Refresh", true);
-        detailRefresh.setOnClickListener(v -> refreshDetailNow());
-        buttons.addView(detailRefresh, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        detailEdit = Ui.button(act, "Edit", false);
-        detailEdit.setOnClickListener(v -> openEditDialog(detailKey, null));
-        LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        ep.setMargins(Ui.dp(act, 8), 0, 0, 0);
-        buttons.addView(detailEdit, ep);
-        detailRemove = Ui.button(act, "Remove", false);
-        detailRemove.setOnClickListener(v -> confirmRemoveDetail());
-        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        rp.setMargins(Ui.dp(act, 8), 0, 0, 0);
-        buttons.addView(detailRemove, rp);
-        detailRoot.addView(buttons, Ui.wrap(0, 12, 0, 0, act));
-
-        Button back = Ui.button(act, "Back to cameras", false);
-        back.setOnClickListener(v -> closeDetail());
-        detailRoot.addView(back, Ui.wrap(0, 8, 0, 0, act));
-
-        addView(detailRoot, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        this.detailRoot = Ui.column(this.act);
+        this.detailRoot.setBackgroundColor(Ui.BG);
+        int iDp = Ui.dp(this.act, 20.0f);
+        this.detailRoot.setPadding(iDp, Ui.dp(this.act, 20.0f), iDp, Ui.dp(this.act, 16.0f));
+        this.detailImage = new ImageView(this.act);
+        this.detailImage.setBackgroundColor(-16777216);
+        this.detailImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        this.detailImage.setAdjustViewBounds(false);
+        this.detailRoot.addView(this.detailImage, new LinearLayout.LayoutParams(-1, 0, 1.0f));
+        this.detailName = Ui.text(this.act, "", 20.0f, Ui.TEXT);
+        this.detailName.setTypeface(Typeface.DEFAULT_BOLD);
+        this.detailRoot.addView(this.detailName, Ui.wrap(0, 12, 0, 0, this.act));
+        this.detailAddr = Ui.text(this.act, "", 13.0f, Ui.DIM);
+        this.detailAddr.setTypeface(Typeface.MONOSPACE);
+        this.detailRoot.addView(this.detailAddr);
+        this.detailStatus = Ui.text(this.act, "", 13.0f, Ui.DIM);
+        this.detailRoot.addView(this.detailStatus, Ui.wrap(0, 4, 0, 0, this.act));
+        LinearLayout linearLayoutRow = Ui.row(this.act);
+        this.detailRefresh = Ui.button(this.act, "Refresh", true);
+        this.detailRefresh.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.CameraPage$$ExternalSyntheticLambda12
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                CameraPage.this.lambda$buildDetailView$5(view);
+            }
+        });
+        linearLayoutRow.addView(this.detailRefresh, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        this.detailEdit = Ui.button(this.act, "Edit", false);
+        this.detailEdit.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.CameraPage$$ExternalSyntheticLambda13
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                CameraPage.this.lambda$buildDetailView$6(view);
+            }
+        });
+        LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(0, -2, 1.0f);
+        layoutParams.setMargins(Ui.dp(this.act, 8.0f), 0, 0, 0);
+        linearLayoutRow.addView(this.detailEdit, layoutParams);
+        this.detailRemove = Ui.button(this.act, "Remove", false);
+        this.detailRemove.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.CameraPage$$ExternalSyntheticLambda14
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                CameraPage.this.lambda$buildDetailView$7(view);
+            }
+        });
+        LinearLayout.LayoutParams layoutParams2 = new LinearLayout.LayoutParams(0, -2, 1.0f);
+        layoutParams2.setMargins(Ui.dp(this.act, 8.0f), 0, 0, 0);
+        linearLayoutRow.addView(this.detailRemove, layoutParams2);
+        this.detailRoot.addView(linearLayoutRow, Ui.wrap(0, 12, 0, 0, this.act));
+        Button button = Ui.button(this.act, "Back to cameras", false);
+        button.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.CameraPage$$ExternalSyntheticLambda15
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                CameraPage.this.lambda$buildDetailView$8(view);
+            }
+        });
+        this.detailRoot.addView(button, Ui.wrap(0, 8, 0, 0, this.act));
+        addView(this.detailRoot, new FrameLayout.LayoutParams(-1, -1));
     }
 
-    // ---- pager lifecycle ----
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$buildDetailView$5(View view) {
+        refreshDetailNow();
+    }
 
-    @Override
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$buildDetailView$6(View view) {
+        openEditDialog(this.detailKey, null);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$buildDetailView$7(View view) {
+        confirmRemoveDetail();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$buildDetailView$8(View view) {
+        closeDetail();
+    }
+
+    @Override // app.control.launcher.PagerLayout.PagerPage
     public void onPageShown() {
-        pageVisible = true;
-        shareSwitch.setChecked(Prefs.get(act).getBoolean(Prefs.KEY_CAM_SHARE, false));
-        CamProxyServer.reconcile(act);
+        this.pageVisible = true;
+        this.shareSwitch.setChecked(Prefs.get(this.act).getBoolean(Prefs.KEY_CAM_SHARE, false));
+        CamProxyServer.reconcile(this.act);
         rebuildTiles();
-        proxyClient.start();
-        syncProxied(proxyClient.current());
-        main.removeCallbacks(tick);
-        main.post(tick);
+        this.proxyClient.start();
+        syncProxied(this.proxyClient.current());
+        this.main.removeCallbacks(this.tick);
+        this.main.post(this.tick);
         startGridStreams();
     }
 
-    @Override
+    @Override // app.control.launcher.PagerLayout.PagerPage
     public void onPageHidden() {
-        pageVisible = false;
-        main.removeCallbacks(tick);
+        this.pageVisible = false;
+        this.main.removeCallbacks(this.tick);
         stopAllStreams();
-        proxyClient.stop();
+        this.proxyClient.stop();
         stopScan();
-        if (detailRoot.getVisibility() == View.VISIBLE) {
+        if (this.detailRoot.getVisibility() == 0) {
             closeDetail();
         }
     }
 
-    @Override
+    @Override // app.control.launcher.PagerLayout.PagerPage
     public void onPageDestroy() {
         onPageHidden();
-        for (Tile t : tiles.values()) {
-            if (t.bitmap != null) t.bitmap.recycle();
+        for (Tile tile : this.tiles.values()) {
+            if (tile.bitmap != null) {
+                tile.bitmap.recycle();
+            }
         }
-        tiles.clear();
+        this.tiles.clear();
     }
 
-    @Override
-    public boolean ownsHorizontalGesture(float x, float y) {
-        return false; // the grid scrolls vertically; paging always wins horizontally
+    @Override // app.control.launcher.PagerLayout.PagerPage
+    public boolean ownsHorizontalGesture(float f, float f2) {
+        return false;
     }
 
-    /** Back inside the detail view returns to the grid. */
     public boolean onBackPressed() {
-        if (detailRoot.getVisibility() == View.VISIBLE) {
+        if (this.detailRoot.getVisibility() == 0) {
             closeDetail();
             return true;
         }
         return false;
     }
 
-    // ---- tiles ----
-
-    /** Rebuilds the own-camera tiles from storage, keeping
-     *  live state (bitmaps, unreachable times) for cameras
-     *  that are still there. */
     private void rebuildTiles() {
-        Map<String, Tile> kept = new LinkedHashMap<>();
+        LinkedHashMap linkedHashMap = new LinkedHashMap();
         try {
-            for (CamRecord r : CamStore.list(act)) {
-                Tile t = tiles.get(r.id);
-                if (t == null) {
-                    t = new Tile();
-                    t.key = r.id;
-                    t.proxy = false;
-                    t.cameraId = r.id;
-                    t.nextFetchAt = 0;
-                    t.liveBadge = !r.mjpegUrl().isEmpty();
-                    byte[] last = CamStore.lastImage(act, r.id);
-                    if (last != null) {
-                        t.bitmap = decode(last);
-                        t.lastGoodAt = r.lastGoodAt;
-                        t.status = t.bitmap != null ? "Last picture" : "";
+            for (CamRecord camRecord : CamStore.list(this.act)) {
+                Tile tile = this.tiles.get(camRecord.id);
+                if (tile == null) {
+                    tile = new Tile();
+                    tile.key = camRecord.id;
+                    tile.proxy = false;
+                    tile.cameraId = camRecord.id;
+                    tile.nextFetchAt = 0L;
+                    tile.liveBadge = camRecord.mjpegUrl().isEmpty() ? false : true;
+                    byte[] bArrLastImage = CamStore.lastImage(this.act, camRecord.id);
+                    if (bArrLastImage != null) {
+                        tile.bitmap = decode(bArrLastImage);
+                        tile.lastGoodAt = camRecord.lastGoodAt;
+                        tile.status = tile.bitmap != null ? "Last picture" : "";
                     }
                 } else {
-                    t.record = r;
-                    t.liveBadge = !r.mjpegUrl().isEmpty();
-                    if (t.stream != null && t.liveBadge) {
-                        // MJPEG address may have changed; restart below.
-                        t.stream.stop();
-                        t.stream = null;
+                    tile.record = camRecord;
+                    tile.liveBadge = camRecord.mjpegUrl().isEmpty() ? false : true;
+                    if (tile.stream != null && tile.liveBadge) {
+                        tile.stream.stop();
+                        tile.stream = null;
                     }
                 }
-                t.record = r;
-                kept.put(r.id, t);
+                tile.record = camRecord;
+                linkedHashMap.put(camRecord.id, tile);
             }
         } catch (CamStore.CorruptException e) {
-            Toast.makeText(act, "The saved cameras could not be read.",
-                    Toast.LENGTH_LONG).show();
+            Toast.makeText(this.act, "The saved cameras could not be read.", 1).show();
         }
-        // Drop removed cameras' tiles (and their streams).
-        for (Tile t : tiles.values()) {
-            if (!t.proxy && !kept.containsKey(t.key)) {
-                if (t.stream != null) t.stream.stop();
-                if (t.bitmap != null) t.bitmap.recycle();
+        for (Tile tile2 : this.tiles.values()) {
+            if (!tile2.proxy && !linkedHashMap.containsKey(tile2.key)) {
+                if (tile2.stream != null) {
+                    tile2.stream.stop();
+                }
+                if (tile2.bitmap != null) {
+                    tile2.bitmap.recycle();
+                }
             }
         }
-        // Keep proxied tiles alongside the rebuilt own tiles.
-        for (Tile t : tiles.values()) {
-            if (t.proxy) kept.put(t.key, t);
+        for (Tile tile3 : this.tiles.values()) {
+            if (tile3.proxy) {
+                linkedHashMap.put(tile3.key, tile3);
+            }
         }
-        tiles.clear();
-        tiles.putAll(kept);
+        this.tiles.clear();
+        this.tiles.putAll(linkedHashMap);
         renderGrid();
         updateStatusLine();
     }
 
-    private void syncProxied(List<CamProxyClient.Proxied> proxied) {
-        boolean changed = false;
-        Map<String, CamProxyClient.Proxied> byKey = new HashMap<>();
-        for (CamProxyClient.Proxied p : proxied) byKey.put(p.key(), p);
-        // Drop gone proxies.
-        List<String> dead = new ArrayList<>();
-        for (Tile t : tiles.values()) {
-            if (t.proxy && !byKey.containsKey(t.key)) dead.add(t.key);
+    private void syncProxied(List<CamProxyClient.Proxied> list) {
+        HashMap map = new HashMap();
+        for (CamProxyClient.Proxied proxied : list) {
+            map.put(proxied.key(), proxied);
         }
-        for (String k : dead) {
-            Tile t = tiles.remove(k);
-            if (t != null && t.bitmap != null) t.bitmap.recycle();
-            changed = true;
-        }
-        // Add new proxies.
-        for (CamProxyClient.Proxied p : proxied) {
-            if (!tiles.containsKey(p.key())) {
-                Tile t = new Tile();
-                t.key = p.key();
-                t.proxy = true;
-                t.proxyIp = p.proxyIp;
-                t.phoneName = p.phoneName;
-                t.cameraId = p.cameraId;
-                t.name = p.displayName();
-                t.proxyPort = p.proxyPort;
-                t.nextFetchAt = 0;
-                t.status = "";
-                tiles.put(t.key, t);
-                changed = true;
+        ArrayList arrayList = new ArrayList();
+        for (Tile tile : this.tiles.values()) {
+            if (tile.proxy && !map.containsKey(tile.key)) {
+                arrayList.add(tile.key);
             }
         }
-        if (changed) {
+        Iterator it = arrayList.iterator();
+        boolean z = false;
+        while (it.hasNext()) {
+            Tile tileRemove = this.tiles.remove((String) it.next());
+            if (tileRemove != null && tileRemove.bitmap != null) {
+                tileRemove.bitmap.recycle();
+            }
+            z = true;
+        }
+        for (CamProxyClient.Proxied proxied2 : list) {
+            if (!this.tiles.containsKey(proxied2.key())) {
+                Tile tile2 = new Tile();
+                tile2.key = proxied2.key();
+                tile2.proxy = true;
+                tile2.proxyIp = proxied2.proxyIp;
+                tile2.phoneName = proxied2.phoneName;
+                tile2.cameraId = proxied2.cameraId;
+                tile2.name = proxied2.displayName();
+                tile2.proxyPort = proxied2.proxyPort;
+                tile2.nextFetchAt = 0L;
+                tile2.status = "";
+                this.tiles.put(tile2.key, tile2);
+                z = true;
+            }
+        }
+        if (z) {
             renderGrid();
             updateStatusLine();
         }
     }
 
     private void renderGrid() {
-        gridRows.removeAllViews();
-        tileViews.clear();
-        List<Tile> list = new ArrayList<>(tiles.values());
-        emptyView.setVisibility(list.isEmpty() ? View.VISIBLE : View.GONE);
-        int gap = Ui.dp(act, 10);
-        for (int i = 0; i < list.size(); i += 2) {
-            LinearLayout row = new LinearLayout(act);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            for (int j = i; j < Math.min(i + 2, list.size()); j++) {
-                Tile t = list.get(j);
-                View tile = buildTile(t);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
-                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                if (j > i) lp.setMargins(gap, 0, 0, 0);
-                lp.setMargins(j > i ? gap : 0, 0, 0, gap);
-                row.addView(tile, lp);
+        int i;
+        this.gridRows.removeAllViews();
+        this.tileViews.clear();
+        ArrayList arrayList = new ArrayList(this.tiles.values());
+        this.emptyView.setVisibility(arrayList.isEmpty() ? 0 : 8);
+        int iDp = Ui.dp(this.act, 10.0f);
+        int i2 = 0;
+        while (i2 < arrayList.size()) {
+            LinearLayout linearLayout = new LinearLayout(this.act);
+            linearLayout.setOrientation(0);
+            int i3 = i2;
+            while (true) {
+                i = i2 + 2;
+                if (i3 >= Math.min(i, arrayList.size())) {
+                    break;
+                }
+                View viewBuildTile = buildTile((Tile) arrayList.get(i3));
+                LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(0, -2, 1.0f);
+                if (i3 > i2) {
+                    layoutParams.setMargins(iDp, 0, 0, 0);
+                }
+                layoutParams.setMargins(i3 > i2 ? iDp : 0, 0, 0, iDp);
+                linearLayout.addView(viewBuildTile, layoutParams);
+                i3++;
             }
-            // Pad a lone tile so rows stay aligned.
-            if (i + 1 >= list.size()) {
-                View spacer = new View(act);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
-                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                lp.setMargins(gap, 0, 0, 0);
-                row.addView(spacer, lp);
+            if (i2 + 1 >= arrayList.size()) {
+                View view = new View(this.act);
+                LinearLayout.LayoutParams layoutParams2 = new LinearLayout.LayoutParams(0, -2, 1.0f);
+                layoutParams2.setMargins(iDp, 0, 0, 0);
+                linearLayout.addView(view, layoutParams2);
             }
-            gridRows.addView(row);
+            this.gridRows.addView(linearLayout);
+            i2 = i;
         }
     }
 
-    private View buildTile(Tile t) {
-        LinearLayout tile = Ui.card(act);
-        tile.setPadding(Ui.dp(act, 8), Ui.dp(act, 8), Ui.dp(act, 8), Ui.dp(act, 8));
-        TileViews v = new TileViews();
-        v.tile = tile;
-
-        FrameLayout imageWrap = new FrameLayout(act);
-        v.image = new ImageView(act);
-        v.image.setBackgroundColor(Color.BLACK);
-        v.image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        int imgH = Ui.dp(act, 110);
-        imageWrap.addView(v.image, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, imgH));
-        v.badge = Ui.text(act, "LIVE", 11, Ui.ACCENT_INK);
-        v.badge.setBackground(Ui.rounded(act, Ui.ACCENT, 999));
-        v.badge.setPadding(Ui.dp(act, 6), Ui.dp(act, 2), Ui.dp(act, 6), Ui.dp(act, 2));
-        v.badge.setTypeface(android.graphics.Typeface.MONOSPACE);
-        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        bp.gravity = Gravity.TOP | Gravity.END;
-        bp.setMargins(0, Ui.dp(act, 4), Ui.dp(act, 4), 0);
-        imageWrap.addView(v.badge, bp);
-        tile.addView(imageWrap);
-
-        v.name = Ui.text(act, tileName(t), 15, Ui.TEXT);
-        v.name.setMaxLines(1);
-        v.name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        tile.addView(v.name, Ui.wrap(0, 6, 0, 0, act));
-        v.status = Ui.text(act, "", 12, Ui.DIM);
-        v.status.setMaxLines(2);
-        tile.addView(v.status);
-        v.time = Ui.text(act, "", 12, Ui.DIM);
-        v.time.setTypeface(android.graphics.Typeface.MONOSPACE);
-        tile.addView(v.time);
-
-        tile.setOnClickListener(vv -> openDetail(t.key));
-        tileViews.put(t.key, v);
-        bindTile(t);
-        return tile;
+    private View buildTile(final Tile tile) {
+        LinearLayout linearLayoutCard = Ui.card(this.act);
+        linearLayoutCard.setPadding(Ui.dp(this.act, 8.0f), Ui.dp(this.act, 8.0f), Ui.dp(this.act, 8.0f), Ui.dp(this.act, 8.0f));
+        TileViews tileViews = new TileViews();
+        tileViews.tile = linearLayoutCard;
+        FrameLayout frameLayout = new FrameLayout(this.act);
+        tileViews.image = new ImageView(this.act);
+        tileViews.image.setBackgroundColor(-16777216);
+        tileViews.image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        frameLayout.addView(tileViews.image, new FrameLayout.LayoutParams(-1, Ui.dp(this.act, 110.0f)));
+        tileViews.badge = Ui.text(this.act, "LIVE", 11.0f, Ui.ACCENT_INK);
+        tileViews.badge.setBackground(Ui.rounded(this.act, Ui.ACCENT, 999.0f));
+        tileViews.badge.setPadding(Ui.dp(this.act, 6.0f), Ui.dp(this.act, 2.0f), Ui.dp(this.act, 6.0f), Ui.dp(this.act, 2.0f));
+        tileViews.badge.setTypeface(Typeface.MONOSPACE);
+        FrameLayout.LayoutParams layoutParams = new FrameLayout.LayoutParams(-2, -2);
+        layoutParams.gravity = 8388661;
+        layoutParams.setMargins(0, Ui.dp(this.act, 4.0f), Ui.dp(this.act, 4.0f), 0);
+        frameLayout.addView(tileViews.badge, layoutParams);
+        linearLayoutCard.addView(frameLayout);
+        tileViews.name = Ui.text(this.act, tileName(tile), 15.0f, Ui.TEXT);
+        tileViews.name.setMaxLines(1);
+        tileViews.name.setEllipsize(TextUtils.TruncateAt.END);
+        linearLayoutCard.addView(tileViews.name, Ui.wrap(0, 6, 0, 0, this.act));
+        tileViews.status = Ui.text(this.act, "", 12.0f, Ui.DIM);
+        tileViews.status.setMaxLines(2);
+        linearLayoutCard.addView(tileViews.status);
+        tileViews.time = Ui.text(this.act, "", 12.0f, Ui.DIM);
+        tileViews.time.setTypeface(Typeface.MONOSPACE);
+        linearLayoutCard.addView(tileViews.time);
+        linearLayoutCard.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.CameraPage$$ExternalSyntheticLambda3
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                CameraPage.this.lambda$buildTile$9(tile, view);
+            }
+        });
+        this.tileViews.put(tile.key, tileViews);
+        bindTile(tile);
+        return linearLayoutCard;
     }
 
-    private String tileName(Tile t) {
-        if (t.proxy) return t.name.isEmpty() ? "Shared camera" : t.name;
-        return t.record == null ? "" : t.record.displayName();
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$buildTile$9(Tile tile, View view) {
+        openDetail(tile.key);
     }
 
-    private void bindTile(Tile t) {
-        TileViews v = tileViews.get(t.key);
-        if (v == null) return;
-        v.name.setText(tileName(t));
-        if (t.bitmap != null) {
-            v.image.setImageBitmap(t.bitmap);
-            if (t.unreachableSince > 0) {
-                v.image.setColorFilter(Color.GRAY);
-                v.image.setAlpha(0.55f);
+    private String tileName(Tile tile) {
+        if (tile.proxy) {
+            return tile.name.isEmpty() ? "Shared camera" : tile.name;
+        }
+        return tile.record == null ? "" : tile.record.displayName();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void bindTile(Tile tile) {
+        String str;
+        TileViews tileViews = this.tileViews.get(tile.key);
+        if (tileViews == null) {
+            return;
+        }
+        tileViews.name.setText(tileName(tile));
+        if (tile.bitmap != null) {
+            tileViews.image.setImageBitmap(tile.bitmap);
+            if (tile.unreachableSince > 0) {
+                tileViews.image.setColorFilter(-7829368);
+                tileViews.image.setAlpha(0.55f);
             } else {
-                v.image.clearColorFilter();
-                v.image.setAlpha(1f);
+                tileViews.image.clearColorFilter();
+                tileViews.image.setAlpha(1.0f);
             }
         } else {
-            v.image.setImageDrawable(null);
+            tileViews.image.setImageDrawable(null);
         }
-        v.badge.setVisibility(t.liveBadge && t.stream != null ? View.VISIBLE : View.GONE);
-        String status = t.status;
-        if (t.authFailed) {
-            status = "Check the username and password";
-        } else if (t.unreachableSince > 0) {
-            status = "Unreachable since " + timeOf(t.unreachableSince);
-        } else if (t.proxy) {
-            status = "Via " + t.phoneName;
-        } else if (t.bitmap == null && t.status.isEmpty()) {
-            status = "No picture yet";
+        tileViews.badge.setVisibility((!tile.liveBadge || tile.stream == null) ? 8 : 0);
+        String str2 = tile.status;
+        if (tile.authFailed) {
+            str2 = "Check the username and password";
+        } else if (tile.unreachableSince > 0) {
+            str2 = "Unreachable since " + timeOf(tile.unreachableSince);
+        } else if (tile.proxy) {
+            str2 = "Via " + tile.phoneName;
+        } else if (tile.bitmap == null && tile.status.isEmpty()) {
+            str2 = "No picture yet";
         }
-        v.status.setText(status);
-        v.status.setTextColor(t.authFailed || t.unreachableSince > 0 ? Ui.SIGNAL : Ui.DIM);
-        v.time.setText(t.lastGoodAt > 0 ? "Last picture " + timeOf(t.lastGoodAt) : "");
+        tileViews.status.setText(str2);
+        tileViews.status.setTextColor((tile.authFailed || tile.unreachableSince > 0) ? Ui.SIGNAL : Ui.DIM);
+        TextView textView = tileViews.time;
+        if (tile.lastGoodAt > 0) {
+            str = "Last picture " + timeOf(tile.lastGoodAt);
+        } else {
+            str = "";
+        }
+        textView.setText(str);
     }
 
     private void updateStatusLine() {
-        int own = 0;
-        int proxied = 0;
-        for (Tile t : tiles.values()) {
-            if (t.proxy) proxied++;
-            else own++;
+        Iterator<Tile> it = this.tiles.values().iterator();
+        int i = 0;
+        int i2 = 0;
+        while (it.hasNext()) {
+            if (it.next().proxy) {
+                i2++;
+            } else {
+                i++;
+            }
         }
-        String sharing = Prefs.get(act).getBoolean(Prefs.KEY_CAM_SHARE, false)
-                ? "sharing on" : "sharing off";
-        statusView.setText(own + " camera" + (own == 1 ? "" : "s")
-                + (proxied > 0 ? " · " + proxied + " shared" : "")
-                + " · " + sharing);
+        this.statusView.setText(i + " camera" + (i == 1 ? "" : "s") + (i2 > 0 ? " · " + i2 + " shared" : "") + " · " + (Prefs.get(this.act).getBoolean(Prefs.KEY_CAM_SHARE, false) ? "sharing on" : "sharing off"));
     }
 
-    private static String timeOf(long ms) {
-        return new SimpleDateFormat("HH:mm", Locale.US).format(new Date(ms));
+    private static String timeOf(long j) {
+        return new SimpleDateFormat("HH:mm", Locale.US).format(new Date(j));
     }
 
-    private static Bitmap decode(byte[] jpeg) {
+    /* JADX INFO: Access modifiers changed from: private */
+    public static Bitmap decode(byte[] bArr) {
         try {
-            return BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length);
+            return BitmapFactory.decodeByteArray(bArr, 0, bArr.length);
         } catch (Exception e) {
             return null;
         }
     }
 
-    // ---- refresh engine ----
-
-    private void refreshDue() {
-        long now = System.currentTimeMillis();
-        for (Tile t : tiles.values()) {
-            if (t.stream != null) continue; // live: frames arrive on their own
-            if (t.authFailed) continue;     // never hammer a wrong password
-            if (t.proxy) {
-                if (now >= t.nextFetchAt) fetchProxiedTile(t);
-                continue;
+    /* JADX INFO: Access modifiers changed from: private */
+    public void refreshDue() {
+        long jCurrentTimeMillis = System.currentTimeMillis();
+        for (Tile tile : this.tiles.values()) {
+            if (tile.stream == null && !tile.authFailed) {
+                if (tile.proxy) {
+                    if (jCurrentTimeMillis >= tile.nextFetchAt) {
+                        fetchProxiedTile(tile);
+                    }
+                } else if (tile.record != null && tile.record.fetchable() && tile.record.refreshSeconds != 0 && jCurrentTimeMillis >= tile.nextFetchAt) {
+                    fetchTile(tile);
+                }
             }
-            if (t.record == null || !t.record.fetchable()) continue;
-            int interval = t.record.refreshSeconds;
-            if (interval == 0) continue;    // manual refresh only
-            if (now >= t.nextFetchAt) fetchTile(t);
         }
     }
 
     private void refreshAllNow() {
-        for (Tile t : tiles.values()) {
-            t.authFailed = false;
-            t.nextFetchAt = 0;
-            if (t.stream == null) {
-                if (t.proxy) fetchProxiedTile(t);
-                else if (t.record != null && t.record.fetchable()) fetchTile(t);
+        for (Tile tile : this.tiles.values()) {
+            tile.authFailed = false;
+            tile.nextFetchAt = 0L;
+            if (tile.stream == null) {
+                if (tile.proxy) {
+                    fetchProxiedTile(tile);
+                } else if (tile.record != null && tile.record.fetchable()) {
+                    fetchTile(tile);
+                }
             }
         }
     }
 
-    private void fetchTile(Tile t) {
-        final CamRecord rec = t.record;
-        if (rec == null) return;
-        t.nextFetchAt = System.currentTimeMillis() + rec.refreshSeconds * 1000L;
-        CamFetcher.fetchSnapshot(act, rec, new CamFetcher.SnapshotCallback() {
-            @Override public void onOk(byte[] jpeg) {
-                main.post(() -> {
-                    Tile cur = tiles.get(t.key);
-                    if (cur == null || cur.record != rec) return;
-                    setTileBitmap(cur, decode(jpeg));
-                    cur.lastGoodAt = System.currentTimeMillis();
-                    cur.unreachableSince = 0;
-                    cur.authFailed = false;
-                    cur.status = "";
-                    bindTile(cur);
-                    if (detailKey != null && detailKey.equals(cur.key)) bindDetail(cur);
-                });
-            }
-
-            @Override public void onFail(String message, boolean authProblem) {
-                main.post(() -> {
-                    Tile cur = tiles.get(t.key);
-                    if (cur == null || cur.record != rec) return;
-                    if (authProblem) {
-                        cur.authFailed = true;
-                        cur.status = message;
-                    } else if (cur.unreachableSince == 0) {
-                        cur.unreachableSince = System.currentTimeMillis();
-                    }
-                    bindTile(cur);
-                    if (detailKey != null && detailKey.equals(cur.key)) bindDetail(cur);
-                });
-            }
-        });
+    private void fetchTile(Tile tile) {
+        CamRecord camRecord = tile.record;
+        if (camRecord == null) {
+            return;
+        }
+        tile.nextFetchAt = System.currentTimeMillis() + (((long) camRecord.refreshSeconds) * 1000);
+        CamFetcher.fetchSnapshot(this.act, camRecord, new AnonymousClass2(tile, camRecord));
     }
 
-    private void fetchProxiedTile(Tile t) {
-        t.nextFetchAt = System.currentTimeMillis()
-                + CamFeed.DEFAULT_REFRESH_SECONDS * 1000L;
-        CamProxyClient.Proxied p = new CamProxyClient.Proxied(t.proxyIp, t.phoneName,
-                t.cameraId, t.name, t.proxyPort, System.currentTimeMillis());
-        CamProxyClient.fetchProxied(p, new CamFetcher.SnapshotCallback() {
-            @Override public void onOk(byte[] jpeg) {
-                main.post(() -> {
-                    Tile cur = tiles.get(t.key);
-                    if (cur == null) return;
-                    setTileBitmap(cur, decode(jpeg));
-                    cur.lastGoodAt = System.currentTimeMillis();
-                    cur.unreachableSince = 0;
-                    bindTile(cur);
-                    if (detailKey != null && detailKey.equals(cur.key)) bindDetail(cur);
-                });
-            }
+    /* JADX INFO: renamed from: app.control.launcher.CameraPage$2, reason: invalid class name */
+    class AnonymousClass2 implements CamFetcher.SnapshotCallback {
+        final /* synthetic */ CamRecord val$rec;
+        final /* synthetic */ Tile val$t;
 
-            @Override public void onFail(String message, boolean authProblem) {
-                main.post(() -> {
-                    Tile cur = tiles.get(t.key);
-                    if (cur == null) return;
-                    if (cur.unreachableSince == 0) {
-                        cur.unreachableSince = System.currentTimeMillis();
-                    }
-                    bindTile(cur);
-                    if (detailKey != null && detailKey.equals(cur.key)) bindDetail(cur);
-                });
+        AnonymousClass2(Tile tile, CamRecord camRecord) {
+            this.val$t = tile;
+            this.val$rec = camRecord;
+        }
+
+        @Override // app.control.launcher.CamFetcher.SnapshotCallback
+        public void onOk(final byte[] bArr) {
+            Handler handler = CameraPage.this.main;
+            final Tile tile = this.val$t;
+            final CamRecord camRecord = this.val$rec;
+            handler.post(new Runnable() { // from class: app.control.launcher.CameraPage$2$$ExternalSyntheticLambda0
+                @Override // java.lang.Runnable
+                public final void run() {
+                    AnonymousClass2.this.lambda$onOk$0(tile, camRecord, bArr);
+                }
+            });
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onOk$0(Tile tile, CamRecord camRecord, byte[] bArr) {
+            Tile tile2 = (Tile) CameraPage.this.tiles.get(tile.key);
+            if (tile2 == null || tile2.record != camRecord) {
+                return;
             }
-        });
+            CameraPage.this.setTileBitmap(tile2, CameraPage.decode(bArr));
+            tile2.lastGoodAt = System.currentTimeMillis();
+            tile2.unreachableSince = 0L;
+            tile2.authFailed = false;
+            tile2.status = "";
+            CameraPage.this.bindTile(tile2);
+            if (CameraPage.this.detailKey == null || !CameraPage.this.detailKey.equals(tile2.key)) {
+                return;
+            }
+            CameraPage.this.bindDetail(tile2);
+        }
+
+        @Override // app.control.launcher.CamFetcher.SnapshotCallback
+        public void onFail(final String str, final boolean z) {
+            Handler handler = CameraPage.this.main;
+            final Tile tile = this.val$t;
+            final CamRecord camRecord = this.val$rec;
+            handler.post(new Runnable() { // from class: app.control.launcher.CameraPage$2$$ExternalSyntheticLambda1
+                @Override // java.lang.Runnable
+                public final void run() {
+                    AnonymousClass2.this.lambda$onFail$1(tile, camRecord, z, str);
+                }
+            });
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onFail$1(Tile tile, CamRecord camRecord, boolean z, String str) {
+            Tile tile2 = (Tile) CameraPage.this.tiles.get(tile.key);
+            if (tile2 == null || tile2.record != camRecord) {
+                return;
+            }
+            if (z) {
+                tile2.authFailed = true;
+                tile2.status = str;
+            } else if (tile2.unreachableSince == 0) {
+                tile2.unreachableSince = System.currentTimeMillis();
+            }
+            CameraPage.this.bindTile(tile2);
+            if (CameraPage.this.detailKey == null || !CameraPage.this.detailKey.equals(tile2.key)) {
+                return;
+            }
+            CameraPage.this.bindDetail(tile2);
+        }
     }
 
-    private void setTileBitmap(Tile t, Bitmap next) {
-        if (next == null) return;
-        Bitmap old = t.bitmap;
-        t.bitmap = next;
-        if (old != null && old != next) old.recycle();
+    private void fetchProxiedTile(Tile tile) {
+        tile.nextFetchAt = System.currentTimeMillis() + SoundExchange.ACK_WINDOW_MS;
+        CamProxyClient.fetchProxied(new CamProxyClient.Proxied(tile.proxyIp, tile.phoneName, tile.cameraId, tile.name, tile.proxyPort, System.currentTimeMillis()), new AnonymousClass3(tile));
     }
 
-    // ---- MJPEG grid streams ----
+    /* JADX INFO: renamed from: app.control.launcher.CameraPage$3, reason: invalid class name */
+    class AnonymousClass3 implements CamFetcher.SnapshotCallback {
+        final /* synthetic */ Tile val$t;
+
+        AnonymousClass3(Tile tile) {
+            this.val$t = tile;
+        }
+
+        @Override // app.control.launcher.CamFetcher.SnapshotCallback
+        public void onOk(final byte[] bArr) {
+            Handler handler = CameraPage.this.main;
+            final Tile tile = this.val$t;
+            handler.post(new Runnable() { // from class: app.control.launcher.CameraPage$3$$ExternalSyntheticLambda0
+                @Override // java.lang.Runnable
+                public final void run() {
+                    AnonymousClass3.this.lambda$onOk$0(tile, bArr);
+                }
+            });
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onOk$0(Tile tile, byte[] bArr) {
+            Tile tile2 = (Tile) CameraPage.this.tiles.get(tile.key);
+            if (tile2 == null) {
+                return;
+            }
+            CameraPage.this.setTileBitmap(tile2, CameraPage.decode(bArr));
+            tile2.lastGoodAt = System.currentTimeMillis();
+            tile2.unreachableSince = 0L;
+            CameraPage.this.bindTile(tile2);
+            if (CameraPage.this.detailKey == null || !CameraPage.this.detailKey.equals(tile2.key)) {
+                return;
+            }
+            CameraPage.this.bindDetail(tile2);
+        }
+
+        @Override // app.control.launcher.CamFetcher.SnapshotCallback
+        public void onFail(String str, boolean z) {
+            Handler handler = CameraPage.this.main;
+            final Tile tile = this.val$t;
+            handler.post(new Runnable() { // from class: app.control.launcher.CameraPage$3$$ExternalSyntheticLambda1
+                @Override // java.lang.Runnable
+                public final void run() {
+                    AnonymousClass3.this.lambda$onFail$1(tile);
+                }
+            });
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onFail$1(Tile tile) {
+            Tile tile2 = (Tile) CameraPage.this.tiles.get(tile.key);
+            if (tile2 == null) {
+                return;
+            }
+            if (tile2.unreachableSince == 0) {
+                tile2.unreachableSince = System.currentTimeMillis();
+            }
+            CameraPage.this.bindTile(tile2);
+            if (CameraPage.this.detailKey == null || !CameraPage.this.detailKey.equals(tile2.key)) {
+                return;
+            }
+            CameraPage.this.bindDetail(tile2);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void setTileBitmap(Tile tile, Bitmap bitmap) {
+        if (bitmap == null) {
+            return;
+        }
+        Bitmap bitmap2 = tile.bitmap;
+        tile.bitmap = bitmap;
+        if (bitmap2 == null || bitmap2 == bitmap) {
+            return;
+        }
+        bitmap2.recycle();
+    }
 
     private void startGridStreams() {
-        if (detailRoot.getVisibility() == View.VISIBLE) return;
-        int running = 0;
-        for (Tile t : tiles.values()) {
-            if (running >= MAX_GRID_STREAMS) break;
-            if (t.proxy || t.record == null || t.stream != null) continue;
-            if (t.record.mjpegUrl().isEmpty()) continue;
-            startTileStream(t);
-            running++;
+        if (this.detailRoot.getVisibility() == 0) {
+            return;
+        }
+        int i = 0;
+        for (Tile tile : this.tiles.values()) {
+            if (i < 4) {
+                if (!tile.proxy && tile.record != null && tile.stream == null && !tile.record.mjpegUrl().isEmpty()) {
+                    startTileStream(tile);
+                    i++;
+                }
+            } else {
+                return;
+            }
         }
     }
 
-    private void startTileStream(Tile t) {
-        final CamRecord rec = t.record;
-        t.stream = CamFetcher.startStream(act, rec, new CamFetcher.StreamListener() {
-            @Override public void onFrame(byte[] jpeg) {
-                long now = System.currentTimeMillis();
-                if (now - t.lastFrameUiMs < FRAME_UI_MIN_MS) return;
-                t.lastFrameUiMs = now;
-                final Bitmap bmp = decode(jpeg);
-                if (bmp == null) return;
-                main.post(() -> {
-                    Tile cur = tiles.get(t.key);
-                    if (cur == null || cur.record != rec || cur.stream == null) {
-                        bmp.recycle();
-                        return;
-                    }
-                    setTileBitmap(cur, bmp);
-                    cur.lastGoodAt = System.currentTimeMillis();
-                    cur.unreachableSince = 0;
-                    cur.authFailed = false;
-                    bindTile(cur);
-                    if (detailKey != null && detailKey.equals(cur.key)) bindDetail(cur);
-                });
-            }
+    /* JADX INFO: renamed from: app.control.launcher.CameraPage$4, reason: invalid class name */
+    class AnonymousClass4 implements CamFetcher.StreamListener {
+        final /* synthetic */ CamRecord val$rec;
+        final /* synthetic */ Tile val$t;
 
-            @Override public void onEnded(String message) {
-                main.post(() -> {
-                    Tile cur = tiles.get(t.key);
-                    if (cur == null || cur.record != rec) return;
-                    cur.stream = null;
-                    cur.nextFetchAt = 0; // fall back to snapshots
-                    bindTile(cur);
-                });
+        AnonymousClass4(Tile tile, CamRecord camRecord) {
+            this.val$t = tile;
+            this.val$rec = camRecord;
+        }
+
+        @Override // app.control.launcher.CamFetcher.StreamListener
+        public void onFrame(byte[] bArr) {
+            long jCurrentTimeMillis = System.currentTimeMillis();
+            if (jCurrentTimeMillis - this.val$t.lastFrameUiMs < CameraPage.FRAME_UI_MIN_MS) {
+                return;
             }
-        });
-        bindTile(t);
+            this.val$t.lastFrameUiMs = jCurrentTimeMillis;
+            final Bitmap bitmapDecode = CameraPage.decode(bArr);
+            if (bitmapDecode == null) {
+                return;
+            }
+            Handler handler = CameraPage.this.main;
+            final Tile tile = this.val$t;
+            final CamRecord camRecord = this.val$rec;
+            handler.post(new Runnable() { // from class: app.control.launcher.CameraPage$4$$ExternalSyntheticLambda0
+                @Override // java.lang.Runnable
+                public final void run() {
+                    AnonymousClass4.this.lambda$onFrame$0(tile, camRecord, bitmapDecode);
+                }
+            });
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onFrame$0(Tile tile, CamRecord camRecord, Bitmap bitmap) {
+            Tile tile2 = (Tile) CameraPage.this.tiles.get(tile.key);
+            if (tile2 == null || tile2.record != camRecord || tile2.stream == null) {
+                bitmap.recycle();
+                return;
+            }
+            CameraPage.this.setTileBitmap(tile2, bitmap);
+            tile2.lastGoodAt = System.currentTimeMillis();
+            tile2.unreachableSince = 0L;
+            tile2.authFailed = false;
+            CameraPage.this.bindTile(tile2);
+            if (CameraPage.this.detailKey == null || !CameraPage.this.detailKey.equals(tile2.key)) {
+                return;
+            }
+            CameraPage.this.bindDetail(tile2);
+        }
+
+        @Override // app.control.launcher.CamFetcher.StreamListener
+        public void onEnded(String str) {
+            Handler handler = CameraPage.this.main;
+            final Tile tile = this.val$t;
+            final CamRecord camRecord = this.val$rec;
+            handler.post(new Runnable() { // from class: app.control.launcher.CameraPage$4$$ExternalSyntheticLambda1
+                @Override // java.lang.Runnable
+                public final void run() {
+                    AnonymousClass4.this.lambda$onEnded$1(tile, camRecord);
+                }
+            });
+        }
+
+        /* JADX INFO: Access modifiers changed from: private */
+        public /* synthetic */ void lambda$onEnded$1(Tile tile, CamRecord camRecord) {
+            Tile tile2 = (Tile) CameraPage.this.tiles.get(tile.key);
+            if (tile2 == null || tile2.record != camRecord) {
+                return;
+            }
+            tile2.stream = null;
+            tile2.nextFetchAt = 0L;
+            CameraPage.this.bindTile(tile2);
+        }
+    }
+
+    private void startTileStream(Tile tile) {
+        CamRecord camRecord = tile.record;
+        tile.stream = CamFetcher.startStream(this.act, camRecord, new AnonymousClass4(tile, camRecord));
+        bindTile(tile);
     }
 
     private void stopAllStreams() {
-        for (Tile t : tiles.values()) {
-            if (t.stream != null) {
-                t.stream.stop();
-                t.stream = null;
+        for (Tile tile : this.tiles.values()) {
+            if (tile.stream != null) {
+                tile.stream.stop();
+                tile.stream = null;
             }
         }
     }
 
-    // ---- detail view ----
-
-    private void openDetail(String key) {
-        Tile t = tiles.get(key);
-        if (t == null) return;
-        detailKey = key;
-        detailIsProxy = t.proxy;
+    private void openDetail(String str) {
+        Tile tile = this.tiles.get(str);
+        if (tile == null) {
+            return;
+        }
+        this.detailKey = str;
+        this.detailIsProxy = tile.proxy;
         stopAllStreams();
-        gridRoot.setVisibility(View.GONE);
-        detailRoot.setVisibility(View.VISIBLE);
-        detailEdit.setVisibility(t.proxy ? View.GONE : View.VISIBLE);
-        detailRemove.setVisibility(t.proxy ? View.GONE : View.VISIBLE);
-        bindDetail(t);
-        // A detail view with a live stream gets the stream;
-        // otherwise it refreshes once on open.
-        if (!t.proxy && t.record != null && !t.record.mjpegUrl().isEmpty()) {
-            startTileStream(t);
-        } else if (t.bitmap == null) {
+        this.gridRoot.setVisibility(8);
+        this.detailRoot.setVisibility(0);
+        this.detailEdit.setVisibility(tile.proxy ? 8 : 0);
+        this.detailRemove.setVisibility(tile.proxy ? 8 : 0);
+        bindDetail(tile);
+        if (!tile.proxy && tile.record != null && !tile.record.mjpegUrl().isEmpty()) {
+            startTileStream(tile);
+        } else if (tile.bitmap == null) {
             refreshDetailNow();
         }
     }
 
-    private void bindDetail(Tile t) {
-        detailName.setText(tileName(t));
-        if (t.proxy) {
-            detailAddr.setText("Shared by " + t.phoneName + " · via the mesh");
-        } else if (t.record != null) {
-            detailAddr.setText(t.record.host + ":" + t.record.port
-                    + (t.record.vendor.isEmpty() ? "" : " · " + t.record.vendor));
-        }
-        if (t.bitmap != null) {
-            detailImage.setImageBitmap(t.bitmap);
-            if (t.unreachableSince > 0) {
-                detailImage.setColorFilter(Color.GRAY);
-                detailImage.setAlpha(0.55f);
+    /* JADX INFO: Access modifiers changed from: private */
+    public void bindDetail(Tile tile) {
+        String str;
+        String str2;
+        this.detailName.setText(tileName(tile));
+        String str3 = "";
+        if (tile.proxy) {
+            this.detailAddr.setText("Shared by " + tile.phoneName + " · via the mesh");
+        } else if (tile.record != null) {
+            TextView textView = this.detailAddr;
+            String str4 = tile.record.host;
+            int i = tile.record.port;
+            if (tile.record.vendor.isEmpty()) {
+                str = "";
             } else {
-                detailImage.clearColorFilter();
-                detailImage.setAlpha(1f);
+                str = " · " + tile.record.vendor;
+            }
+            textView.setText(str4 + ":" + i + str);
+        }
+        if (tile.bitmap != null) {
+            this.detailImage.setImageBitmap(tile.bitmap);
+            if (tile.unreachableSince > 0) {
+                this.detailImage.setColorFilter(-7829368);
+                this.detailImage.setAlpha(0.55f);
+            } else {
+                this.detailImage.clearColorFilter();
+                this.detailImage.setAlpha(1.0f);
             }
         } else {
-            detailImage.setImageDrawable(null);
+            this.detailImage.setImageDrawable(null);
         }
-        String status;
-        if (t.authFailed) {
-            status = "Check the username and password, then refresh.";
-        } else if (t.unreachableSince > 0) {
-            status = "Unreachable since " + timeOf(t.unreachableSince)
-                    + " — showing the last picture. Refresh to retry.";
-        } else if (t.stream != null) {
-            status = "Live view" + (t.lastGoodAt > 0 ? " · last frame " + timeOf(t.lastGoodAt) : "");
-        } else if (t.lastGoodAt > 0) {
-            status = "Last picture " + timeOf(t.lastGoodAt);
+        if (tile.authFailed) {
+            str2 = "Check the username and password, then refresh.";
+        } else if (tile.unreachableSince > 0) {
+            str2 = "Unreachable since " + timeOf(tile.unreachableSince) + " — showing the last picture. Refresh to retry.";
+        } else if (tile.stream != null) {
+            if (tile.lastGoodAt > 0) {
+                str3 = " · last frame " + timeOf(tile.lastGoodAt);
+            }
+            str2 = "Live view" + str3;
+        } else if (tile.lastGoodAt > 0) {
+            str2 = "Last picture " + timeOf(tile.lastGoodAt);
         } else {
-            status = "No picture yet — refresh to fetch one.";
+            str2 = "No picture yet — refresh to fetch one.";
         }
-        if (t.proxy) status += " · shared by " + t.phoneName;
-        detailStatus.setText(status);
+        if (tile.proxy) {
+            str2 = str2 + " · shared by " + tile.phoneName;
+        }
+        this.detailStatus.setText(str2);
     }
 
     private void refreshDetailNow() {
-        Tile t = detailKey == null ? null : tiles.get(detailKey);
-        if (t == null) return;
-        t.authFailed = false;
-        t.nextFetchAt = 0;
-        if (t.stream != null) return; // live: frames keep coming
-        if (t.proxy) fetchProxiedTile(t);
-        else if (t.record != null && t.record.fetchable()) fetchTile(t);
+        Tile tile = this.detailKey == null ? null : this.tiles.get(this.detailKey);
+        if (tile == null) {
+            return;
+        }
+        tile.authFailed = false;
+        tile.nextFetchAt = 0L;
+        if (tile.stream != null) {
+            return;
+        }
+        if (!tile.proxy) {
+            if (tile.record == null || !tile.record.fetchable()) {
+                return;
+            }
+            fetchTile(tile);
+            return;
+        }
+        fetchProxiedTile(tile);
     }
 
     private void closeDetail() {
-        detailKey = null;
+        this.detailKey = null;
         stopAllStreams();
-        detailRoot.setVisibility(View.GONE);
-        gridRoot.setVisibility(View.VISIBLE);
-        if (pageVisible) startGridStreams();
+        this.detailRoot.setVisibility(8);
+        this.gridRoot.setVisibility(0);
+        if (this.pageVisible) {
+            startGridStreams();
+        }
     }
 
     private void confirmRemoveDetail() {
-        Tile t = detailKey == null ? null : tiles.get(detailKey);
-        if (t == null || t.proxy || t.record == null) return;
-        final CamRecord rec = t.record;
-        new AlertDialog.Builder(act)
-                .setTitle("Remove this camera?")
-                .setMessage("“" + rec.displayName() + "” will be removed from "
-                        + "this phone. Its saved password goes with it.")
-                .setNegativeButton("Keep", null)
-                .setPositiveButton("Remove", (d, w) -> {
-                    try {
-                        CamStore.delete(act, rec.id);
-                    } catch (Exception e) {
-                        Toast.makeText(act, "Could not remove the camera.",
-                                Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    closeDetail();
-                    rebuildTiles();
-                })
-                .show();
-    }
-
-    // ---- circle-menu support ----
-
-    /** Own cameras for the circle menu's Cameras sub-ring. */
-    public List<CamRecord> ringCameras() {
-        List<CamRecord> out = new ArrayList<>();
-        try {
-            out.addAll(CamStore.list(act));
-        } catch (Exception ignored) {
+        Tile tile = this.detailKey == null ? null : this.tiles.get(this.detailKey);
+        if (tile == null || tile.proxy || tile.record == null) {
+            return;
         }
-        return out;
+        final CamRecord camRecord = tile.record;
+        Ui.dialogBuilder(this.act).setTitle("Remove this camera?").setMessage("“" + camRecord.displayName() + "” will be removed from this phone. Its saved password goes with it.").setNegativeButton("Keep", (DialogInterface.OnClickListener) null).setPositiveButton("Remove", new DialogInterface.OnClickListener() { // from class: app.control.launcher.CameraPage$$ExternalSyntheticLambda0
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i) {
+                CameraPage.this.lambda$confirmRemoveDetail$10(camRecord, dialogInterface, i);
+            }
+        }).show();
     }
 
-    /** Opens a camera's detail view from the ring. */
-    public boolean openCameraById(String cameraId) {
-        if (cameraId == null) return false;
-        if (!tiles.containsKey(cameraId)) rebuildTiles();
-        if (!tiles.containsKey(cameraId)) return false;
-        openDetail(cameraId);
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$confirmRemoveDetail$10(CamRecord camRecord, DialogInterface dialogInterface, int i) {
+        try {
+            CamStore.delete(this.act, camRecord.id);
+            closeDetail();
+            rebuildTiles();
+        } catch (Exception e) {
+            Toast.makeText(this.act, "Could not remove the camera.", 0).show();
+        }
+    }
+
+    public List<CamRecord> ringCameras() {
+        ArrayList arrayList = new ArrayList();
+        try {
+            arrayList.addAll(CamStore.list(this.act));
+        } catch (Exception e) {
+        }
+        return arrayList;
+    }
+
+    public boolean openCameraById(String str) {
+        if (str == null) {
+            return false;
+        }
+        if (!this.tiles.containsKey(str)) {
+            rebuildTiles();
+        }
+        if (!this.tiles.containsKey(str)) {
+            return false;
+        }
+        openDetail(str);
         return true;
     }
 
-    // ---- scan dialog ----
-
     private void openScanDialog() {
         stopScan();
-        scanResults.clear();
-        LinearLayout box = Ui.column(act);
-        box.setBackgroundColor(0x00000000);
-        box.setPadding(Ui.dp(act, 16), Ui.dp(act, 8), Ui.dp(act, 16), 0);
-        final TextView scanStatus = Ui.text(act, "Scanning this network…",
-                14, Ui.DIM);
-        box.addView(scanStatus);
-        android.widget.ListView list = new android.widget.ListView(act);
-        list.setDivider(null);
-        scanAdapter = new android.widget.BaseAdapter() {
-            @Override public int getCount() { return scanResults.size(); }
-            @Override public Object getItem(int pos) { return scanResults.get(pos); }
-            @Override public long getItemId(int pos) { return pos; }
+        this.scanResults.clear();
+        LinearLayout linearLayoutColumn = Ui.column(this.act);
+        linearLayoutColumn.setBackgroundColor(0);
+        linearLayoutColumn.setPadding(Ui.dp(this.act, 16.0f), Ui.dp(this.act, 8.0f), Ui.dp(this.act, 16.0f), 0);
+        final TextView textViewText = Ui.text(this.act, "Scanning this network…", 14.0f, Ui.DIM);
+        linearLayoutColumn.addView(textViewText);
+        ListView listView = new ListView(this.act);
+        listView.setDivider(null);
+        this.scanAdapter = new BaseAdapter() { // from class: app.control.launcher.CameraPage.5
+            @Override // android.widget.Adapter
+            public int getCount() {
+                return CameraPage.this.scanResults.size();
+            }
 
-            @Override
-            public View getView(int pos, View convert, ViewGroup parent) {
-                CamDiscovery.Found f = scanResults.get(pos);
-                LinearLayout row = new LinearLayout(act);
-                row.setOrientation(LinearLayout.VERTICAL);
-                row.setPadding(Ui.dp(act, 12), Ui.dp(act, 10),
-                        Ui.dp(act, 12), Ui.dp(act, 10));
-                row.setBackground(Ui.roundedStroke(act, Ui.SURFACE, 14, Ui.LINE));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT);
-                lp.setMargins(0, Ui.dp(act, 4), 0, Ui.dp(act, 4));
-                row.setLayoutParams(lp);
-                row.addView(Ui.text(act, f.displayName()
-                        + (f.vendor.isEmpty() ? "" : " · " + f.vendor), 16, Ui.TEXT));
-                String src = f.confirmed() ? "Camera" : "Possible camera";
-                row.addView(Ui.text(act, src + " · " + f.ip, 13, Ui.DIM));
-                return row;
+            @Override // android.widget.Adapter
+            public Object getItem(int i) {
+                return CameraPage.this.scanResults.get(i);
+            }
+
+            @Override // android.widget.Adapter
+            public long getItemId(int i) {
+                return i;
+            }
+
+            @Override // android.widget.Adapter
+            public View getView(int i, View view, ViewGroup viewGroup) {
+                String str;
+                CamDiscovery.Found found = (CamDiscovery.Found) CameraPage.this.scanResults.get(i);
+                LinearLayout linearLayout = new LinearLayout(CameraPage.this.act);
+                linearLayout.setOrientation(1);
+                linearLayout.setPadding(Ui.dp(CameraPage.this.act, 12.0f), Ui.dp(CameraPage.this.act, 10.0f), Ui.dp(CameraPage.this.act, 12.0f), Ui.dp(CameraPage.this.act, 10.0f));
+                linearLayout.setBackground(Ui.roundedStroke(CameraPage.this.act, Ui.SURFACE, 14.0f, Ui.LINE));
+                LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(-1, -2);
+                layoutParams.setMargins(0, Ui.dp(CameraPage.this.act, 4.0f), 0, Ui.dp(CameraPage.this.act, 4.0f));
+                linearLayout.setLayoutParams(layoutParams);
+                Activity activity = CameraPage.this.act;
+                String strDisplayName = found.displayName();
+                if (found.vendor.isEmpty()) {
+                    str = "";
+                } else {
+                    str = " · " + found.vendor;
+                }
+                linearLayout.addView(Ui.text(activity, strDisplayName + str, 16.0f, Ui.TEXT));
+                linearLayout.addView(Ui.text(CameraPage.this.act, (found.confirmed() ? "Camera" : "Possible camera") + " · " + found.ip, 13.0f, Ui.DIM));
+                return linearLayout;
             }
         };
-        list.setAdapter(scanAdapter);
-        list.setOnItemClickListener((parent, view, pos, id) -> {
-            CamDiscovery.Found f = scanResults.get(pos);
-            stopScan();
-            if (scanDialog != null) scanDialog.dismiss();
-            openEditDialog(null, f);
+        listView.setAdapter((ListAdapter) this.scanAdapter);
+        listView.setOnItemClickListener(new AdapterView.OnItemClickListener() { // from class: app.control.launcher.CameraPage$$ExternalSyntheticLambda5
+            @Override // android.widget.AdapterView.OnItemClickListener
+            public final void onItemClick(AdapterView adapterView, View view, int i, long j) {
+                CameraPage.this.lambda$openScanDialog$11(adapterView, view, i, j);
+            }
         });
-        LinearLayout.LayoutParams listLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(act, 300));
-        listLp.setMargins(0, Ui.dp(act, 8), 0, 0);
-        box.addView(list, listLp);
-
-        scanDialog = new AlertDialog.Builder(act)
-                .setTitle("Scan for cameras")
-                .setView(box)
-                .setNegativeButton("Stop", (d, w) -> stopScan())
-                .setOnDismissListener(d -> stopScan())
-                .show();
-        scanner = new CamScanner(act, new CamScanner.Listener() {
-            @Override public void onFound(CamDiscovery.Found found) {
-                boolean seen = false;
-                for (CamDiscovery.Found f : scanResults) {
-                    if (f.ip.equals(found.ip)) { seen = true; break; }
+        LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(-1, Ui.dp(this.act, 300.0f));
+        layoutParams.setMargins(0, Ui.dp(this.act, 8.0f), 0, 0);
+        linearLayoutColumn.addView(listView, layoutParams);
+        this.scanDialog = Ui.dialogBuilder(this.act).setTitle("Scan for cameras").setView(linearLayoutColumn).setNegativeButton("Stop", new DialogInterface.OnClickListener() { // from class: app.control.launcher.CameraPage$$ExternalSyntheticLambda6
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i) {
+                CameraPage.this.lambda$openScanDialog$12(dialogInterface, i);
+            }
+        }).setOnDismissListener(new DialogInterface.OnDismissListener() { // from class: app.control.launcher.CameraPage$$ExternalSyntheticLambda7
+            @Override // android.content.DialogInterface.OnDismissListener
+            public final void onDismiss(DialogInterface dialogInterface) {
+                CameraPage.this.lambda$openScanDialog$13(dialogInterface);
+            }
+        }).show();
+        this.scanner = new CamScanner(this.act, new CamScanner.Listener() { // from class: app.control.launcher.CameraPage.6
+            @Override // app.control.launcher.CamScanner.Listener
+            public void onFound(CamDiscovery.Found found) {
+                boolean z;
+                Iterator it = CameraPage.this.scanResults.iterator();
+                while (true) {
+                    if (!it.hasNext()) {
+                        z = false;
+                        break;
+                    } else if (((CamDiscovery.Found) it.next()).ip.equals(found.ip)) {
+                        z = true;
+                        break;
+                    }
                 }
-                if (!seen) scanResults.add(found);
-                scanAdapter.notifyDataSetChanged();
-                scanStatus.setText(scanResults.size() + " device"
-                        + (scanResults.size() == 1 ? "" : "s") + " found — tap one to add it");
+                if (!z) {
+                    CameraPage.this.scanResults.add(found);
+                }
+                CameraPage.this.scanAdapter.notifyDataSetChanged();
+                textViewText.setText(CameraPage.this.scanResults.size() + " device" + (CameraPage.this.scanResults.size() == 1 ? "" : "s") + " found — tap one to add it");
             }
 
-            @Override public void onDone(List<CamDiscovery.Found> all) {
-                scanAdapter.notifyDataSetChanged();
-                scanStatus.setText(all.isEmpty()
-                        ? "No cameras found on this network. Try Add manually, "
-                        + "or check the camera is on the same Wi-Fi or hotspot."
-                        : all.size() + " device" + (all.size() == 1 ? "" : "s")
-                        + " found — tap one to add it");
+            @Override // app.control.launcher.CamScanner.Listener
+            public void onDone(List<CamDiscovery.Found> list) {
+                String str;
+                CameraPage.this.scanAdapter.notifyDataSetChanged();
+                TextView textView = textViewText;
+                if (list.isEmpty()) {
+                    str = "No cameras found on this network. Try Add manually, or check the camera is on the same Wi-Fi or hotspot.";
+                } else {
+                    str = list.size() + " device" + (list.size() == 1 ? "" : "s") + " found — tap one to add it";
+                }
+                textView.setText(str);
             }
         });
-        scanner.start();
+        this.scanner.start();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$openScanDialog$11(AdapterView adapterView, View view, int i, long j) {
+        CamDiscovery.Found found = this.scanResults.get(i);
+        stopScan();
+        if (this.scanDialog != null) {
+            this.scanDialog.dismiss();
+        }
+        openEditDialog(null, found);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$openScanDialog$12(DialogInterface dialogInterface, int i) {
+        stopScan();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$openScanDialog$13(DialogInterface dialogInterface) {
+        stopScan();
     }
 
     private void stopScan() {
-        if (scanner != null) {
-            scanner.stop();
-            scanner = null;
+        if (this.scanner != null) {
+            this.scanner.stop();
+            this.scanner = null;
         }
     }
 
-    // ---- add / edit dialog ----
-
-    /**
-     * The add/edit form. {@code cameraId} edits an existing
-     * camera; {@code found} pre-fills from a scan result;
-     * both null means a blank manual add. The dialog never
-     * shows a stored password in the clear beyond the
-     * password field itself, and saving seals the
-     * credentials before anything is written.
-     */
-    private void openEditDialog(String cameraId, CamDiscovery.Found found) {
-        CamRecord existing = cameraId == null ? null : CamStore.byId(act, cameraId);
-        LinearLayout box = Ui.column(act);
-        box.setBackgroundColor(0x00000000);
-        box.setPadding(Ui.dp(act, 16), Ui.dp(act, 8), Ui.dp(act, 16), 0);
-
-        final android.widget.EditText nameField = Ui.input(act, "Name, e.g. Front door");
-        final android.widget.EditText hostField = Ui.input(act, "Address, e.g. 192.168.1.20");
-        final android.widget.EditText portField = Ui.input(act, "Port, e.g. 80");
-        portField.setInputType(InputType.TYPE_CLASS_NUMBER);
-        final android.widget.EditText snapField = Ui.input(act,
-                "Snapshot address, e.g. /snapshot.jpg");
-        final android.widget.EditText mjpegField = Ui.input(act,
-                "Live view address (optional)");
-        final android.widget.EditText userField = Ui.input(act, "Camera username");
-        final android.widget.EditText passField = Ui.input(act, "Camera password");
-        passField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        final Spinner intervalSpinner = new Spinner(act);
-        String[] labels = new String[CamFeed.REFRESH_INTERVALS.length];
-        for (int i = 0; i < labels.length; i++) {
-            labels[i] = CamFeed.refreshLabel(CamFeed.REFRESH_INTERVALS[i]);
+    private void openEditDialog(String str, CamDiscovery.Found found) {
+        int i;
+        String[] strArrUnsealCreds;
+        int iIntValue;
+        CamRecord camRecordById = str == null ? null : CamStore.byId(this.act, str);
+        LinearLayout linearLayoutColumn = Ui.column(this.act);
+        linearLayoutColumn.setBackgroundColor(0);
+        linearLayoutColumn.setPadding(Ui.dp(this.act, 16.0f), Ui.dp(this.act, 8.0f), Ui.dp(this.act, 16.0f), 0);
+        final EditText editTextInput = Ui.input(this.act, "Name, e.g. Front door");
+        final EditText editTextInput2 = Ui.input(this.act, "Address, e.g. 192.168.1.20");
+        final EditText editTextInput3 = Ui.input(this.act, "Port, e.g. 80");
+        editTextInput3.setInputType(2);
+        final EditText editTextInput4 = Ui.input(this.act, "Snapshot address, e.g. /snapshot.jpg");
+        final EditText editTextInput5 = Ui.input(this.act, "Live view address (optional)");
+        final EditText editTextInput6 = Ui.input(this.act, "Camera username");
+        final EditText editTextInput7 = Ui.input(this.act, "Camera password");
+        editTextInput7.setInputType(129);
+        final Spinner spinner = new Spinner(this.act);
+        int length = CamFeed.REFRESH_INTERVALS.length;
+        String[] strArr = new String[length];
+        for (int i2 = 0; i2 < length; i2++) {
+            strArr[i2] = CamFeed.refreshLabel(CamFeed.REFRESH_INTERVALS[i2]);
         }
-        intervalSpinner.setAdapter(new ArrayAdapter<>(act,
-                android.R.layout.simple_spinner_dropdown_item, labels));
-        final TextView resolveStatus = Ui.text(act, "", 13, Ui.DIM);
-
-        String[] creds = new String[]{"", ""};
-        int port = 80;
-        int interval = CamFeed.DEFAULT_REFRESH_SECONDS;
-        if (existing != null) {
-            nameField.setText(existing.name);
-            hostField.setText(existing.host);
-            portField.setText(String.valueOf(existing.port));
-            snapField.setText(existing.snapshotPath);
-            mjpegField.setText(existing.mjpegPath);
-            interval = existing.refreshSeconds;
+        spinner.setAdapter((SpinnerAdapter) new ArrayAdapter(this.act, android.R.layout.simple_spinner_dropdown_item, strArr));
+        String str2 = "";
+        final TextView textViewText = Ui.text(this.act, "", 13.0f, Ui.DIM);
+        String[] strArr2 = {"", ""};
+        if (camRecordById != null) {
+            editTextInput.setText(camRecordById.name);
+            editTextInput2.setText(camRecordById.host);
+            editTextInput3.setText(String.valueOf(camRecordById.port));
+            editTextInput4.setText(camRecordById.snapshotPath);
+            editTextInput5.setText(camRecordById.mjpegPath);
+            i = camRecordById.refreshSeconds;
             try {
-                creds = CamStore.unsealCreds(existing.credCipher);
+                strArrUnsealCreds = CamStore.unsealCreds(camRecordById.credCipher);
             } catch (Exception e) {
-                Toast.makeText(act, "The saved password could not be read — "
-                        + "enter it again.", Toast.LENGTH_LONG).show();
+                Toast.makeText(this.act, "The saved password could not be read — enter it again.", 1).show();
+                strArrUnsealCreds = strArr2;
+                i = i;
             }
-        } else if (found != null) {
-            nameField.setText(found.name);
-            hostField.setText(found.ip);
-            if (!found.ports.isEmpty()) {
-                int first = found.ports.first();
-                if (first != 554 && first != 443) port = first;
-            }
-            portField.setText(String.valueOf(port));
-            snapField.setText("");
         } else {
-            portField.setText("80");
+            if (found != null) {
+                editTextInput.setText(found.name);
+                editTextInput2.setText(found.ip);
+                if (found.ports.isEmpty() || (iIntValue = found.ports.first().intValue()) == 554 || iIntValue == 443) {
+                    iIntValue = 80;
+                }
+                editTextInput3.setText(String.valueOf(iIntValue));
+                editTextInput4.setText("");
+            } else {
+                editTextInput3.setText("80");
+            }
+            i = 10;
+            strArrUnsealCreds = strArr2;
         }
-        userField.setText(creds[0]);
-        passField.setText(creds[1]);
-        for (int i = 0; i < CamFeed.REFRESH_INTERVALS.length; i++) {
-            if (CamFeed.REFRESH_INTERVALS[i] == interval) {
-                intervalSpinner.setSelection(i);
+        editTextInput6.setText(strArrUnsealCreds[0]);
+        editTextInput7.setText(strArrUnsealCreds[1]);
+        for (int i3 = 0; i3 < CamFeed.REFRESH_INTERVALS.length; i3++) {
+            if (CamFeed.REFRESH_INTERVALS[i3] == i) {
+                spinner.setSelection(i3);
                 break;
             }
         }
-        final List<String> xaddrs = found == null ? null : found.xaddrs;
-        final String vendor = existing != null ? existing.vendor
-                : (found == null ? "" : found.vendor);
-
-        box.addView(nameField);
-        box.addView(hostField);
-        box.addView(portField);
-        box.addView(snapField);
-        box.addView(mjpegField);
-        box.addView(userField);
-        box.addView(passField);
-        box.addView(intervalSpinner);
-        box.addView(resolveStatus);
-
-        Button findButton = Ui.button(act, "Find the snapshot address", false);
-        findButton.setOnClickListener(v -> {
-            String host = hostField.getText().toString().trim();
-            int p = parsePortField(portField.getText().toString().trim());
-            if (!CamRecord.validHost(host) || p < 0) {
-                resolveStatus.setText("Enter a valid address and port first.");
-                return;
+        List<String> list = found == null ? null : found.xaddrs;
+        if (camRecordById != null) {
+            str2 = camRecordById.vendor;
+        } else if (found != null) {
+            str2 = found.vendor;
+        }
+        linearLayoutColumn.addView(editTextInput);
+        linearLayoutColumn.addView(editTextInput2);
+        linearLayoutColumn.addView(editTextInput3);
+        linearLayoutColumn.addView(editTextInput4);
+        linearLayoutColumn.addView(editTextInput5);
+        linearLayoutColumn.addView(editTextInput6);
+        linearLayoutColumn.addView(editTextInput7);
+        linearLayoutColumn.addView(spinner);
+        linearLayoutColumn.addView(textViewText);
+        final Button button = Ui.button(this.act, "Find the snapshot address", false);
+        final String str3 = str2;
+        final List<String> list2 = list;
+        final String str4 = str2;
+        final CamRecord camRecord = camRecordById;
+        button.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.CameraPage$$ExternalSyntheticLambda1
+            @Override // android.view.View.OnClickListener
+            public final void onClick(View view) {
+                CameraPage.this.lambda$openEditDialog$14(editTextInput2, editTextInput3, textViewText, button, str3, list2, editTextInput6, editTextInput7, editTextInput4, editTextInput5, view);
             }
-            resolveStatus.setText("Looking for the snapshot address…");
-            findButton.setEnabled(false);
-            CamFetcher.resolveFeed(host, p, vendor, xaddrs,
-                    userField.getText().toString(),
-                    passField.getText().toString(),
-                    new CamFetcher.ResolveCallback() {
-                        @Override public void onResolved(CamFeed.Resolved r) {
-                            main.post(() -> {
-                                findButton.setEnabled(true);
-                                snapField.setText(toStoredPath(r.snapshotUrl, host, p));
-                                if (!r.mjpegUrl.isEmpty()) {
-                                    mjpegField.setText(toStoredPath(r.mjpegUrl, host, p));
-                                }
-                                resolveStatus.setText("Found it"
-                                        + (r.mjpegUrl.isEmpty() ? "" : " (live view too)")
-                                        + " — save to keep it.");
-                            });
-                        }
-
-                        @Override public void onFailed(String message, boolean authProblem) {
-                            main.post(() -> {
-                                findButton.setEnabled(true);
-                                resolveStatus.setText(message);
-                            });
-                        }
-                    });
         });
-        box.addView(findButton, Ui.wrap(0, 8, 0, 0, act));
-
-        box.addView(Ui.body(act, "The password is stored encrypted on "
-                + "this phone only. It is never sent anywhere except "
-                + "to this camera, and it never leaves in a profile backup."));
-
-        new AlertDialog.Builder(act)
-                .setTitle(existing != null ? "Edit camera" : "Add a camera")
-                .setView(box)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Save", (d, w) -> {
-                    String name = nameField.getText().toString().trim();
-                    String host = hostField.getText().toString().trim();
-                    int p = parsePortField(portField.getText().toString().trim());
-                    String snap = snapField.getText().toString().trim();
-                    String mjpeg = mjpegField.getText().toString().trim();
-                    String user = userField.getText().toString();
-                    String pass = passField.getText().toString();
-                    if (!CamRecord.validHost(host) || p < 0) {
-                        Toast.makeText(act, "Enter a valid address and port.",
-                                Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    if (snap.isEmpty()) {
-                        Toast.makeText(act, "Enter a snapshot address, or use "
-                                + "“Find the snapshot address”.", Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    if (user.contains("\n") || pass.contains("\n")) {
-                        Toast.makeText(act, "The username and password cannot "
-                                + "contain line breaks.", Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    CamRecord rec = existing != null ? existing : new CamRecord();
-                    rec.name = name;
-                    rec.host = host;
-                    rec.port = p;
-                    rec.snapshotPath = snap;
-                    rec.mjpegPath = mjpeg;
-                    rec.vendor = vendor;
-                    rec.refreshSeconds = CamFeed.REFRESH_INTERVALS[
-                            intervalSpinner.getSelectedItemPosition()];
-                    try {
-                        rec.credCipher = CamStore.sealCreds(user, pass);
-                        CamStore.save(act, rec);
-                    } catch (Exception e) {
-                        Toast.makeText(act, "Could not save the camera: "
-                                + e.getMessage(), Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    rebuildTiles();
-                    Tile t = tiles.get(rec.id);
-                    if (t != null) {
-                        t.nextFetchAt = 0;
-                        t.authFailed = false;
-                        fetchTile(t);
-                    }
-                    startGridStreams();
-                    Toast.makeText(act, "Camera saved.", Toast.LENGTH_SHORT).show();
-                })
-                .show();
+        linearLayoutColumn.addView(button, Ui.wrap(0, 8, 0, 0, this.act));
+        linearLayoutColumn.addView(Ui.body(this.act, "The password is stored encrypted on this phone only. It is never sent anywhere except to this camera, and it never leaves in a profile backup."));
+        Ui.dialogBuilder(this.act).setTitle(camRecord != null ? "Edit camera" : "Add a camera").setView(linearLayoutColumn).setNegativeButton("Cancel", (DialogInterface.OnClickListener) null).setPositiveButton("Save", new DialogInterface.OnClickListener() { // from class: app.control.launcher.CameraPage$$ExternalSyntheticLambda2
+            @Override // android.content.DialogInterface.OnClickListener
+            public final void onClick(DialogInterface dialogInterface, int i4) {
+                CameraPage.this.lambda$openEditDialog$15(editTextInput, editTextInput2, editTextInput3, editTextInput4, editTextInput5, editTextInput6, editTextInput7, camRecord, str4, spinner, dialogInterface, i4);
+            }
+        }).show();
     }
 
-    /** A resolved absolute URL, stored as a path when it
-     *  points at this same host (so a later host/port edit
-     *  keeps working); kept whole otherwise. */
-    private static String toStoredPath(String url, String host, int port) {
-        if (url == null) return "";
-        CamHttp.Url u = CamHttp.parseUrl(url);
-        if (u == null) return url;
-        if (u.host.equals(host) && u.port == port) return u.target;
-        return url;
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$openEditDialog$14(EditText editText, EditText editText2, TextView textView, Button button, String str, List list, EditText editText3, EditText editText4, EditText editText5, EditText editText6, View view) {
+        String strTrim = editText.getText().toString().trim();
+        int portField = parsePortField(editText2.getText().toString().trim());
+        if (!CamRecord.validHost(strTrim) || portField < 0) {
+            textView.setText("Enter a valid address and port first.");
+            return;
+        }
+        textView.setText("Looking for the snapshot address…");
+        button.setEnabled(false);
+        CamFetcher.resolveFeed(strTrim, portField, str, list, editText3.getText().toString(), editText4.getText().toString(), new AnonymousClass7(button, editText5, strTrim, portField, editText6, textView));
     }
 
-    private static int parsePortField(String text) {
+    /* JADX INFO: renamed from: app.control.launcher.CameraPage$7, reason: invalid class name */
+    class AnonymousClass7 implements CamFetcher.ResolveCallback {
+        final /* synthetic */ Button val$findButton;
+        final /* synthetic */ String val$host;
+        final /* synthetic */ EditText val$mjpegField;
+        final /* synthetic */ int val$p;
+        final /* synthetic */ TextView val$resolveStatus;
+        final /* synthetic */ EditText val$snapField;
+
+        AnonymousClass7(Button button, EditText editText, String str, int i, EditText editText2, TextView textView) {
+            this.val$findButton = button;
+            this.val$snapField = editText;
+            this.val$host = str;
+            this.val$p = i;
+            this.val$mjpegField = editText2;
+            this.val$resolveStatus = textView;
+        }
+
+        @Override // app.control.launcher.CamFetcher.ResolveCallback
+        public void onResolved(final CamFeed.Resolved resolved) {
+            Handler handler = CameraPage.this.main;
+            final Button button = this.val$findButton;
+            final EditText editText = this.val$snapField;
+            final String str = this.val$host;
+            final int i = this.val$p;
+            final EditText editText2 = this.val$mjpegField;
+            final TextView textView = this.val$resolveStatus;
+            handler.post(new Runnable() { // from class: app.control.launcher.CameraPage$7$$ExternalSyntheticLambda0
+                @Override // java.lang.Runnable
+                public final void run() {
+                    CameraPage.AnonymousClass7.lambda$onResolved$0(button, editText, resolved, str, i, editText2, textView);
+                }
+            });
+        }
+
+        static /* synthetic */ void lambda$onResolved$0(Button button, EditText editText, CamFeed.Resolved resolved, String str, int i, EditText editText2, TextView textView) {
+            button.setEnabled(true);
+            editText.setText(CameraPage.toStoredPath(resolved.snapshotUrl, str, i));
+            if (!resolved.mjpegUrl.isEmpty()) {
+                editText2.setText(CameraPage.toStoredPath(resolved.mjpegUrl, str, i));
+            }
+            textView.setText("Found it" + (resolved.mjpegUrl.isEmpty() ? "" : " (live view too)") + " — save to keep it.");
+        }
+
+        @Override // app.control.launcher.CamFetcher.ResolveCallback
+        public void onFailed(final String str, boolean z) {
+            Handler handler = CameraPage.this.main;
+            final Button button = this.val$findButton;
+            final TextView textView = this.val$resolveStatus;
+            handler.post(new Runnable() { // from class: app.control.launcher.CameraPage$7$$ExternalSyntheticLambda1
+                @Override // java.lang.Runnable
+                public final void run() {
+                    CameraPage.AnonymousClass7.lambda$onFailed$1(button, textView, str);
+                }
+            });
+        }
+
+        static /* synthetic */ void lambda$onFailed$1(Button button, TextView textView, String str) {
+            button.setEnabled(true);
+            textView.setText(str);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$openEditDialog$15(EditText editText, EditText editText2, EditText editText3, EditText editText4, EditText editText5, EditText editText6, EditText editText7, CamRecord camRecord, String str, Spinner spinner, DialogInterface dialogInterface, int i) {
+        String strTrim = editText.getText().toString().trim();
+        String strTrim2 = editText2.getText().toString().trim();
+        int portField = parsePortField(editText3.getText().toString().trim());
+        String strTrim3 = editText4.getText().toString().trim();
+        String strTrim4 = editText5.getText().toString().trim();
+        String string = editText6.getText().toString();
+        String string2 = editText7.getText().toString();
+        if (!CamRecord.validHost(strTrim2) || portField < 0) {
+            Toast.makeText(this.act, "Enter a valid address and port.", 1).show();
+            return;
+        }
+        if (strTrim3.isEmpty()) {
+            Toast.makeText(this.act, "Enter a snapshot address, or use “Find the snapshot address”.", 1).show();
+            return;
+        }
+        if (string.contains(StringUtils.LF) || string2.contains(StringUtils.LF)) {
+            Toast.makeText(this.act, "The username and password cannot contain line breaks.", 1).show();
+            return;
+        }
+        if (camRecord == null) {
+            camRecord = new CamRecord();
+        }
+        camRecord.name = strTrim;
+        camRecord.host = strTrim2;
+        camRecord.port = portField;
+        camRecord.snapshotPath = strTrim3;
+        camRecord.mjpegPath = strTrim4;
+        camRecord.vendor = str;
+        camRecord.refreshSeconds = CamFeed.REFRESH_INTERVALS[spinner.getSelectedItemPosition()];
         try {
-            int p = Integer.parseInt(text.trim());
-            return (p >= 1 && p <= 65535) ? p : -1;
+            camRecord.credCipher = CamStore.sealCreds(string, string2);
+            CamStore.save(this.act, camRecord);
+            rebuildTiles();
+            Tile tile = this.tiles.get(camRecord.id);
+            if (tile != null) {
+                tile.nextFetchAt = 0L;
+                tile.authFailed = false;
+                fetchTile(tile);
+            }
+            startGridStreams();
+            Toast.makeText(this.act, "Camera saved.", 0).show();
+        } catch (Exception e) {
+            Toast.makeText(this.act, "Could not save the camera: " + e.getMessage(), 1).show();
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static String toStoredPath(String str, String str2, int i) {
+        if (str == null) {
+            return "";
+        }
+        CamHttp.Url url = CamHttp.parseUrl(str);
+        return (url != null && url.host.equals(str2) && url.port == i) ? url.target : str;
+    }
+
+    private static int parsePortField(String str) {
+        try {
+            int i = Integer.parseInt(str.trim());
+            if (i < 1 || i > 65535) {
+                return -1;
+            }
+            return i;
         } catch (Exception e) {
             return -1;
         }

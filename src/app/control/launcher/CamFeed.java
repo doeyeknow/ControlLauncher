@@ -1,257 +1,188 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Feed resolution: where a camera's picture lives, and in
- * what order to look for it. Pure Java — the harness pins
- * the candidate order, the URL building, and the JPEG
- * validation the fetcher depends on.
- *
- * Resolution order (the brief's order, unchanged):
- *   1. ONVIF GetSnapshotUri, when the device answered
- *      WS-Discovery and the call succeeds with an http://
- *      URI (an https:// URI is noted and skipped — see
- *      CamHttp on self-signed certificates).
- *   2. Known snapshot-pattern probes, AFTER credentials
- *      are entered: the vendor's patterns first (when the
- *      vendor was guessed), then the generic patterns. The
- *      first probe that returns 200 with an image/*
- *      content type wins. A 401 during probing means the
- *      credentials are wrong — probing stops and says so,
- *      instead of burning through patterns that would all
- *      401 the same way.
- *   3. A URL the user types by hand.
- *
- * MJPEG follows the same shape: an ONVIF stream URI whose
- * scheme is http(s) and whose path looks like a motion-JPEG
- * endpoint, else known MJPEG patterns, else a hand-typed
- * URL. An rtsp:// URI is never treated as MJPEG.
- */
 public final class CamFeed {
+    public static final int DEFAULT_REFRESH_SECONDS = 10;
+    public static final String[] GENERIC_SNAPSHOT_PATHS = {"/snapshot.jpg", "/snapshot.jpeg", "/cgi-bin/snapshot.cgi", "/jpg/image.jpg", "/image.jpg", "/snapshot", "/cgi-bin/snapshot.jpg", "/axis-cgi/jpg/image.cgi"};
+    public static final String[] GENERIC_MJPEG_PATHS = {"/mjpg/video.mjpg", "/video.mjpg", "/mjpg", "/axis-cgi/mjpg/video.cgi", "/cgi-bin/mjpg/video.cgi", "/videostream.cgi"};
+    public static final int[] REFRESH_INTERVALS = {5, 10, 30, 60, 0};
 
-    /** A resolved feed: snapshot URL, optional MJPEG URL,
-     *  and how each was found (for honest status copy). */
     public static final class Resolved {
         public String snapshotUrl = "";
-        public String snapshotSource = "";  // "onvif" | "pattern" | "manual"
+        public String snapshotSource = "";
         public String mjpegUrl = "";
         public String mjpegSource = "";
     }
 
-    private CamFeed() {}
+    private CamFeed() {
+    }
 
-    /** Generic snapshot paths, most common first. */
-    public static final String[] GENERIC_SNAPSHOT_PATHS = {
-            "/snapshot.jpg",
-            "/snapshot.jpeg",
-            "/cgi-bin/snapshot.cgi",
-            "/jpg/image.jpg",
-            "/image.jpg",
-            "/snapshot",
-            "/cgi-bin/snapshot.jpg",
-            "/axis-cgi/jpg/image.cgi",
-    };
-
-    /** Vendor snapshot paths, tried before the generic
-     *  list when the vendor was guessed. */
-    public static String[] vendorSnapshotPaths(String vendor) {
-        if (vendor == null) return new String[0];
-        switch (vendor) {
+    /* JADX WARN: Can't fix incorrect switch cases order, some code will duplicate */
+    /* JADX WARN: Code duplicated, block: B:30:0x0054  */
+    public static String[] vendorSnapshotPaths(String str) {
+        if (str == null) {
+            return new String[0];
+        }
+        switch (str) {
             case "Hikvision":
-                return new String[]{
-                        "/ISAPI/Streaming/channels/101/picture",
-                        "/ISAPI/Streaming/channels/1/picture",
-                };
+                return new String[]{"/ISAPI/Streaming/channels/101/picture", "/ISAPI/Streaming/channels/1/picture"};
             case "Dahua":
             case "Amcrest":
-                return new String[]{
-                        "/cgi-bin/snapshot.cgi",
-                        "/cgi-bin/snapshot.cgi?channel=0",
-                };
+                return new String[]{"/cgi-bin/snapshot.cgi", "/cgi-bin/snapshot.cgi?channel=0"};
             case "Reolink":
-                return new String[]{
-                        "/cgi-bin/api.cgi?cmd=Snap&channel=0&rs=1",
-                };
+                return new String[]{"/cgi-bin/api.cgi?cmd=Snap&channel=0&rs=1"};
             case "Axis":
-                return new String[]{
-                        "/axis-cgi/jpg/image.cgi",
-                        "/axis-cgi/jpg/image.cgi?resolution=640x480",
-                };
+                return new String[]{"/axis-cgi/jpg/image.cgi", "/axis-cgi/jpg/image.cgi?resolution=640x480"};
             case "Foscam":
-                return new String[]{
-                        "/cgi-bin/CGIProxy.fcgi?cmd=snapPicture2",
-                        "/snapshot.cgi",
-                };
+                return new String[]{"/cgi-bin/CGIProxy.fcgi?cmd=snapPicture2", "/snapshot.cgi"};
             case "UniFi":
-                return new String[]{
-                        "/snap.jpeg",
-                        "/snapshot",
-                };
+                return new String[]{"/snap.jpeg", "/snapshot"};
             default:
                 return new String[0];
         }
     }
 
-    /** Generic MJPEG stream paths. */
-    public static final String[] GENERIC_MJPEG_PATHS = {
-            "/mjpg/video.mjpg",
-            "/video.mjpg",
-            "/mjpg",
-            "/axis-cgi/mjpg/video.cgi",
-            "/cgi-bin/mjpg/video.cgi",
-            "/videostream.cgi",
-    };
-
-    /** Vendor MJPEG paths, tried before the generic list. */
-    public static String[] vendorMjpegPaths(String vendor) {
-        if (vendor == null) return new String[0];
-        switch (vendor) {
+    /* JADX WARN: Can't fix incorrect switch cases order, some code will duplicate */
+    /* JADX WARN: Code duplicated, block: B:18:0x002c  */
+    public static String[] vendorMjpegPaths(String str) {
+        if (str == null) {
+            return new String[0];
+        }
+        switch (str) {
             case "Hikvision":
-                return new String[]{
-                        "/ISAPI/Streaming/channels/102/httppreview",
-                };
+                return new String[]{"/ISAPI/Streaming/channels/102/httppreview"};
             case "Axis":
-                return new String[]{
-                        "/axis-cgi/mjpg/video.cgi",
-                };
+                return new String[]{"/axis-cgi/mjpg/video.cgi"};
             case "Foscam":
-                return new String[]{
-                        "/cgi-bin/CGIStream.cgi?cmd=GetMJStream",
-                };
+                return new String[]{"/cgi-bin/CGIStream.cgi?cmd=GetMJStream"};
             default:
                 return new String[0];
         }
     }
 
-    /**
-     * The full ordered probe list for snapshots: vendor
-     * patterns, then generic patterns, deduplicated,
-     * preserving order.
-     */
-    public static List<String> snapshotCandidates(String vendor) {
-        List<String> out = new ArrayList<>();
-        for (String p : vendorSnapshotPaths(vendor)) {
-            if (!out.contains(p)) out.add(p);
+    public static List<String> snapshotCandidates(String str) {
+        ArrayList arrayList = new ArrayList();
+        for (String str2 : vendorSnapshotPaths(str)) {
+            if (!arrayList.contains(str2)) {
+                arrayList.add(str2);
+            }
         }
-        for (String p : GENERIC_SNAPSHOT_PATHS) {
-            if (!out.contains(p)) out.add(p);
+        for (String str3 : GENERIC_SNAPSHOT_PATHS) {
+            if (!arrayList.contains(str3)) {
+                arrayList.add(str3);
+            }
         }
-        return out;
+        return arrayList;
     }
 
-    /** The full ordered probe list for MJPEG streams. */
-    public static List<String> mjpegCandidates(String vendor) {
-        List<String> out = new ArrayList<>();
-        for (String p : vendorMjpegPaths(vendor)) {
-            if (!out.contains(p)) out.add(p);
+    public static List<String> mjpegCandidates(String str) {
+        ArrayList arrayList = new ArrayList();
+        for (String str2 : vendorMjpegPaths(str)) {
+            if (!arrayList.contains(str2)) {
+                arrayList.add(str2);
+            }
         }
-        for (String p : GENERIC_MJPEG_PATHS) {
-            if (!out.contains(p)) out.add(p);
+        for (String str3 : GENERIC_MJPEG_PATHS) {
+            if (!arrayList.contains(str3)) {
+                arrayList.add(str3);
+            }
         }
-        return out;
+        return arrayList;
     }
 
-    /**
-     * Builds a snapshot URL from a host, port, and path.
-     * The path is normalized to start with '/'; a path
-     * that is itself a full URL is returned as-is when it
-     * is an http:// URL (ONVIF returns absolute URIs).
-     * Userinfo in a full URL is rejected (credentials
-     * never travel in URLs). Returns "" when unbuildable.
-     */
-    public static String buildUrl(String host, int port, String path) {
-        if (path != null && path.startsWith("http://")) {
-            if (path.substring(7).contains("@")) return "";
-            return path;
+    public static String buildUrl(String str, int i, String str2) {
+        if (str2 != null && str2.startsWith("http://")) {
+            return str2.substring(7).contains("@") ? "" : str2;
         }
-        if (host == null || host.isEmpty() || path == null || path.isEmpty()) return "";
-        if (path.startsWith("https://")) return "";
-        String p = path.startsWith("/") ? path : "/" + path;
+        if (str == null || str.isEmpty() || str2 == null || str2.isEmpty() || str2.startsWith("https://")) {
+            return "";
+        }
+        if (!str2.startsWith(SharePayload.PAGE_PATH)) {
+            str2 = SharePayload.PAGE_PATH + str2;
+        }
         StringBuilder sb = new StringBuilder("http://");
-        sb.append(host);
-        if (port != 80) sb.append(':').append(port);
-        sb.append(p);
+        sb.append(str);
+        if (i != 80) {
+            sb.append(':').append(i);
+        }
+        sb.append(str2);
         return sb.toString();
     }
 
-    /** True when a URI from ONVIF is usable as a snapshot
-     *  URL: http://, no userinfo. https:// is refused
-     *  (self-signed certificates — see CamHttp). */
-    public static boolean usableOnvifUri(String uri) {
-        if (uri == null || !uri.startsWith("http://")) return false;
-        String rest = uri.substring(7);
-        int slash = rest.indexOf('/');
-        String authority = slash < 0 ? rest : rest.substring(0, slash);
-        return authority.indexOf('@') < 0 && !authority.isEmpty();
-    }
-
-    /** True when a URI from ONVIF GetStreamUri is an MJPEG
-     *  stream this app can read: http://, no userinfo, and
-     *  not an rtsp:// URI (RTSP is out of scope). */
-    public static boolean usableMjpegUri(String uri) {
-        return usableOnvifUri(uri);
-    }
-
-    /**
-     * Whether bytes look like a JPEG: SOI marker first,
-     * EOI marker somewhere inside (the last two bytes need
-     * not be EOI — some cameras pad). Empty, truncated,
-     * and non-JPEG bodies fail. This is the guard before
-     * a fetched body is shown or stored as a last-good
-     * image.
-     */
-    public static boolean jpegLooksValid(byte[] body) {
-        if (body == null || body.length < 4) return false;
-        if (body[0] != (byte) 0xFF || body[1] != (byte) 0xD8) return false;
-        for (int i = 2; i + 1 < body.length; i++) {
-            if (body[i] == (byte) 0xFF && body[i + 1] == (byte) 0xD9) return true;
+    public static boolean usableOnvifUri(String str) {
+        if (str == null || !str.startsWith("http://")) {
+            return false;
         }
-        return false;
-    }
-
-    /** Whether a content type denotes a still image this
-     *  app shows (JPEG, and PNG as a fallback — some
-     *  cameras serve PNG snapshots). */
-    public static boolean isImageContentType(String contentType) {
-        if (contentType == null) return false;
-        String t = contentType.toLowerCase().trim();
-        return t.startsWith("image/jpeg") || t.startsWith("image/jpg")
-                || t.startsWith("image/png");
-    }
-
-    /** Whether a content type denotes an MJPEG stream. */
-    public static boolean isMjpegContentType(String contentType) {
-        if (contentType == null) return false;
-        return contentType.toLowerCase().trim().startsWith("multipart/x-mixed-replace");
-    }
-
-    /** Refresh intervals offered per camera, in seconds
-     *  (0 = off — manual refresh only). */
-    public static final int[] REFRESH_INTERVALS = {5, 10, 30, 60, 0};
-
-    /** The default refresh interval: 10 seconds. */
-    public static final int DEFAULT_REFRESH_SECONDS = 10;
-
-    /** Clamps a stored refresh interval to an offered
-     *  value (unknown values fall back to the default). */
-    public static int clampRefreshSeconds(int seconds) {
-        for (int v : REFRESH_INTERVALS) {
-            if (v == seconds) return seconds;
+        String strSubstring = str.substring(7);
+        int iIndexOf = strSubstring.indexOf(47);
+        if (iIndexOf >= 0) {
+            strSubstring = strSubstring.substring(0, iIndexOf);
         }
-        return DEFAULT_REFRESH_SECONDS;
+        return strSubstring.indexOf(64) < 0 && !strSubstring.isEmpty();
     }
 
-    /** Display label for a refresh interval. */
-    public static String refreshLabel(int seconds) {
-        switch (seconds) {
-            case 5: return "Every 5 seconds";
-            case 10: return "Every 10 seconds";
-            case 30: return "Every 30 seconds";
-            case 60: return "Every minute";
-            case 0: return "Manual refresh only";
-            default: return "Every 10 seconds";
+    public static boolean usableMjpegUri(String str) {
+        return usableOnvifUri(str);
+    }
+
+    public static boolean jpegLooksValid(byte[] bArr) {
+        if (bArr == null || bArr.length < 4 || bArr[0] != -1 || bArr[1] != -40) {
+            return false;
+        }
+        int i = 2;
+        while (true) {
+            int i2 = i + 1;
+            if (i2 >= bArr.length) {
+                return false;
+            }
+            if (bArr[i] == -1 && bArr[i2] == -39) {
+                return true;
+            }
+            i = i2;
+        }
+    }
+
+    public static boolean isImageContentType(String str) {
+        if (str == null) {
+            return false;
+        }
+        String strTrim = str.toLowerCase().trim();
+        return strTrim.startsWith("image/jpeg") || strTrim.startsWith("image/jpg") || strTrim.startsWith(ImageShareProvider.PNG_MIME);
+    }
+
+    public static boolean isMjpegContentType(String str) {
+        if (str == null) {
+            return false;
+        }
+        return str.toLowerCase().trim().startsWith("multipart/x-mixed-replace");
+    }
+
+    public static int clampRefreshSeconds(int i) {
+        for (int i2 : REFRESH_INTERVALS) {
+            if (i2 == i) {
+                return i;
+            }
+        }
+        return 10;
+    }
+
+    public static String refreshLabel(int i) {
+        switch (i) {
+            case 0:
+                return "Manual refresh only";
+            case 5:
+                return "Every 5 seconds";
+            case 10:
+                return "Every 10 seconds";
+            case 30:
+                return "Every 30 seconds";
+            case 60:
+                return "Every minute";
+            default:
+                return "Every 10 seconds";
         }
     }
 }

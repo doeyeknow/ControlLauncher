@@ -1,5 +1,7 @@
+/* M1 provenance: jadx-evolved-common. jadx of 3.294 (current behavior incl. smali hooks); 1.44 original exists, not restored in M1. Baseline 3.294/499. */
 package app.control.launcher;
 
+import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -9,404 +11,427 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.SystemClock;
 
-/**
- * Bridge auto-restart watchdog (v1.16): a foreground service
- * that keeps the Deep-view bridge up by itself. Pair once, and
- * from then on the bridge comes back after it dies — including
- * after a reboot, while wireless debugging stays on — using
- * the stored ADB pairing keys. No user interaction, no prompt
- * spam.
- *
- * What it cannot do, plainly: it cannot BE the bridge. A
- * background process runs as the app UID and can never hold
- * shell powers; the bridge must be launched through wireless
- * debugging. This service only watches (a socket ping every
- * five minutes) and re-runs the existing in-app restart flows
- * (AdbStarter.restartBridge for a dead bridge,
- * AdbStarter.restartStaleBridge for a stale one) when the ping
- * says the bridge is down or too old. If wireless debugging is
- * off or the pairing is gone, the restart fails, the service
- * backs off, and the Settings row names the blocker — it never
- * pretends the bridge is up.
- *
- * Gating: the service runs only while Deep view is enabled
- * (Prefs.KEY_DEEP_VIEW_ON — set when a bridge start succeeds
- * or Deep view finds the bridge up, cleared by "Turn off deep
- * control"). It never starts the bridge for someone who never
- * enabled Deep view. Turning Deep view off stops the service
- * through {@link #reconcile}.
- *
- * Triggers: the five-minute ping, screen unlock
- * (ACTION_USER_PRESENT), Deep view / Settings coming to the
- * foreground (both call {@link #kick}), and boot (see
- * BootReceiver). Failed restarts back off per WatchdogPolicy
- * and then wait for a trigger. No wakelocks are held between
- * pings; the worker thread simply waits. Samsung battery
- * management may still kill the service — the unlock and
- * foreground triggers are the backstop that brings the watch
- * back, and the Settings row says so when the watch is down.
- *
- * Every restart attempt and its outcome is written to the
- * audit log (OwnLog, area "Bridge watchdog") with the real
- * reason on failure. AdbStarter logs its own stages
- * separately; this service adds one line per attempt, not a
- * duplicate of the stage log.
- */
 public class BridgeWatchdogService extends Service {
-
-    private static final String CHANNEL_ID = "bridge-watchdog";
+    private static final String CHANNEL_ID = "control-background";
+    private static final long LOCKED_NO_FINGERPRINT_MS = 10000;
     private static final int NOTIF_ID = 6;
-
-    /** Longest the worker waits for a restart callback before
-     *  treating the restart as failed. A restart can take
-     *  ~15s of discovery + ~25s of shell + ~10s of polling,
-     *  plus one re-discovery retry, so 120s is a safety net,
-     *  not the expected path — the callback wakes the worker
-     *  as soon as the restart reports. */
-    private static final long RESTART_WAIT_TIMEOUT_MS = 120_000L;
-
-    /** True while the service is alive. Read by the Settings
-     *  summary line, alongside the last fresh ping. */
-    public static volatile boolean serviceAlive;
-
-    /** Last bridge state from a fresh ping. UNKNOWN until the
-     *  first ping completes. */
-    public static volatile BridgeGate.State lastBridgeState = BridgeGate.State.UNKNOWN;
-
-    /** Last bridge protocol version from a fresh ping. 0 when
-     *  no ping has completed or the bridge reported none. */
-    public static volatile int lastBridgeVersion;
-
-    /** Why the last restart failed, for the Settings row.
-     *  Reset on the next successful ping of a CURRENT bridge. */
-    public static volatile WatchdogPolicy.Blocked lastBlocked = WatchdogPolicy.Blocked.NONE;
-
-    /** First line of the last restart failure's summary, for
-     *  the Settings row. Empty when there is nothing to show. */
-    public static volatile String lastBlockerText = "";
-
-    /** Consecutive failed restarts. Reset on success. Drives
-     *  the backoff schedule in WatchdogPolicy. */
+    private static final long RESTART_WAIT_TIMEOUT_MS = 120000;
     public static volatile int consecutiveFailures;
-
-    /** Wake-up for the worker thread: kicks and restart
-     *  callbacks notify on this lock. Static because kick()
-     *  may run before the service instance exists. */
-    private static final Object WAKE = new Object();
     private static volatile boolean kickPending;
-
-    private volatile boolean workerStop;
-    private Thread worker;
-
-    private volatile boolean restartInFlight;
+    public static volatile int lastBridgeVersion;
+    public static volatile boolean serviceAlive;
+    private boolean displayOffArmed;
+    private volatile int keepaliveInstalledForVersion;
+    private BroadcastReceiver lockReceiver;
     private volatile boolean restartDone;
+    private volatile boolean restartInFlight;
     private volatile boolean restartOutcome;
-    private volatile String restartSummary = "";
-
     private BroadcastReceiver unlockReceiver;
+    private Thread worker;
+    private volatile boolean workerStop;
+    public static volatile BridgeGate.State lastBridgeState = BridgeGate.State.UNKNOWN;
+    public static volatile WatchdogPolicy.Blocked lastBlocked = WatchdogPolicy.Blocked.NONE;
+    public static volatile String lastBlockerText = "";
+    private static final Object WAKE = new Object();
+    private volatile String restartSummary = "";
+    private final Handler lockHandler = new Handler(Looper.getMainLooper());
+    private final Runnable lockedSleep = new Runnable() { // from class: app.control.launcher.BridgeWatchdogService$$ExternalSyntheticLambda2
+        @Override // java.lang.Runnable
+        public final void run() {
+            BridgeWatchdogService.this.lambda$new$1();
+        }
+    };
 
-    // ---- static gating API ----
-
-    /** Deep view is enabled: a bridge start has succeeded, or
-     *  Deep view has found the bridge up, and the user has not
-     *  turned deep control off since. Default false — a fresh
-     *  install never auto-restarts anything. */
-    public static boolean deepViewOn(Context c) {
-        return Prefs.get(c).getBoolean(Prefs.KEY_DEEP_VIEW_ON, false);
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$1() {
+        KeyguardManager keyguardManager = (KeyguardManager) getSystemService(KeyguardManager.class);
+        if (keyguardManager == null || !keyguardManager.isKeyguardLocked()) {
+            return;
+        }
+        OwnLog.log(this, "Display lock", "Phone locked with no fingerprint in time; turning screen off");
+        new Thread(new Runnable() { // from class: app.control.launcher.BridgeWatchdogService$$ExternalSyntheticLambda3
+            @Override // java.lang.Runnable
+            public final void run() {
+                BridgeWatchdogService.this.lambda$new$0();
+            }
+        }, "lock-watcher-sleep").start();
     }
 
-    /** The Settings / Deep view summary line: one honest
-     *  sentence about the watch. Synchronous — it reads prefs,
-     *  the last fresh ping, and the last restart outcome, never
-     *  the network or a socket. */
-    public static String stateLine(Context c) {
-        return WatchdogPolicy.stateLine(deepViewOn(c), serviceAlive,
-                lastBridgeState, lastBlocked, consecutiveFailures,
-                lastBlockerText);
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$new$0() {
+        boolean z = false;
+        try {
+            ShellBridgeClient.Response responseInputKey = ShellBridgeClient.inputKey(this, 223);
+            if (responseInputKey != null && responseInputKey.ok) {
+                z = true;
+            }
+        } catch (Exception e) {
+        }
+        if (!z) {
+            OwnLog.log(this, "Display lock", "Bridge sleep unavailable; admin lock not used (PIN-only unlock)");
+        }
     }
 
-    /**
-     * Enforce the gating: start the service when Deep view is
-     * on, stop it otherwise. Safe to call often — starting an
-     * already-running service is a no-op, and stopping a
-     * stopped one is too.
-     */
+    public static boolean deepViewOn(Context context) {
+        return Prefs.get(context).getBoolean(Prefs.KEY_DEEP_VIEW_ON, false);
+    }
+
+    public static String stateLine(Context context) {
+        return WatchdogPolicy.stateLine(deepViewOn(context), serviceAlive, lastBridgeState, lastBlocked, consecutiveFailures, lastBlockerText);
+    }
+
     public static void reconcile(Context context) {
-        final Context app = context.getApplicationContext();
-        Intent intent = new Intent(app, BridgeWatchdogService.class);
-        if (deepViewOn(app)) {
+        Context applicationContext = context.getApplicationContext();
+        Intent intent = new Intent(applicationContext, (Class<?>) BridgeWatchdogService.class);
+        if (deepViewOn(applicationContext)) {
             try {
-                app.startForegroundService(intent);
-            } catch (Exception ignored) {
-                // Foreground starts from the background are
-                // restricted in some states; the next kick
-                // (unlock, Deep view, Settings) retries.
+                applicationContext.startForegroundService(intent);
+            } catch (Exception e) {
             }
         } else {
             try {
-                app.stopService(intent);
-            } catch (Exception ignored) {
+                applicationContext.stopService(intent);
+            } catch (Exception e2) {
             }
         }
     }
 
-    /**
-     * Wake the watch for an immediate check (unlock, Deep view
-     * / Settings foreground, boot, a bridge start). Starts the
-     * service when Deep view is on; does nothing when it is
-     * off — a kick must never start the bridge for someone
-     * who never enabled Deep view.
-     */
     public static void kick(Context context) {
-        final Context app = context.getApplicationContext();
-        if (!deepViewOn(app)) return;
-        synchronized (WAKE) {
-            kickPending = true;
-            WAKE.notifyAll();
-        }
-        try {
-            app.startForegroundService(
-                    new Intent(app, BridgeWatchdogService.class));
-        } catch (Exception ignored) {
-            // Same as reconcile: the next foreground moment
-            // retries. Nothing is lost — Deep view's own
-            // restart button always works.
+        Context applicationContext = context.getApplicationContext();
+        if (!PowerSaver.isActive(applicationContext) && deepViewOn(applicationContext)) {
+            synchronized (WAKE) {
+                kickPending = true;
+                WAKE.notifyAll();
+            }
+            try {
+                applicationContext.startForegroundService(new Intent(applicationContext, (Class<?>) BridgeWatchdogService.class));
+            } catch (Exception e) {
+            }
         }
     }
 
-    // ---- service lifecycle ----
-
-    @Override
+    @Override // android.app.Service
     public void onCreate() {
+        KeyguardManager keyguardManager;
         super.onCreate();
         serviceAlive = true;
-        startForeground(NOTIF_ID, buildNotification());
-        unlockReceiver = new BroadcastReceiver() {
-            @Override public void onReceive(Context context, Intent intent) {
-                // Screen unlock: check now, even if the
-                // backoff schedule is exhausted — triggers
-                // are the only retry left then.
-                synchronized (WAKE) {
-                    kickPending = true;
-                    WAKE.notifyAll();
+        startForeground(6, buildNotification());
+        try {
+            if (Build.VERSION.SDK_INT >= 33 && (keyguardManager = (KeyguardManager) getSystemService(KeyguardManager.class)) != null) {
+                keyguardManager.addKeyguardLockedStateListener(getMainExecutor(), new KeyguardManager.KeyguardLockedStateListener() { // from class: app.control.launcher.BridgeWatchdogService$$ExternalSyntheticLambda0
+                    @Override // android.app.KeyguardManager.KeyguardLockedStateListener
+                    public final void onKeyguardLockedStateChanged(boolean z) {
+                        BridgeWatchdogService.this.lambda$onCreate$2(z);
+                    }
+                });
+            }
+        } catch (Throwable th) {
+        }
+        this.unlockReceiver = new BroadcastReceiver() { // from class: app.control.launcher.BridgeWatchdogService.1
+            @Override // android.content.BroadcastReceiver
+            public void onReceive(Context context, Intent intent) {
+                DisplayLockActivity.restoreBrightnessAfterUnlock(context);
+                synchronized (BridgeWatchdogService.WAKE) {
+                    BridgeWatchdogService.kickPending = true;
+                    BridgeWatchdogService.WAKE.notifyAll();
                 }
             }
         };
-        IntentFilter filter = new IntentFilter(Intent.ACTION_USER_PRESENT);
-        // Same API-33 guard as ConnectionsActivity: the 2-arg
-        // call throws for non-exempt filters on API 33+.
-        // RECEIVER_NOT_EXPORTED is correct — USER_PRESENT is
-        // a system broadcast, and no other app needs to reach
-        // this receiver.
-        if (android.os.Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(unlockReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        this.lockReceiver = new BroadcastReceiver() { // from class: app.control.launcher.BridgeWatchdogService.2
+            @Override // android.content.BroadcastReceiver
+            public void onReceive(Context context, Intent intent) {
+                String action = intent.getAction();
+                if ("android.intent.action.SCREEN_OFF".equals(action)) {
+                    if (!DisplayLockActivity.ACTIVE) {
+                        UnlockTimeline.begin(context, "screen off (no display lock)");
+                    } else {
+                        UnlockTimeline.event(context, "watchdog: screen off, display lock active");
+                    }
+                    BridgeWatchdogService.this.displayOffArmed = true;
+                    SkyIntroView.noteLocked(context);
+                    BridgeWatchdogService.this.lockHandler.removeCallbacks(BridgeWatchdogService.this.lockedSleep);
+                    HardwarePower.onScreenOff(context);
+                    return;
+                }
+                if ("android.intent.action.USER_PRESENT".equals(action)) {
+                    UnlockTimeline.event(context, "watchdog: USER_PRESENT");
+                    BridgeWatchdogService.this.displayOffArmed = false;
+                    BridgeWatchdogService.this.lockHandler.removeCallbacks(BridgeWatchdogService.this.lockedSleep);
+                    HardwarePower.onWake(context);
+                    SkyIntroView.noteUnlocked(context, "keyguard");
+                    UpdateManager.onUnlock(context);
+                    return;
+                }
+                if ("android.intent.action.SCREEN_ON".equals(action)) {
+                    UnlockTimeline.event(context, "watchdog: screen on");
+                    KeyguardManager keyguardManager2 = (KeyguardManager) BridgeWatchdogService.this.getSystemService(KeyguardManager.class);
+                    boolean z = keyguardManager2 != null && keyguardManager2.isKeyguardLocked();
+                    if (!z && SkyIntroView.lockCyclePending(context)) {
+                        SkyIntroView.noteUnlocked(context, "screen on, already unlocked");
+                    }
+                    if (z) {
+                        BridgeWatchdogService.this.lockHandler.removeCallbacks(BridgeWatchdogService.this.lockedSleep);
+                        BridgeWatchdogService.this.lockHandler.postDelayed(BridgeWatchdogService.this.lockedSleep, 10000L);
+                        OwnLog.log(BridgeWatchdogService.this, "Display lock", "Display off enabled: phone locked");
+                        if (!GripDisplayService.enabled(context) && DisplayLockActivity.fingerprintReady(context) && !Prefs.get(context).getBoolean(Prefs.KEY_APP_LOCKED, false)) {
+                            DisplayLockActivity.openFullscreenAuto(context, true);
+                            return;
+                        }
+                        return;
+                    }
+                    if (!GripDisplayService.enabled(context) && BridgeWatchdogService.this.displayOffArmed) {
+                        if ((keyguardManager2 == null || !keyguardManager2.isKeyguardSecure()) && DisplayLockActivity.fingerprintReady(context) && !Prefs.get(context).getBoolean(Prefs.KEY_APP_LOCKED, false)) {
+                            BridgeWatchdogService.this.displayOffArmed = false;
+                            OwnLog.log(BridgeWatchdogService.this, "Display lock", "Display off enabled on wake");
+                            DisplayLockActivity.openFullscreenAuto(context, false);
+                        }
+                    }
+                }
+            }
+        };
+        IntentFilter intentFilter = new IntentFilter();
+        intentFilter.addAction("android.intent.action.SCREEN_OFF");
+        intentFilter.addAction("android.intent.action.SCREEN_ON");
+        intentFilter.addAction("android.intent.action.USER_PRESENT");
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(this.lockReceiver, intentFilter, 4);
         } else {
-            registerReceiver(unlockReceiver, filter);
+            registerReceiver(this.lockReceiver, intentFilter);
         }
-        worker = new Thread(this::workerLoop, "bridge-watchdog");
-        worker.setDaemon(true);
-        worker.start();
-        OwnLog.log(this, "Bridge watchdog",
-                "Watch started — the bridge restarts itself if it stops.");
+        IntentFilter intentFilter2 = new IntentFilter("android.intent.action.USER_PRESENT");
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(this.unlockReceiver, intentFilter2, 4);
+        } else {
+            registerReceiver(this.unlockReceiver, intentFilter2);
+        }
+        this.worker = new Thread(new Runnable() { // from class: app.control.launcher.BridgeWatchdogService$$ExternalSyntheticLambda1
+            @Override // java.lang.Runnable
+            public final void run() {
+                BridgeWatchdogService.this.workerLoop();
+            }
+        }, "bridge-watchdog");
+        this.worker.setDaemon(true);
+        this.worker.start();
+        OwnLog.log(this, "Bridge watchdog", "Watch started — the bridge restarts itself if it stops.");
     }
 
-    @Override
-    public int onStartCommand(Intent intent, int flags, int startId) {
-        return START_STICKY;
+    /* JADX INFO: Access modifiers changed from: private */
+    public /* synthetic */ void lambda$onCreate$2(boolean z) {
+        UnlockTimeline.event(this, "watchdog: keyguard -> " + (z ? "LOCKED" : "UNLOCKED"));
+        if (z) {
+            SkyIntroView.noteLocked(this);
+        } else {
+            SkyIntroView.noteUnlocked(this, "keyguard listener");
+        }
     }
 
-    @Override
+    @Override // android.app.Service
+    public int onStartCommand(Intent intent, int i, int i2) {
+        return 1;
+    }
+
+    @Override // android.app.Service
     public IBinder onBind(Intent intent) {
         return null;
     }
 
-    @Override
+    @Override // android.app.Service
     public void onDestroy() {
-        workerStop = true;
+        this.workerStop = true;
         synchronized (WAKE) {
             WAKE.notifyAll();
         }
-        if (worker != null) worker.interrupt();
-        if (unlockReceiver != null) {
+        if (this.worker != null) {
+            this.worker.interrupt();
+        }
+        this.lockHandler.removeCallbacks(this.lockedSleep);
+        if (this.lockReceiver != null) {
             try {
-                unregisterReceiver(unlockReceiver);
-            } catch (Exception ignored) {
+                unregisterReceiver(this.lockReceiver);
+            } catch (Exception e) {
             }
-            unlockReceiver = null;
+            this.lockReceiver = null;
+        }
+        if (this.unlockReceiver != null) {
+            try {
+                unregisterReceiver(this.unlockReceiver);
+            } catch (Exception e2) {
+            }
+            this.unlockReceiver = null;
         }
         serviceAlive = false;
         try {
-            stopForeground(STOP_FOREGROUND_REMOVE);
-        } catch (Exception ignored) {
+            stopForeground(1);
+        } catch (Exception e3) {
         }
         super.onDestroy();
     }
 
-    // ---- the watch ----
+    private void installKeepaliveIfNeeded() {
+        BridgeTcpFallback.ensureAsync(this);
+        AdbStarter.ensureTcpip5555(this);
+        if (this.keepaliveInstalledForVersion == lastBridgeVersion && lastBridgeVersion > 0) {
+            return;
+        }
+        ShellBridgeClient.Response responseInstallAdbWifiKeepalive = ShellBridgeClient.installAdbWifiKeepalive(this);
+        if (responseInstallAdbWifiKeepalive != null && responseInstallAdbWifiKeepalive.ok) {
+            this.keepaliveInstalledForVersion = lastBridgeVersion;
+            OwnLog.log(this, "Bridge watchdog", "Wireless debugging keepalive installed: " + responseInstallAdbWifiKeepalive.text);
+        } else {
+            OwnLog.log(this, "Bridge watchdog", "Wireless debugging keepalive install refused: " + (responseInstallAdbWifiKeepalive == null ? "no bridge answer" : responseInstallAdbWifiKeepalive.error));
+        }
+    }
 
-    private void workerLoop() {
-        long nextDelay = 0L; // check immediately on start
-        while (!workerStop) {
-            // Wait for the delay, a kick, or the restart
-            // callback. A negative delay means "triggers
-            // only": wait until a kick wakes us.
+    /* JADX INFO: Access modifiers changed from: private */
+    public void workerLoop() {
+        long jBackoffDelayMs = 0;
+        while (!this.workerStop) {
             synchronized (WAKE) {
-                if (!kickPending && !workerStop) {
-                    try {
-                        if (nextDelay < 0) {
+                if (!kickPending && !this.workerStop) {
+                    if (jBackoffDelayMs < 0) {
+                        try {
                             WAKE.wait();
-                        } else if (nextDelay > 0) {
-                            WAKE.wait(nextDelay);
+                        } catch (InterruptedException e) {
                         }
-                    } catch (InterruptedException ignored) {
+                    } else if (jBackoffDelayMs > 0) {
+                        try {
+                            WAKE.wait(jBackoffDelayMs);
+                        } catch (InterruptedException e) {
+                            // M2: jadx dropped this catch; wake and re-check
+                        }
                     }
                 }
                 kickPending = false;
             }
-            if (workerStop) break;
-            if (!deepViewOn(this)) {
-                // Deep view was turned off while we waited:
-                // stop. The bridge stays stopped per the
-                // existing stop flow; the watchdog never
-                // restarts it behind the user's back.
-                stopSelf();
-                break;
-            }
-            if (restartInFlight) {
-                // A restart is running (its callback wakes us
-                // when it reports). Do not start a second one;
-                // re-check after the normal interval.
-                nextDelay = WatchdogPolicy.PING_INTERVAL_MS;
-                continue;
-            }
-            ShellBridgeClient.Response ping = ShellBridgeClient.ping(this);
-            lastBridgeVersion = ping.bridgeVersion;
-            lastBridgeState = BridgeGate.classify(ping.ok, ping.bridgeVersion);
-            WatchdogPolicy.Action action = WatchdogPolicy.decide(
-                    true, lastBridgeState, false);
-            if (action == WatchdogPolicy.Action.NONE) {
-                if (lastBridgeState == BridgeGate.State.CURRENT) {
-                    consecutiveFailures = 0;
-                    lastBlocked = WatchdogPolicy.Blocked.NONE;
-                    lastBlockerText = "";
+            if (!this.workerStop) {
+                if (!deepViewOn(this)) {
+                    stopSelf();
+                    return;
                 }
-                nextDelay = WatchdogPolicy.PING_INTERVAL_MS;
-                continue;
-            }
-            runRestart(action);
-            if (restartOutcome) {
-                consecutiveFailures = 0;
-                lastBlocked = WatchdogPolicy.Blocked.NONE;
-                lastBlockerText = "";
-                // Refresh the bridge state for the Settings
-                // row now, instead of waiting five minutes
-                // to prove the restart worked.
-                ShellBridgeClient.Response after =
-                        ShellBridgeClient.ping(this);
-                lastBridgeVersion = after.bridgeVersion;
-                lastBridgeState = BridgeGate.classify(
-                        after.ok, after.bridgeVersion);
-                // The restart killed any hold watch (its socket
-                // died with the old bridge), and the ring
-                // service stops itself when its watch ends — so
-                // re-enforce the ring gates now that the bridge
-                // is back, or the hold-anywhere menu stays dead
-                // over other apps until Settings or Deep view
-                // is opened (v1.43).
-                OverlayRingService.reconcile(this);
-                nextDelay = WatchdogPolicy.PING_INTERVAL_MS;
+                if (this.restartInFlight) {
+                    jBackoffDelayMs = 300000;
+                } else {
+                    ShellBridgeClient.Response responsePing = ShellBridgeClient.ping(this);
+                    lastBridgeVersion = responsePing.bridgeVersion;
+                    lastBridgeState = BridgeGate.classify(responsePing.ok, responsePing.bridgeVersion);
+                    WatchdogPolicy.Action actionDecide = WatchdogPolicy.decide(true, lastBridgeState, false);
+                    if (actionDecide == WatchdogPolicy.Action.NONE) {
+                        if (lastBridgeState == BridgeGate.State.CURRENT) {
+                            consecutiveFailures = 0;
+                            lastBlocked = WatchdogPolicy.Blocked.NONE;
+                            lastBlockerText = "";
+                            installKeepaliveIfNeeded();
+                            PrivilegedHelperClient.ensureAutoStarted(this, BridgeControl.ORIGIN_UI, false, null);
+                        }
+                        jBackoffDelayMs = 300000;
+                    } else {
+                        runRestart(actionDecide);
+                        if (this.restartOutcome) {
+                            consecutiveFailures = 0;
+                            lastBlocked = WatchdogPolicy.Blocked.NONE;
+                            lastBlockerText = "";
+                            ShellBridgeClient.Response responsePing2 = ShellBridgeClient.ping(this);
+                            lastBridgeVersion = responsePing2.bridgeVersion;
+                            lastBridgeState = BridgeGate.classify(responsePing2.ok, responsePing2.bridgeVersion);
+                            OverlayRingService.reconcile(this);
+                            if (lastBridgeState == BridgeGate.State.CURRENT) {
+                                installKeepaliveIfNeeded();
+                                PrivilegedHelperClient.ensureAutoStarted(this, BridgeControl.ORIGIN_UI, true, null);
+                            }
+                            jBackoffDelayMs = 300000;
+                        } else {
+                            consecutiveFailures++;
+                            lastBlocked = WatchdogPolicy.classifyFailure(this.restartSummary);
+                            lastBlockerText = WatchdogPolicy.firstLine(this.restartSummary);
+                            jBackoffDelayMs = WatchdogPolicy.backoffDelayMs(consecutiveFailures);
+                        }
+                    }
+                }
             } else {
-                consecutiveFailures++;
-                lastBlocked = WatchdogPolicy.classifyFailure(restartSummary);
-                lastBlockerText = WatchdogPolicy.firstLine(restartSummary);
-                nextDelay = WatchdogPolicy.backoffDelayMs(consecutiveFailures);
+                return;
             }
         }
     }
 
-    /**
-     * Run one restart and block until it reports (or the
-     * safety timeout fires). The restart itself runs on
-     * AdbStarter's thread; this method only waits for the
-     * outcome. Single-flight: the worker never calls this
-     * while a restart is in flight.
-     */
     private void runRestart(WatchdogPolicy.Action action) {
-        restartInFlight = true;
-        restartDone = false;
-        restartOutcome = false;
-        restartSummary = "";
-        OwnLog.log(this, "Bridge watchdog",
-                action == WatchdogPolicy.Action.RESTART_STALE
-                        ? "Bridge is running old code ("
-                        + BridgeGate.versionName(lastBridgeVersion)
-                        + ") — restarting it for the current version."
-                        : "Bridge is down — restarting it.");
-        AdbStarter.Callback cb = new AdbStarter.Callback() {
-            @Override public void onStatus(String line) {
-                // Stage lines are already audit-logged by
-                // AdbStarter; the watchdog logs one line per
-                // attempt, not a duplicate of the stage log.
+        String str;
+        String str2;
+        if (PowerSaver.isActive(this)) {
+            return;
+        }
+        this.restartInFlight = true;
+        this.restartDone = false;
+        this.restartOutcome = false;
+        this.restartSummary = "";
+        if (action == WatchdogPolicy.Action.RESTART_STALE) {
+            str = "Bridge is running old code (" + BridgeGate.versionName(lastBridgeVersion) + ") — restarting it for the current version.";
+        } else {
+            str = "Bridge is down — restarting it.";
+        }
+        OwnLog.log(this, "Bridge watchdog", str);
+        AdbStarter.Callback callback = new AdbStarter.Callback() { // from class: app.control.launcher.BridgeWatchdogService.3
+            @Override // app.control.launcher.AdbStarter.Callback
+            public void onStatus(String str3) {
             }
 
-            @Override public void onDone(boolean up, String summary) {
-                synchronized (WAKE) {
-                    restartOutcome = up;
-                    restartSummary = summary == null ? "" : summary;
-                    restartDone = true;
-                    restartInFlight = false;
-                    WAKE.notifyAll();
+            @Override // app.control.launcher.AdbStarter.Callback
+            public void onDone(boolean z, String str3) {
+                synchronized (BridgeWatchdogService.WAKE) {
+                    BridgeWatchdogService.this.restartOutcome = z;
+                    BridgeWatchdogService bridgeWatchdogService = BridgeWatchdogService.this;
+                    if (str3 == null) {
+                        str3 = "";
+                    }
+                    bridgeWatchdogService.restartSummary = str3;
+                    BridgeWatchdogService.this.restartDone = true;
+                    BridgeWatchdogService.this.restartInFlight = false;
+                    BridgeWatchdogService.WAKE.notifyAll();
                 }
             }
         };
         if (action == WatchdogPolicy.Action.RESTART_STALE) {
-            AdbStarter.restartStaleBridge(this, cb);
+            AdbStarter.restartStaleBridge(this, callback);
         } else {
-            AdbStarter.restartBridge(this, cb);
+            AdbStarter.restartBridge(this, callback);
         }
-        long deadline = SystemClock.elapsedRealtime() + RESTART_WAIT_TIMEOUT_MS;
+        long jElapsedRealtime = SystemClock.elapsedRealtime() + RESTART_WAIT_TIMEOUT_MS;
         synchronized (WAKE) {
-            while (!restartDone && !workerStop) {
-                long remaining = deadline - SystemClock.elapsedRealtime();
-                if (remaining <= 0) break;
-                try {
-                    WAKE.wait(remaining);
-                } catch (InterruptedException ignored) {
+            while (!this.restartDone && !this.workerStop) {
+                long jElapsedRealtime2 = jElapsedRealtime - SystemClock.elapsedRealtime();
+                if (jElapsedRealtime2 <= 0) {
+                    break;
+                } else {
+                    try {
+                        WAKE.wait(jElapsedRealtime2);
+                    } catch (InterruptedException e) {
+                    }
                 }
             }
         }
-        restartInFlight = false;
-        if (!restartDone) {
-            restartOutcome = false;
-            restartSummary = "The restart did not report back.";
+        this.restartInFlight = false;
+        if (!this.restartDone) {
+            this.restartOutcome = false;
+            this.restartSummary = "The restart did not report back.";
         }
-        OwnLog.log(this, "Bridge watchdog",
-                restartOutcome
-                        ? "Bridge restarted itself."
-                        : "Restart failed: " + restartSummary);
+        if (this.restartOutcome) {
+            str2 = "Bridge restarted itself.";
+        } else {
+            str2 = "Restart failed: " + this.restartSummary;
+        }
+        OwnLog.log(this, "Bridge watchdog", str2);
     }
 
-    // ---- notification ----
-
     private Notification buildNotification() {
-        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-        if (nm.getNotificationChannel(CHANNEL_ID) == null) {
-            nm.createNotificationChannel(new NotificationChannel(
-                    CHANNEL_ID, "Deep view auto-restart",
-                    NotificationManager.IMPORTANCE_LOW));
+        NotificationManager notificationManager = (NotificationManager) getSystemService("notification");
+        if (notificationManager.getNotificationChannel(CHANNEL_ID) == null) {
+            notificationManager.createNotificationChannel(new NotificationChannel(CHANNEL_ID, "Deep view auto-restart", 1));
         }
-        PendingIntent open = PendingIntent.getActivity(this, 0,
-                new Intent(this, DeepViewActivity.class),
-                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        return new Notification.Builder(this, CHANNEL_ID)
-                .setContentTitle("Deep view auto-restart is on")
-                .setContentText("Control restarts the bridge if it stops.")
-                .setSmallIcon(R.drawable.ic_launcher_fg)
-                .setContentIntent(open)
-                .setOngoing(true)
-                .build();
+        return new Notification.Builder(this, CHANNEL_ID).setContentTitle("Deep view auto-restart is on").setContentText("Control restarts the bridge if it stops.").setSmallIcon(R.drawable.ic_notify_control).setColor(Ui.alertColor()).setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, (Class<?>) DeepViewActivity.class), 201326592)).setOngoing(true).build();
     }
 }
