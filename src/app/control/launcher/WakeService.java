@@ -39,6 +39,39 @@ public class WakeService extends Service {
     public static volatile long lastEventAtMs;
     public static volatile long reconnectCount;
     public static volatile boolean serviceAlive;
+    private static volatile WakeService instance;
+
+    /** 3.388: FCM/data wake for incoming
+     *  calls: check call signals now (an
+     *  offer rings on the same road as the
+     *  heartbeat poll; answer stays in
+     *  CallActivity/Telecom). Data-only
+     *  wake carries no content; fallback
+     *  is the heartbeat call poll
+     *  (15s screen-on / 45s screen-off).
+     *  If the service is dead, reconcile
+     *  tries to start it -- a high-
+     *  priority FCM wake grants a brief
+     *  background FGS-start exemption;
+     *  force-stopped apps get neither. */
+    public static void wakeCheckCalls(
+            Context ctx) {
+        final Context app = ctx == null
+                ? null
+                : ctx.getApplicationContext();
+        if (app == null) return;
+        WakeService inst = instance;
+        if (inst != null && serviceAlive) {
+            new Thread(() -> {
+                try {
+                    inst.checkCallsNow();
+                } catch (Throwable t) {
+                }
+            }, "wake-check-calls").start();
+        } else {
+            reconcile(app);
+        }
+    }
     public static volatile long wakeEventCount;
     public static volatile long wakeLockHeldSinceMs;
     private BroadcastReceiver alarmReceiver;
@@ -87,6 +120,10 @@ public class WakeService extends Service {
         } catch (Throwable th) {
         }
         serviceAlive = true;
+        instance = this;
+        // 3.389: background road for 5-digit migration
+        // (throttled/single-flight inside).
+        NumberMigration389.ensureFiveDigit(this);
         if (!this.running) {
             this.running = true;
             registerWakeSources();
@@ -107,6 +144,7 @@ public class WakeService extends Service {
         this.running = false;
         connected = false;
         serviceAlive = false;
+        if (instance == this) instance = null;
         synchronized (this.lock) {
             this.lock.notifyAll();
         }
@@ -315,6 +353,7 @@ public class WakeService extends Service {
                 this.sweepCount++;
                 if (this.sweepCount % ((long) (screenOn() ? 2 : 4)) == 0) {
                     SubscriptionService.kickAll(this);
+                    SmsGateway386.pollQuiet(this);
                     ByoSms.syncQuiet(this);
                     Voicemail.syncQuiet(this);
                 }
@@ -365,11 +404,16 @@ public class WakeService extends Service {
             acquireEventLock("call".equals(strOptString) ? 60000L : 30000L);
             try {
                 if ("message".equals(strOptString) || "channel-live".equals(strOptString)) {
+                    if (SmsGateway386.channelId(this).equals(jSONObject.optString("channelId", ""))) {
+                        SmsGateway386.pollQuiet(this);
+                    }
                     SubscriptionService.onWakeChannel(this, jSONObject.optString("channelId", ""));
                 } else if ("call".equals(strOptString)) {
                     checkCallsNow();
                 } else if ("sms".equals(strOptString)) {
                     ByoSms.syncQuiet(this);
+                    // 3.387 pool replies/status.
+                    SmsGateway386.pollQuiet(this);
                 } else if ("voicemail".equals(strOptString)) {
                     Voicemail.syncQuiet(this);
                 } else if ("mms".equals(strOptString) || "sip".equals(strOptString) || "sms5".equals(strOptString)) {

@@ -529,6 +529,12 @@ public final class WordDict {
                         sb.append(strSubstring);
                         sentenceState.advance(strSubstring);
                         i3 += escapeLength + 3;
+                        // 3.383 audit fix: this fell
+                        // through to corrupt() after
+                        // EVERY valid escape run, so
+                        // any dictionary message with
+                        // an escaped word showed raw.
+                        continue;
                     }
                     return corrupt(str);
                 }

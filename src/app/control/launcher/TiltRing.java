@@ -120,10 +120,22 @@ public final class TiltRing {
 
         public void start() {
             if (this.running) {
-                // 3.336: start on an already
-                // running controller must
-                // unpause (stuck-paused tilt).
+                // 3.336/3.349: start on an
+                // already running controller
+                // unpauses AND re-baselines
+                // neutral from the current
+                // hold -- a stale neutral from
+                // the last ring open left tilt
+                // dead/fighting on first open.
                 this.paused = false;
+                if (this.havePitch) {
+                    this.neutralPitchDeg =
+                            this.lastPitchDeg;
+                    this.calibrating = false;
+                    this.smoothedSpeed = 0.0d;
+                } else {
+                    recalibrate();
+                }
                 return;
             }
             if (TiltRing.enabled(this.appContext)) {
@@ -176,7 +188,10 @@ public final class TiltRing {
             if (!this.running) {
                 start();
             } else {
-                this.paused = false;
+                // 3.349: slider/volume resume
+                // re-baselines from current
+                // hold, zero speed, no jump.
+                rebaseline335();
             }
         }
 
@@ -253,22 +268,32 @@ public final class TiltRing {
                 }
                 return;
             }
-            // 3.336: stillness preferred but
-            // hard 900ms deadline -- tilting
-            // during calibration must not
-            // leave tilt dead forever.
-            if (jUptimeMillis - this.calibrateStartMs < 900
-                    && RingZoom.tiltBaselineMoving261(dPitchDegrees, jUptimeMillis)) {
-                this.calibratePitchSum = 0.0d;
-                this.calibrateCount = 0;
-                this.calibrateStartMs = jUptimeMillis - 300;
-                return;
-            }
+            // 3.349 (Tim: ring doesn't move
+            // with tilt when first opened):
+            // stillness gate + 600ms average
+            // starved calibration while the
+            // phone was moving, and neutral
+            // averaged a moving window.
+            // Hard 350ms deadline from first
+            // sample; neutral = current hold
+            // at the deadline; continuous
+            // rotation immediate after.
             this.calibratePitchSum += dPitchDegrees;
             this.calibrateCount++;
-            if ((jUptimeMillis - this.calibrateStartMs >= 600 || jUptimeMillis - this.calibrateStartMs >= 900) && this.calibrateCount > 0) {
-                this.neutralPitchDeg = this.calibratePitchSum / ((double) this.calibrateCount);
+            if (jUptimeMillis
+                    - this.calibrateStartMs >= 350) {
+                this.neutralPitchDeg =
+                        dPitchDegrees;
                 this.calibrating = false;
+                this.smoothedSpeed = 0.0d;
+                StartupGuard.breadcrumb(
+                        this.appContext,
+                        "tilt-first-open-3.349"
+                        + " neutral="
+                        + Math.round(
+                                this.neutralPitchDeg)
+                        + " calibMs=" + (jUptimeMillis
+                                - this.calibrateStartMs));
             }
         }
 

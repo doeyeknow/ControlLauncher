@@ -21,6 +21,16 @@ final class WindowIcons {
     private WindowIcons() {
     }
 
+    // 3.347 OOM repair: trim eviction + entry cap.
+    static int cacheSize356() {
+        synchronized (BITMAPS) { return BITMAPS.size(); }
+    }
+    static void clearCache347() {
+        synchronized (BITMAPS) {
+            BITMAPS.clear();
+        }
+    }
+
     static {
         for (int i = 0; i < TABLE.length; i++) {
             INDEX.put((String) TABLE[i][0], Integer.valueOf(i));
@@ -79,6 +89,7 @@ final class WindowIcons {
             bitmapIconBitmap = BITMAPS.get(str);
             if (bitmapIconBitmap == null) {
                 bitmapIconBitmap = iconBitmap(identityIdentityFor.glyph, identityIdentityFor.spectrumIndex);
+                if (BITMAPS.size() > 64) BITMAPS.clear();
                 BITMAPS.put(str, bitmapIconBitmap);
             }
         }
@@ -96,6 +107,7 @@ final class WindowIcons {
                 bitmapIconBitmap = BITMAPS.get(activity.getClass().getName());
                 if (bitmapIconBitmap == null) {
                     bitmapIconBitmap = iconBitmap(identityIdentityFor.glyph, identityIdentityFor.spectrumIndex);
+                    if (BITMAPS.size() > 64) BITMAPS.clear();
                     BITMAPS.put(activity.getClass().getName(), bitmapIconBitmap);
                 }
             }

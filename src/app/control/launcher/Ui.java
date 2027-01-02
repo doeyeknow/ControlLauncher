@@ -52,6 +52,10 @@ public final class Ui {
     public static final String[][] CHROME_COLORS = {new String[]{"theme", "Theme"}, new String[]{"accent", "Accent"}, new String[]{"black", "Black"}, new String[]{"white", "White"}, new String[]{"red", "Red"}, new String[]{"orange", "Orange"}, new String[]{"green", "Green"}, new String[]{"blue", "Blue"}, new String[]{"violet", "Violet"}};
     public static final String[][] FONT_FAMILIES = {new String[]{"sans-serif", "Sans"}, new String[]{"sans-serif-condensed", "Condensed"}, new String[]{"serif", "Serif"}, new String[]{"monospace", "Mono"}};
     private static float dpDensity = 1.0f;
+    // 3.395 section-info-3.395: tip bodies right after a section move into its ? modal.
+    private static final java.util.WeakHashMap<TextView, StringBuilder> SECTION_TIPS = new java.util.WeakHashMap<>();
+    private static TextView pendingSection;
+    private static Context pendingSectionCtx;
 
     private Ui() {
     }
@@ -570,24 +574,57 @@ public final class Ui {
         return textView;
     }
 
-    public static TextView section(Context context, String str) {
+    public static TextView section(final Context context, final String str) {
+        TextView tv;
         if (finderStyle(context)) {
-            TextView textViewText = text(context, str, 12.0f, DIM);
-            textViewText.setTypeface(typeface(context, 1));
-            textViewText.setPadding(0, dp(context, 18.0f), 0, dp(context, 5.0f));
-            return textViewText;
+            tv = text(context, str + "  ?", 12.0f, DIM);
+            tv.setTypeface(typeface(context, 1));
+            tv.setPadding(0, dp(context, 18.0f), 0, dp(context, 5.0f));
+        } else {
+            tv = text(context, str.toUpperCase() + "  ?", 12.0f, ACCENT);
+            tv.setTypeface(typeface(context, 1));
+            tv.setLetterSpacing(0.16f);
+            tv.setPadding(0, dp(context, 22.0f), 0, dp(context, 6.0f));
         }
-        TextView textViewText2 = text(context, str.toUpperCase(), 12.0f, ACCENT);
-        textViewText2.setTypeface(typeface(context, 1));
-        textViewText2.setLetterSpacing(0.16f);
-        textViewText2.setPadding(0, dp(context, 22.0f), 0, dp(context, 6.0f));
-        return textViewText2;
+        SECTION_TIPS.put(tv, new StringBuilder());
+        pendingSection = tv;
+        pendingSectionCtx = context;
+        tv.setOnClickListener(v -> {
+            StringBuilder tips = SECTION_TIPS.get(v);
+            dialogBuilder(context)
+                    .setTitle(str)
+                    .setMessage(tips == null || tips.length() == 0
+                            ? "No extra info for this section."
+                            : tips.toString().trim())
+                    .setPositiveButton("OK", null)
+                    .show();
+        });
+        return tv;
     }
 
     public static TextView body(Context context, String str) {
         TextView textViewText = text(context, str, finderStyle(context) ? 14.0f : 15.0f, DIM);
         textViewText.setLineSpacing(SkyCycle.ICE_SOLID_C, 1.25f);
+        // Long explanatory tip directly under a section: hide inline, ? modal carries it.
+        // Short status lines stay visible. Consecutive tip bodies all collect.
+        if (pendingSection != null && pendingSectionCtx == context
+                && str != null && str.trim().length() >= 110) {
+            StringBuilder tips = SECTION_TIPS.get(pendingSection);
+            if (tips != null) {
+                if (tips.length() > 0) tips.append("\n\n");
+                tips.append(str.trim());
+            }
+            textViewText.setVisibility(View.GONE);
+        } else if (str != null && str.trim().length() < 110) {
+            // a short status/label ends the tip run only if it is not itself a tip;
+            // keep pending so a following long tip still collects
+        }
         return textViewText;
+    }
+
+    public static void clearPendingSection() {
+        pendingSection = null;
+        pendingSectionCtx = null;
     }
 
     public static Button settingsBackButton(final Activity activity) {
@@ -602,6 +639,7 @@ public final class Ui {
     }
 
     public static Button button(Context context, String str, boolean z) {
+        clearPendingSection();
         Button button = new Button(context);
         button.setText(str);
         button.setAllCaps(false);
@@ -639,11 +677,18 @@ public final class Ui {
     }
 
     public static Button smallButton(Context context, String str) {
+        clearPendingSection();
         Button button = new Button(context);
         button.setText(str);
         button.setAllCaps(false);
         button.setTextSize(13.0f);
         button.setMinHeight(dp(context, finderStyle(context) ? 34.0f : 40.0f));
+        // 3.391: clear default Button min
+        // width (88dp) -- "?" help rendered
+        // as a huge box over Calls text.
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        button.setPadding(dp(context, 12.0f), 0, dp(context, 12.0f), 0);
         button.setBackground(roundedStroke(context, SURFACE, finderStyle(context) ? 6.0f : 9.0f, LINE));
         button.setTextColor(TEXT);
         button.setTypeface(typeface(context, 0));
@@ -654,6 +699,7 @@ public final class Ui {
     }
 
     public static EditText input(Context context, String str) {
+        clearPendingSection();
         EditText editText = new EditText(context);
         editText.setHint(str);
         editText.setTextSize(16.0f);

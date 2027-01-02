@@ -566,7 +566,7 @@ public class ThemesPanel extends LinearLayout {
         addView(linearLayoutRow13, Ui.wrap(0, 8, 0, 0, activity));
         addView(Ui.body(activity, "Temperatures show in Fahrenheit (on) or Celsius (off) everywhere weather is read out: here, Scene stats values, element tap toasts, and the sky guide. The scene itself is unchanged."));
         LinearLayout linearLayoutRow14 = Ui.row(activity);
-        linearLayoutRow14.addView(Ui.text(activity, "Location landmark", 15.0f, Ui.TEXT), new LinearLayout.LayoutParams(0, -2, 1.0f));
+        linearLayoutRow14.addView(Ui.text(activity, "Homescreen theme", 15.0f, Ui.TEXT), new LinearLayout.LayoutParams(0, -2, 1.0f));
         Switch r6 = new Switch(activity);
         r6.setChecked(Backgrounds.landmarkEnabled(activity));
         linearLayoutRow14.addView(r6);
@@ -586,7 +586,7 @@ public class ThemesPanel extends LinearLayout {
             }
         });
         addView(button10, Ui.wrap(0, 4, 0, 0, activity));
-        addView(Ui.body(activity, "A drawn landmark for wherever you are stands on the far shore — Taos Pueblo adobe or the Rio Grande Gorge Bridge near Taos, a lighthouse on the coast, a skyline in a city, mesas in the desert. Coarse location only, and only if you already granted location for something else; checked once per unlock, never tracked, no history kept. The place name comes from Android's reverse geocoder on coordinates rounded to about a kilometre — that lookup is the one place coarse coordinates may leave the phone. Pick one by hand above to override detection."));
+        addView(Ui.body(activity, "Homescreen themes: every theme is its own detailed scene on the far shore — Palm coast with beach and ocean waves, Rio Grande Gorge Bridge over a flowing river, Arches desert, city skylines with a road, traffic and street lights in front, Taos Pueblo adobe, lighthouses, mesas and more. Auto picks wherever you are. Coarse location only, and only if you already granted location for something else; checked once per unlock, never tracked, no history kept. The place name comes from Android's reverse geocoder on coordinates rounded to about a kilometre — that lookup is the one place coarse coordinates may leave the phone. Pick one by hand above to override detection."));
         addView(textViewBody4);
         SkyLandmark.pollOnUnlock(activity, new Runnable() { // from class: app.control.launcher.ThemesPanel$$ExternalSyntheticLambda39
             @Override // java.lang.Runnable
@@ -952,7 +952,7 @@ public class ThemesPanel extends LinearLayout {
 
     /* JADX INFO: Access modifiers changed from: private */
     public /* synthetic */ void lambda$new$35(final Activity activity, final TextView textView, final Button button, View view) {
-        final String[][] strArrOptions = SkyLandmark.options();
+        final String[][] strArrOptions = SkyLandmark.options(activity);
         String[] strArr = new String[strArrOptions.length];
         String strLandmarkOverride = Backgrounds.landmarkOverride(activity);
         int i = 0;
@@ -962,7 +962,7 @@ public class ThemesPanel extends LinearLayout {
                 i = i2;
             }
         }
-        Ui.dialogBuilder(activity).setTitle("Landmark illustration").setSingleChoiceItems(strArr, i, new DialogInterface.OnClickListener() { // from class: app.control.launcher.ThemesPanel$$ExternalSyntheticLambda1
+        Ui.dialogBuilder(activity).setTitle("Homescreen themes").setSingleChoiceItems(strArr, i, new DialogInterface.OnClickListener() { // from class: app.control.launcher.ThemesPanel$$ExternalSyntheticLambda1
             @Override // android.content.DialogInterface.OnClickListener
             public final void onClick(DialogInterface dialogInterface, int i3) {
                 ThemesPanel.this.lambda$new$34(activity, strArrOptions, textView, button, dialogInterface, i3);

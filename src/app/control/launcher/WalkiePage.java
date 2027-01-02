@@ -195,13 +195,18 @@ public class WalkiePage extends LinearLayout implements PagerLayout.PagerPage {
     private final AtomicBoolean relayBridgeBusy;
     private String relayChannelId;
     private int relayGen;
+    private int relayPullInFlight379;
+    private long relayErrUntil379;
     private byte[] relayKeyBytes;
     private boolean relayLiveActive;
     private String relayLiveChannel;
     private Adpcm relayLiveEncoder;
+    private OpusLive380.Encoder relayOpusEncoder380;
+    private final Map<String, OpusLive380.Decoder> liveOpusDecoders380 = new HashMap();
     private byte[] relayLiveKey;
     private final ByteArrayOutputStream relayLivePcm;
     private volatile boolean relayLivePostBusy;
+    private int relayLivePostInFlight379;
     private final ArrayDeque<PendingLivePost> relayLivePostQueue;
     private int relayLiveSeq;
     private String relayLiveSpurtMid;
@@ -245,6 +250,7 @@ public class WalkiePage extends LinearLayout implements PagerLayout.PagerPage {
         final boolean finalChunk;
         final boolean otherRoadsCarried;
         final String spurtMid;
+        long startedAt383;
 
         PendingLivePost(String str, String str2, String str3, String str4, boolean z, JSONObject jSONObject, boolean z2) {
             this.channel = str;
@@ -1049,6 +1055,481 @@ public class WalkiePage extends LinearLayout implements PagerLayout.PagerPage {
             tuneToChannel(i);
         }
         showChannelSettings();
+    }
+
+    // ---- 3.381 walkie channel submenu ----
+    // Selecting a channel in the ring enters this
+    // submenu (module walkie_channel_submenu).
+    // Every item rides existing roads: tune/private
+    // variant, presence, channel thread as board,
+    // chat/join-sound invite, subscription, mute,
+    // history, channel settings.
+
+    public List<RingItems.Item> channelSubmenuItems381(
+            final int encoded) {
+        final int slot = PrivateWalkie271.decodeSlot(encoded);
+        ArrayList<RingItems.Item> out = new ArrayList<>();
+        if (slot < 1 || slot > 50) return out;
+        if (slot != this.channelNumber
+                || PrivateWalkie271.shouldTune(
+                        this.act, encoded, this.channelNumber)) {
+            tuneToChannel(encoded);
+        }
+        JSONObject slotObj = Profile.slot(this.act, slot);
+        boolean privSlot = "private".equals(
+                slotObj.optString("mode"));
+        boolean tunedPublic = !privSlot
+                || PrivateWalkie271.publicOverrideSlot() == slot;
+        String label = slotObj.optString("label", "");
+        String chanName = "Channel " + slot
+                + (label.isEmpty() ? "" : " — " + label);
+        int[] lc = listenerCounts381(slot);
+        boolean subscribed = ChannelSubscriptions
+                .isSubscribed(this.act, slot);
+        boolean muted = WalkieChannel381.isMuted(this.act, slot);
+
+        RingItems.Item talk = RingItems.Item.glyph(
+                "Talk", 2, RingItems.Action.runnable(
+                        new Runnable() {
+                            @Override public void run() {
+                                Toast.makeText(WalkiePage.this.act,
+                                        "Hold the PTT button to talk on channel "
+                                                + slot,
+                                        Toast.LENGTH_SHORT).show();
+                            }
+                        }));
+        talk.detail = chanName + " · "
+                + (tunedPublic ? "public/open" : "private")
+                + " · hold PTT";
+        out.add(talk);
+
+        // 3.382 lock/unlock this channel.
+        if (WalkieLock382.moduleOn(this.act)) {
+            final boolean locked382 =
+                    WalkieLock382.isLocked(
+                            this.act, encoded);
+            RingItems.Item lock382 =
+                    RingItems.Item.glyph(
+                            locked382
+                                    ? "Unlock channel"
+                                    : "Lock channel",
+                            11,
+                            RingItems.Action.runnable(
+                                    new Runnable() {
+                                        @Override
+                                        public void run() {
+                                            int now =
+                                                    WalkieLock382
+                                                            .toggle(
+                                                                    WalkiePage.this.act,
+                                                                    encoded);
+                                            Toast.makeText(
+                                                    WalkiePage.this.act,
+                                                    now != 0
+                                                            ? "Locked to channel "
+                                                                    + slot
+                                                            : "Unlocked channel "
+                                                                    + slot,
+                                                    Toast.LENGTH_SHORT)
+                                                    .show();
+                                        }
+                                    }));
+            lock382.detail = locked382
+                    ? "Swipe number or select to unlock tuning"
+                    : "Swipe over channel number, or select, to lock tuning";
+            out.add(lock382);
+        }
+
+        final String switchLabel = !privSlot
+                ? "Make private"
+                : tunedPublic ? "Switch to private"
+                        : "Switch to public";
+        RingItems.Item sw = RingItems.Item.glyph(
+                switchLabel, 11, RingItems.Action.runnable(
+                        new Runnable() {
+                            @Override public void run() {
+                                switchPrivatePublic381(slot);
+                            }
+                        }));
+        sw.detail = !privSlot
+                ? "Generate a channel key; only key holders join"
+                : tunedPublic
+                        ? "Tune the private variant of this slot"
+                        : "Tune the public twin; private channel kept";
+        out.add(sw);
+
+        RingItems.Item listeners = RingItems.Item.glyph(
+                "Listeners · " + (lc[0] + lc[1]), 19,
+                RingItems.Action.runnable(new Runnable() {
+                    @Override public void run() {
+                        showListeners381(slot);
+                    }
+                }));
+        listeners.detail = lc[0] + " tuned · " + lc[1]
+                + " background";
+        out.add(listeners);
+
+        RingItems.Item board = RingItems.Item.glyph(
+                "Message board", 18,
+                RingItems.Action.runnable(new Runnable() {
+                    @Override public void run() {
+                        showBoard381(slot);
+                    }
+                }));
+        board.detail = tunedPublic
+                ? "Channel thread posts; open channel, not encrypted"
+                : "Channel thread posts; sealed with channel key";
+        out.add(board);
+
+        RingItems.Item inviteItem = RingItems.Item.glyph(
+                "Invite", 23, RingItems.Action.runnable(
+                        new Runnable() {
+                            @Override public void run() {
+                                showInvite381(slot);
+                            }
+                        }));
+        inviteItem.detail = privSlot
+                ? "Contact invite, join sound, or share text"
+                : "Share this open channel";
+        out.add(inviteItem);
+
+        RingItems.Item sub = RingItems.Item.glyph(
+                subscribed ? "Unsubscribe" : "Subscribe", 7,
+                RingItems.Action.runnable(new Runnable() {
+                    @Override public void run() {
+                        boolean now = ChannelSubscriptions
+                                .isSubscribed(
+                                        WalkiePage.this.act, slot);
+                        onSubscribeToggled(!now);
+                        Toast.makeText(WalkiePage.this.act,
+                                !now ? "Listening to channel "
+                                                + slot
+                                                + " in the background"
+                                        : "Stopped background listening on channel "
+                                                + slot,
+                                Toast.LENGTH_SHORT).show();
+                    }
+                }));
+        sub.detail = subscribed
+                ? "Background listening on; tap to stop"
+                : "Hear this channel while tuned elsewhere";
+        out.add(sub);
+
+        RingItems.Item mute = RingItems.Item.glyph(
+                muted ? "Unmute channel" : "Mute channel", 26,
+                RingItems.Action.runnable(new Runnable() {
+                    @Override public void run() {
+                        boolean now = WalkieChannel381.isMuted(
+                                WalkiePage.this.act, slot);
+                        WalkieChannel381.setMuted(
+                                WalkiePage.this.act, slot, !now);
+                        Toast.makeText(WalkiePage.this.act,
+                                !now ? "Channel " + slot
+                                                + " muted in background"
+                                        : "Channel " + slot + " unmuted",
+                                Toast.LENGTH_SHORT).show();
+                    }
+                }));
+        mute.detail = muted
+                ? "Background audio/alerts silenced; posts still saved"
+                : "Silence background audio/alerts; posts still saved";
+        out.add(mute);
+
+        RingItems.Item history = RingItems.Item.glyph(
+                "History", 17, RingItems.Action.runnable(
+                        new Runnable() {
+                            @Override public void run() {
+                                showHistoryDialog();
+                            }
+                        }));
+        history.detail = "Heard messages on this channel";
+        out.add(history);
+
+        RingItems.Item settings = RingItems.Item.glyph(
+                "Channel settings", 6,
+                RingItems.Action.runnable(new Runnable() {
+                    @Override public void run() {
+                        showChannelSettings();
+                    }
+                }));
+        settings.detail = "Configure, bridge, background listening";
+        out.add(settings);
+        return out;
+    }
+
+    private void switchPrivatePublic381(int slot) {
+        JSONObject slotObj = Profile.slot(this.act, slot);
+        boolean privSlot = "private".equals(
+                slotObj.optString("mode"));
+        if (!privSlot) {
+            onChannelAction();
+            return;
+        }
+        boolean tunedPublic = PrivateWalkie271
+                .publicOverrideSlot() == slot;
+        int newEnc382 = tunedPublic
+                ? slot
+                : slot + PrivateWalkie271.PUBLIC_OFFSET;
+        tuneToChannel(newEnc382);
+        // 3.382: lock follows private/public switch.
+        int locked382 =
+                WalkieLock382.lockedEncoded(this.act);
+        if (locked382 != 0
+                && PrivateWalkie271.decodeSlot(
+                        locked382) == slot) {
+            WalkieLock382.set(this.act, newEnc382);
+        }
+        Toast.makeText(this.act,
+                tunedPublic
+                        ? "Channel " + slot + " private"
+                        : "Channel " + slot
+                                + " public (private kept)",
+                Toast.LENGTH_SHORT).show();
+    }
+
+    /** {tuned, background} for this slot/variant. */
+    private int[] listenerCounts381(int slot) {
+        int tuned = 0;
+        int bg = 0;
+        try {
+            List<RelayPresence.Seen> seen = RelayPresence.merged(
+                    this.act, PresenceStore.live(this.act),
+                    this.channelNumber,
+                    !MessageNotifier.isWalkieChannelVisible(
+                            this.channelNumber));
+            for (RelayPresence.Seen s : seen) {
+                if (s.localSlot != slot) continue;
+                if (!s.channelId.isEmpty()
+                        && this.relayChannelId != null
+                        && !this.relayChannelId.isEmpty()
+                        && !s.channelId.equals(
+                                this.relayChannelId)) {
+                    continue;
+                }
+                if (s.bg) bg++; else tuned++;
+            }
+        } catch (Throwable ignored) {}
+        return new int[]{tuned, bg};
+    }
+
+    private String listenersText381(int slot) {
+        StringBuilder sb = new StringBuilder();
+        try {
+            List<RelayPresence.Seen> seen = RelayPresence.merged(
+                    this.act, PresenceStore.live(this.act),
+                    this.channelNumber,
+                    !MessageNotifier.isWalkieChannelVisible(
+                            this.channelNumber));
+            for (RelayPresence.Seen s : seen) {
+                if (s.localSlot != slot) continue;
+                if (!s.channelId.isEmpty()
+                        && this.relayChannelId != null
+                        && !this.relayChannelId.isEmpty()
+                        && !s.channelId.equals(
+                                this.relayChannelId)) {
+                    continue;
+                }
+                sb.append(s.name)
+                        .append(s.bg
+                                ? " · background\n"
+                                : " · tuned\n");
+            }
+        } catch (Throwable ignored) {}
+        if (sb.length() == 0) {
+            sb.append("No listeners seen yet.\n");
+        }
+        sb.append("\nRelay presence + nearby mesh/Bluetooth. "
+                + "Strangers show as Unnamed user; "
+                + "counts can lag a minute.");
+        return sb.toString();
+    }
+
+    private void showListeners381(final int slot) {
+        final TextView body = Ui.body(this.act,
+                listenersText381(slot));
+        body.setPadding(Ui.dp(this.act, 16.0f),
+                Ui.dp(this.act, 8.0f),
+                Ui.dp(this.act, 16.0f),
+                Ui.dp(this.act, 8.0f));
+        CustomIcons291.decorateWalkieDialog292(
+                Ui.dialogBuilder(this.act)
+                        .setTitle("Channel " + slot
+                                + " listeners")
+                        .setView(body)
+                        .setPositiveButton("Close",
+                                (DialogInterface.OnClickListener) null)
+                        .show());
+        RelayPresence.refreshAsync(this.act, new Runnable() {
+            @Override public void run() {
+                body.setText(listenersText381(slot));
+            }
+        });
+    }
+
+    private String boardText381() {
+        StringBuilder sb = new StringBuilder();
+        try {
+            List<JSONObject> thread = WalkieStore.thread(
+                    this.act, this.identity);
+            int from = Math.max(0, thread.size() - 40);
+            for (int i = from; i < thread.size(); i++) {
+                JSONObject e = thread.get(i);
+                String when = DateFormat.getTimeInstance(3)
+                        .format(new Date(e.optLong("ts")));
+                sb.append(when).append("  ")
+                        .append(e.optString("from", "?"))
+                        .append(": ");
+                if ("text".equals(e.optString("kind"))) {
+                    sb.append(e.optString("text", ""));
+                } else {
+                    sb.append("[voice burst]");
+                }
+                if ("queued".equals(e.optString("state"))) {
+                    sb.append("  (queued)");
+                }
+                sb.append("\n");
+            }
+        } catch (Throwable ignored) {}
+        if (sb.length() == 0) {
+            sb.append("No posts yet on this channel. "
+                    + "Post below — it rides the same "
+                    + "relay/mesh/Bluetooth roads as "
+                    + "channel text.");
+        }
+        return sb.toString();
+    }
+
+    private void showBoard381(int slot) {
+        LinearLayout col = Ui.column(this.act);
+        col.setPadding(Ui.dp(this.act, 12.0f),
+                Ui.dp(this.act, 4.0f),
+                Ui.dp(this.act, 12.0f),
+                Ui.dp(this.act, 8.0f));
+        JSONObject slotObj = Profile.slot(this.act, slot);
+        boolean priv = Profile.isPrivate(slotObj);
+        col.addView(Ui.text(this.act,
+                priv ? "Private channel — posts are sealed "
+                                + "with the channel key."
+                        : "Open channel — anyone tuned here "
+                                + "can read posts. Not encrypted.",
+                12.0f, Ui.DIM));
+        final TextView body = Ui.body(this.act, boardText381());
+        ScrollView scroll = new ScrollView(this.act);
+        scroll.addView(body);
+        col.addView(scroll, new LinearLayout.LayoutParams(
+                -1, Ui.dp(this.act, 320.0f)));
+        LinearLayout row = Ui.row(this.act);
+        final EditText input = Ui.input(this.act,
+                "Post to channel " + slot + "…");
+        row.addView(input, new LinearLayout.LayoutParams(
+                0, -2, 1.0f));
+        Button post = compactButton("Post");
+        post.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                String text = input.getText().toString().trim();
+                if (text.isEmpty()) return;
+                input.setText("");
+                sendChannelText(text);
+                WalkiePage.this.ui.postDelayed(
+                        new Runnable() {
+                            @Override public void run() {
+                                body.setText(boardText381());
+                            }
+                        }, 350L);
+            }
+        });
+        row.addView(post);
+        col.addView(row, Ui.wrap(0, 6, 0, 0, this.act));
+        CustomIcons291.decorateWalkieDialog292(
+                Ui.dialogBuilder(this.act)
+                        .setTitle("Channel " + slot
+                                + " message board")
+                        .setView(col)
+                        .setPositiveButton("Close",
+                                (DialogInterface.OnClickListener) null)
+                        .show());
+    }
+
+    private void showInvite381(final int slot) {
+        JSONObject slotObj = Profile.slot(this.act, slot);
+        final boolean privSlot = "private".equals(
+                slotObj.optString("mode"));
+        LinearLayout col = Ui.column(this.act);
+        col.setPadding(Ui.dp(this.act, 12.0f),
+                Ui.dp(this.act, 4.0f),
+                Ui.dp(this.act, 12.0f),
+                Ui.dp(this.act, 8.0f));
+        col.addView(Ui.body(this.act, privSlot
+                ? "Private channel: a contact invite or the "
+                        + "join sound carries the key. Share "
+                        + "text alone does not — it never "
+                        + "contains the key."
+                : "Open channel: anyone with Control can "
+                        + "tune in and listen."));
+        Button contact = compactButton("Invite a contact");
+        contact.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                invite();
+            }
+        });
+        col.addView(contact, Ui.wrap(0, 6, 0, 0, this.act));
+        if (privSlot) {
+            Button sound = compactButton("Play join sound");
+            sound.setOnClickListener(
+                    new View.OnClickListener() {
+                        @Override public void onClick(View view) {
+                            openFullInvite();
+                        }
+                    });
+            col.addView(sound, Ui.wrap(0, 2, 0, 0, this.act));
+        }
+        Button share = compactButton("Share invite text");
+        share.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                String text = privSlot
+                        ? "Join me on Control walkie channel "
+                                + slot + " (private). Ask me "
+                                + "for a contact invite or the "
+                                + "join sound — the key isn't "
+                                + "in this message."
+                        : "Join me on Control walkie channel "
+                                + slot + " (open/public). "
+                                + "Tune to " + slot
+                                + " and hold PTT to talk.";
+                Intent send = new Intent(Intent.ACTION_SEND);
+                send.setType("text/plain");
+                send.putExtra(Intent.EXTRA_TEXT, text);
+                WalkiePage.this.act.startActivity(
+                        Intent.createChooser(send,
+                                "Invite to channel " + slot));
+            }
+        });
+        col.addView(share, Ui.wrap(0, 2, 0, 0, this.act));
+        Button listen = compactButton("Listen for invite");
+        listen.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                if (WalkiePage.this.act
+                        instanceof MainActivity) {
+                    WalkiePage.this.act.startActivityForResult(
+                            AudioKeyListenActivity
+                                    .channelIntent(
+                                            WalkiePage.this.act),
+                            MainActivity.REQ_WALKIE_LISTEN);
+                } else {
+                    WalkiePage.this.act.startActivity(
+                            new Intent(WalkiePage.this.act,
+                                    (Class<?>) ChannelsActivity.class));
+                }
+            }
+        });
+        col.addView(listen, Ui.wrap(0, 2, 0, 0, this.act));
+        CustomIcons291.decorateWalkieDialog292(
+                Ui.dialogBuilder(this.act)
+                        .setTitle("Invite to channel " + slot)
+                        .setView(col)
+                        .setPositiveButton("Close",
+                                (DialogInterface.OnClickListener) null)
+                        .show());
     }
 
     private void showChannelSettings() {
@@ -3320,25 +3801,10 @@ public class WalkiePage extends LinearLayout implements PagerLayout.PagerPage {
 
     /* JADX INFO: Access modifiers changed from: private */
     public void startPlayTrack() {
-        VoicePlayer.raiseToMax(this.act);
-        VoicePlayer.holdLive(this.act);
-        if (this.playTrack != null && this.liveWriter != null && this.liveWriter.isAlive()) {
-            this.livePlaying = true;
-            return;
-        }
-        final AudioTrack audioTrackBuild = new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder().setUsage(1).setContentType(1).build()).setAudioFormat(new AudioFormat.Builder().setEncoding(2).setSampleRate(16000).setChannelMask(4).build()).setBufferSizeInBytes(Math.max(AudioTrack.getMinBufferSize(16000, 4, 2), 3200)).setTransferMode(1).setPerformanceMode(1).build();
-        this.playTrack = audioTrackBuild;
-        this.liveQueue.clear();
+        // 3.379: shared jitter player (prebuffer + concealment
+        // + drain) replaces the starve-prone direct track.
         this.livePlaying = true;
-        audioTrackBuild.play();
-        this.liveWriter = new Thread(new Runnable() { // from class: app.control.launcher.WalkiePage$$ExternalSyntheticLambda4
-            @Override // java.lang.Runnable
-            public final void run() {
-                WalkiePage.this.lambda$startPlayTrack$47(audioTrackBuild);
-            }
-        }, "walkie-live-play");
-        this.liveWriter.setDaemon(true);
-        this.liveWriter.start();
+        LiveAudio379.begin(this.act);
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -3377,24 +3843,19 @@ public class WalkiePage extends LinearLayout implements PagerLayout.PagerPage {
 
     /* JADX INFO: Access modifiers changed from: private */
     public void enqueueLivePcm(byte[] bArr) {
-        if (bArr != null && bArr.length != 0 && this.playTrack != null && !this.liveQueue.offer(bArr)) {
-            this.liveQueue.poll();
-            this.liveQueue.offer(bArr);
-        }
+        // 3.379: no drop-oldest at 8 chunks; the jitter
+        // player caps at ~4s of queued audio.
+        LiveAudio379.enqueue(this.act, bArr,
+                this.channelNumber);
     }
 
     /* JADX INFO: Access modifiers changed from: private */
     public void stopPlayTrack() {
         this.livePlaying = false;
-        VoicePlayer.releaseLive(this.act);
-        if (this.liveWriter == null && this.playTrack != null) {
-            try {
-                this.playTrack.stop();
-                this.playTrack.release();
-            } catch (Exception e) {
-            }
-            this.playTrack = null;
-        }
+        // 3.379: drain queued + in-track audio before
+        // pausing; live hold released by the player after
+        // its idle window.
+        LiveAudio379.endOfSpurt();
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -3445,6 +3906,16 @@ public class WalkiePage extends LinearLayout implements PagerLayout.PagerPage {
         SfuWalkie.setTransmitting(!z);
         if (this.relayLiveActive) {
             this.relayLiveEncoder = new Adpcm();
+            // 3.380: Opus 12kbps if the codec starts;
+            // null = ADPCM fallback for this spurt.
+            // 3.383: bitrate from measured link
+            // speed (auto/fixed/low setting).
+            this.relayOpusEncoder380 =
+                    OpusLive380.Encoder.create(
+                            WalkieAdaptive383
+                                    .bitrate(this.act));
+            OwnLog.log(this.act, "walkie-opus-385",
+                    OpusLive380.lastEncoderAudit385);
             this.relayLivePcm.reset();
             this.relayLiveSeq = 0;
             this.relayLiveSpurtMid = this.spurtMid;
@@ -3746,16 +4217,30 @@ public class WalkiePage extends LinearLayout implements PagerLayout.PagerPage {
                 synchronized (this.relayLivePcm) {
                     size = this.relayLivePcm.size() / 2;
                 }
-                if (size <= 4000) {
+                int chunkSamples380 =
+                        this.relayOpusEncoder380 != null
+                                ? WalkieAdaptive383
+                                        .chunkSamples(
+                                                this.act)
+                                : 2560;
+                if (size <= chunkSamples380) {
                     break;
                 } else {
-                    postOneRelayLiveChunk(LiveRelay.CHUNK_SAMPLES, false, null, false);
+                    postOneRelayLiveChunk(chunkSamples380, false, null, false);
                 }
             }
             if (!z || size <= 0) {
+                if (z && this.relayOpusEncoder380 != null) {
+                    this.relayOpusEncoder380.release();
+                    this.relayOpusEncoder380 = null;
+                }
                 return;
             }
             postOneRelayLiveChunk(size, true, jSONObject, z2);
+            if (this.relayOpusEncoder380 != null) {
+                this.relayOpusEncoder380.release();
+                this.relayOpusEncoder380 = null;
+            }
         }
     }
 
@@ -3778,7 +4263,30 @@ public class WalkiePage extends LinearLayout implements PagerLayout.PagerPage {
             int i4 = i2 * 2;
             sArr[i2] = (short) ((bArr[i4 + 1] << 8) | (bArr[i4] & 255));
         }
-        byte[] bArrBuildPayload = LiveRelay.buildPayload(this.relayLiveSpurtMid, this.relayLiveSeq, z, i, this.relayLiveEncoder.encode(sArr));
+        // 3.380: Opus 12kbps 80ms chunks when the
+        // codec is live (~120B/chunk); else 3.379
+        // 8kHz ADPCM 160ms fallback.
+        byte[] bArrBuildPayload = null;
+        if (this.relayOpusEncoder380 != null) {
+            byte[] framed = this.relayOpusEncoder380
+                    .encodeChunk(sArr, i);
+            if (framed != null) {
+                bArrBuildPayload = LiveRelay
+                        .buildPayloadOpus(
+                                this.relayLiveSpurtMid,
+                                this.relayLiveSeq, z, i,
+                                framed,
+                                this.relayOpusEncoder380
+                                        .sampleRate);
+            } else {
+                this.relayOpusEncoder380.release();
+                this.relayOpusEncoder380 = null;
+            }
+        }
+        if (bArrBuildPayload == null) {
+            short[] sArr8 = LiveRelay.downsample16to8(sArr);
+            bArrBuildPayload = LiveRelay.buildPayload(this.relayLiveSpurtMid, this.relayLiveSeq, z, sArr8.length, this.relayLiveEncoder.encode(sArr8), LiveRelay.LIVE_RATE);
+        }
         if (bArrBuildPayload == null) {
             return;
         }
@@ -3798,17 +4306,28 @@ public class WalkiePage extends LinearLayout implements PagerLayout.PagerPage {
 
     /* JADX INFO: Access modifiers changed from: private */
     public synchronized void drainRelayLivePosts() {
-        if (this.relayLivePostBusy) {
-            return;
-        }
+        // 3.379: up to 4 chunk posts in flight. One-at-a-
+        // time meant any HTTP round trip over the 250ms
+        // chunk duration backed the queue up and delivered
+        // audio in late bursts; the receiver assembler
+        // already reorders by seq.
+        while (this.relayLivePostInFlight379 < 6) {
         final PendingLivePost pendingLivePostPoll = this.relayLivePostQueue.poll();
         if (pendingLivePostPoll == null) {
             return;
         }
+        this.relayLivePostInFlight379++;
         this.relayLivePostBusy = true;
+        pendingLivePostPoll.startedAt383 =
+                System.currentTimeMillis();
         RelayClient.post(this.act, pendingLivePostPoll.channel, pendingLivePostPoll.cmid, pendingLivePostPoll.blob, new RelayClient.Cb<RelayCore.PostResult>() { // from class: app.control.launcher.WalkiePage.15
             @Override // app.control.launcher.RelayClient.Cb
             public void ok(RelayCore.PostResult postResult) {
+                WalkieAdaptive383.notePost(
+                        WalkiePage.this.act,
+                        System.currentTimeMillis()
+                                - pendingLivePostPoll
+                                        .startedAt383);
                 WalkiePage.this.seenCmids.add(pendingLivePostPoll.cmid);
                 if (pendingLivePostPoll.finalChunk && pendingLivePostPoll.entry != null) {
                     String strFinalCmid = LiveRelay.finalCmid(pendingLivePostPoll.spurtMid);
@@ -3820,12 +4339,18 @@ public class WalkiePage extends LinearLayout implements PagerLayout.PagerPage {
                     WalkiePage.this.seenCmids.add(strFinalCmid);
                     WalkieStore.saveNow(WalkiePage.this.act);
                 }
-                WalkiePage.this.relayLivePostBusy = false;
+                synchronized (WalkiePage.this) {
+                    WalkiePage.this.relayLivePostInFlight379--;
+                    WalkiePage.this.relayLivePostBusy =
+                            WalkiePage.this.relayLivePostInFlight379 > 0;
+                }
                 WalkiePage.this.drainRelayLivePosts();
             }
 
             @Override // app.control.launcher.RelayClient.Cb
             public void err(String str, String str2) {
+                WalkieAdaptive383.notePost(
+                        WalkiePage.this.act, -1L);
                 if (pendingLivePostPoll.finalChunk && pendingLivePostPoll.entry != null && !pendingLivePostPoll.otherRoadsCarried) {
                     try {
                         pendingLivePostPoll.entry.put("state", "on this phone only");
@@ -3834,10 +4359,15 @@ public class WalkiePage extends LinearLayout implements PagerLayout.PagerPage {
                     }
                     WalkieStore.saveNow(WalkiePage.this.act);
                 }
-                WalkiePage.this.relayLivePostBusy = false;
+                synchronized (WalkiePage.this) {
+                    WalkiePage.this.relayLivePostInFlight379--;
+                    WalkiePage.this.relayLivePostBusy =
+                            WalkiePage.this.relayLivePostInFlight379 > 0;
+                }
                 WalkiePage.this.drainRelayLivePosts();
             }
         });
+        }
     }
 
     private void postBurstToRelay(final JSONObject jSONObject, byte[] bArr, final boolean z, String str) {
@@ -4417,8 +4947,15 @@ public class WalkiePage extends LinearLayout implements PagerLayout.PagerPage {
 
     /* JADX INFO: Access modifiers changed from: private */
     public long relayPollMs() {
+        // 3.379: chunks carry 250ms of audio; polling
+        // 250ms AFTER each pull completed guaranteed a
+        // gap per chunk. Poll on a fixed cadence, fast
+        // while a live spurt is arriving.
+        if (!this.liveDecoders.isEmpty() || LiveAudio379.active()) {
+            return 40L;
+        }
         if (this.pageVisible || this.ringActive) {
-            return 250L;
+            return 150L;
         }
         return CamProxy.ANNOUNCE_INTERVAL_MS;
     }
@@ -4454,6 +4991,22 @@ public class WalkiePage extends LinearLayout implements PagerLayout.PagerPage {
             if (zIsSubscribed) {
                 SubscriptionService.reconcile(this.act);
             }
+            // 3.379: fixed-cadence next tick + up to 2
+            // overlapping pulls (callbacks serialize on
+            // the main thread; cursor is monotonic), so
+            // HTTP latency no longer stretches the period
+            // past the 250ms chunk duration.
+            this.ui.postDelayed(new Runnable() { // from class: app.control.launcher.WalkiePage$$ExternalSyntheticLambda2
+                @Override // java.lang.Runnable
+                public final void run() {
+                    WalkiePage.this.lambda$startRelayLoop$55(i);
+                }
+            }, relayPollMs());
+            if (this.relayPullInFlight379 >= 2
+                    || System.currentTimeMillis() < this.relayErrUntil379) {
+                return;
+            }
+            this.relayPullInFlight379++;
             RelayClient.pull(this.act, str, RelayClient.cursor(this.act, str), 200, new AnonymousClass19(str, i));
         }
     }
@@ -4470,19 +5023,14 @@ public class WalkiePage extends LinearLayout implements PagerLayout.PagerPage {
 
         @Override // app.control.launcher.RelayClient.Cb
         public void ok(RelayCore.PullResult pullResult) {
+            WalkiePage.this.relayPullInFlight379--;
             RelayClient.setCursor(WalkiePage.this.act, this.val$channel, pullResult.nextAfter);
             if (this.val$channel.equals(WalkiePage.this.relayChannelId)) {
                 WalkiePage.this.ingestRelay(pullResult);
                 WalkiePage.this.tryFlushOutbox();
             }
-            Handler handler = WalkiePage.this.ui;
-            final int i = this.val$gen;
-            handler.postDelayed(new Runnable() { // from class: app.control.launcher.WalkiePage$19$$ExternalSyntheticLambda0
-                @Override // java.lang.Runnable
-                public final void run() {
-                    AnonymousClass19.this.lambda$ok$0(i);
-                }
-            }, WalkiePage.this.relayPollMs());
+            // 3.379: next tick already scheduled by the
+            // fixed-cadence loop.
         }
 
         /* JADX INFO: Access modifiers changed from: private */
@@ -4503,14 +5051,13 @@ public class WalkiePage extends LinearLayout implements PagerLayout.PagerPage {
                     }
                 });
             }
-            Handler handler = WalkiePage.this.ui;
-            final int i = this.val$gen;
-            handler.postDelayed(new Runnable() { // from class: app.control.launcher.WalkiePage$19$$ExternalSyntheticLambda1
-                @Override // java.lang.Runnable
-                public final void run() {
-                    AnonymousClass19.this.lambda$err$1(i);
-                }
-            }, WalkiePage.this.pageVisible ? 1500L : 6000L);
+            // 3.379: cadence loop continues; back off
+            // pulls briefly instead of scheduling a
+            // second loop.
+            WalkiePage.this.relayPullInFlight379--;
+            WalkiePage.this.relayErrUntil379 =
+                    System.currentTimeMillis()
+                            + (WalkiePage.this.pageVisible ? 1500L : 6000L);
         }
 
         /* JADX INFO: Access modifiers changed from: private */
@@ -4542,7 +5089,34 @@ public class WalkiePage extends LinearLayout implements PagerLayout.PagerPage {
             this.talkerText.setText(strSenderName + " is talking…");
             startPlayTrack();
             for (LiveRelay.Chunk chunk : resultAdd.playable) {
-                short[] sArrDecode = adpcm.decode(chunk.adpcm, chunk.samples);
+                short[] sArrDecode;
+                if (chunk.isOpus()) {
+                    OpusLive380.Decoder od =
+                            this.liveOpusDecoders380.get(str2);
+                    if (od == null) {
+                        od = OpusLive380.Decoder.create();
+                        if (od != null) {
+                            this.liveOpusDecoders380.put(str2, od);
+                        }
+                    }
+                    sArrDecode = od == null ? null
+                            : od.decodeChunk(chunk.adpcm);
+                    if (sArrDecode == null) {
+                        continue;
+                    }
+                    if (sArrDecode.length > chunk.samples) {
+                        short[] cut380 =
+                                new short[chunk.samples];
+                        System.arraycopy(sArrDecode, 0,
+                                cut380, 0, chunk.samples);
+                        sArrDecode = cut380;
+                    }
+                } else {
+                    sArrDecode = adpcm.decode(chunk.adpcm, chunk.samples);
+                    if (chunk.rate == 8000) {
+                        sArrDecode = LiveRelay.upsample8to16(sArrDecode);
+                    }
+                }
                 byte[] bArr = new byte[sArrDecode.length * 2];
                 for (int i = 0; i < sArrDecode.length; i++) {
                     int i2 = i * 2;
@@ -4556,6 +5130,11 @@ public class WalkiePage extends LinearLayout implements PagerLayout.PagerPage {
             return;
         }
         this.liveDecoders.remove(str2);
+        OpusLive380.Decoder odDone380 =
+                this.liveOpusDecoders380.remove(str2);
+        if (odDone380 != null) {
+            odDone380.release();
+        }
         this.talkerText.setText("");
         stopPlayTrack();
         String strFinalCmid = LiveRelay.finalCmid(decoded.live.spurtId);
@@ -4566,13 +5145,29 @@ public class WalkiePage extends LinearLayout implements PagerLayout.PagerPage {
         if (BridgeRule.entryWithBid(WalkieStore.thread(this.act, this.identity), strRelayArrivalBid)) {
             return;
         }
-        JSONObject jSONObjectEntry = WalkieStore.entry(WalkieMode.STORE_VOICE, strSenderName, "", "", resultAdd.totalSamples, "Internet", false, SentReplies.SENT);
-        RelayIngest.stampLiveFinal(jSONObjectEntry, msg, resultAdd.assembled, decoded.live.spurtId);
+        // 3.379: stored replay assumes 16k; convert an
+        // 8k assembled blob back before stamping.
+        byte[] assembled379 = resultAdd.assembled;
+        int totalSamples379 = resultAdd.totalSamples;
+        LiveRelay.Converted conv380 =
+                LiveRelay.assembledToStored(resultAdd);
+        if (conv380 != null) {
+            assembled379 = conv380.adpcm16k;
+            totalSamples379 = conv380.samples16k;
+        } else if (decoded.live.rate == 8000) {
+            byte[] conv = LiveRelay.assembledTo16k(assembled379, totalSamples379);
+            if (conv != null) {
+                assembled379 = conv;
+                totalSamples379 = totalSamples379 * 2;
+            }
+        }
+        JSONObject jSONObjectEntry = WalkieStore.entry(WalkieMode.STORE_VOICE, strSenderName, "", "", totalSamples379, "Internet", false, SentReplies.SENT);
+        RelayIngest.stampLiveFinal(jSONObjectEntry, msg, assembled379, decoded.live.spurtId);
         BridgeRule.stampBid(jSONObjectEntry, strRelayArrivalBid);
-        this.voiceCache.put(Long.valueOf(jSONObjectEntry.optLong("ts")), resultAdd.assembled);
+        this.voiceCache.put(Long.valueOf(jSONObjectEntry.optLong("ts")), assembled379);
         appendEntry(jSONObjectEntry);
         MessageNotifier.notifyWalkie(this.act, this.channelNumber, channelLabel(), strSenderName, null, strFinalCmid, false);
-        bridgeRelayEntry(jSONObjectEntry, false, "", false, resultAdd.assembled, null);
+        bridgeRelayEntry(jSONObjectEntry, false, "", false, assembled379, null);
     }
 
     /* JADX INFO: Access modifiers changed from: private */

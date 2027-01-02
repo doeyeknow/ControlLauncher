@@ -53,7 +53,7 @@ public class TransferActivity extends ThemedActivity {
         scrollView.addView(linearLayoutColumn);
         setContentView(scrollView);
         linearLayoutColumn.addView(Ui.screenTitle(this, "Export profile"));
-        linearLayoutColumn.addView(Ui.body(this, "Your profile is only ever exported encrypted. Your identity key travels only inside the encrypted profile file; anyone holding it is you — there is no password and no sign-in, because the key IS the account. Guard exports like a key: whoever decrypts one becomes you on chat and walkie."));
+        linearLayoutColumn.addView(Ui.body(this, "Your profile is only ever exported encrypted, including contacts, account/identity keys, and your password vault + authenticator (vault stays master-password encrypted inside). Your identity key travels only inside the encrypted profile file; anyone holding it is you — there is no password and no sign-in, because the key IS the account. Guard exports like a key: whoever decrypts one becomes you on chat and walkie."));
         this.status = Ui.text(this, "", 14.0f, Ui.ACCENT);
         linearLayoutColumn.addView(this.status, Ui.wrap(0, 10, 0, 0, this));
         linearLayoutColumn.addView(Ui.section(this, "Passphrase file"));
