@@ -9,7 +9,10 @@ import android.content.pm.Signature;
 import android.os.Build;
 import android.os.Debug;
 import java.io.File;
+import java.io.RandomAccessFile;
+import java.security.KeyStore;
 import java.security.MessageDigest;
+import java.util.Enumeration;
 
 /**
  * 3.195 (Tim): Control is non-debuggable and
@@ -21,11 +24,14 @@ import java.security.MessageDigest;
  *  - no debugger is connected,
  *  - the signing certificate SHA-256 matches the
  *    release signer (encoded below, not plain text).
- * On a positive tamper signal it wipes Control's
- * private app data (files, caches, shared_prefs,
- * databases, code cache, external app dirs --
- * including any source-like files in app storage)
- * and refuses to run (process killed).
+ * On a positive tamper signal it zeroes then
+ * deletes Control's private app data (files,
+ * caches, shared_prefs, databases, code cache,
+ * external app dirs -- including any source-like
+ * files in app storage), deletes AndroidKeyStore
+ * aliases, and refuses to run (process killed).
+ * 3.378 (Tim): contents are overwritten with
+ * zeros before deletion, not just unlinked.
  *
  * Honest ceiling: code inside the installed APK,
  * the APK file itself, and copies/source outside
@@ -41,6 +47,9 @@ public final class IntegrityGuard {
 
     private IntegrityGuard() {
     }
+
+    static final String MARKER =
+            "integrity-zero-wipe-3.378";
 
     private static boolean done;
 
@@ -129,12 +138,40 @@ public final class IntegrityGuard {
         }
     }
 
+    /** Overwrite contents with zeros, then unlink. */
+    private static void zeroFile(File f) {
+        RandomAccessFile raf = null;
+        try {
+            long len = f.length();
+            if (len <= 0) return;
+            raf = new RandomAccessFile(f, "rw");
+            byte[] zeros = new byte[65536];
+            long left = len;
+            raf.seek(0);
+            while (left > 0) {
+                int n = (int) Math.min(zeros.length, left);
+                raf.write(zeros, 0, n);
+                left -= n;
+            }
+            raf.getFD().sync();
+        } catch (Throwable ignored) {
+        } finally {
+            try {
+                if (raf != null) raf.close();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
     private static void deleteTree(File f) {
         try {
             if (f == null || !f.exists()) return;
+            if (Honeypot378.isDecoyPath(f)) return;
             File[] kids = f.listFiles();
             if (kids != null) {
                 for (File k : kids) deleteTree(k);
+            } else if (f.isFile()) {
+                zeroFile(f);
             }
             //noinspection ResultOfMethodCallIgnored
             f.delete();
@@ -142,7 +179,24 @@ public final class IntegrityGuard {
         }
     }
 
+    private static void wipeKeyStore() {
+        try {
+            KeyStore ks = KeyStore.getInstance(
+                    "AndroidKeyStore");
+            ks.load(null);
+            Enumeration<String> aliases = ks.aliases();
+            while (aliases.hasMoreElements()) {
+                try {
+                    ks.deleteEntry(aliases.nextElement());
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     private static void wipe(Context ctx) {
+        wipeKeyStore();
         try {
             ApplicationInfo ai =
                     ctx.getApplicationInfo();
@@ -209,9 +263,10 @@ public final class IntegrityGuard {
                             new int[]{85, 82, 72, 89, 91,
                                     78, 85, 72, 69, 17,
                                     15, 18, 13, 5, 9,
-                                    28, 90, 93, 85, 80}));
+                                    28, 90, 93, 85, 80}) + " " + MARKER);
                 } catch (Throwable ignored) {
                 }
+                Honeypot378.onTamper(ctx);
                 wipe(ctx);
                 try {
                     android.os.Process.killProcess(

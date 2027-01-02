@@ -71,6 +71,173 @@ public final class HomeScene280 {
             "holiday-entrance-gate-3.295";
     public static final String MARKER_296 =
             "scene-composition-3.296";
+    /** 3.362 (Tim): close app goes back
+     *  shrinks, water splash on the
+     *  homescreen lake returning home. */
+    public static final String MARKER_362 =
+            "lake-splash-return-3.362";
+    public static final long SPLASH_MS362 = 2200L;
+    public static final String MARKER_370 =
+            "lake-splash-touch-3.370";
+    /** 3.371 (Tim): ripple only showed on
+     *  Close all; show it returning home
+     *  from ANY app, every road, once. */
+    public static final String MARKER_371 =
+            "lake-ripple-return-home-3.371";
+    // 3.366 (Tim): tap the homescreen lake,
+    // splash ripples at the exact tap point;
+    // frozen lake cracks spread from it.
+    // Up to 4 concurrent splashes (return
+    // splash + taps).
+    public static final String MARKER_366 =
+            "lake-tap-splash-ice-crack-3.366";
+    private static final long[] splashStarts366
+            = new long[4];
+    private static final float[] splashXs366
+            = new float[4];
+    private static final float[] splashYs366
+            = new float[4];
+    private static int splashNext366;
+    private static volatile long
+            splashPendingMs362;
+    private static volatile String
+            splashPendingRoad371;
+    private static volatile long
+            splashLastPlayedMs371;
+
+    private static synchronized void
+            pushSplash366(Context ctx,
+                    float xFrac, float yFrac) {
+        int i = splashNext366;
+        splashNext366 = (splashNext366 + 1) % 4;
+        splashStarts366[i] =
+                System.currentTimeMillis();
+        splashXs366[i] = Math.max(0f,
+                Math.min(1f, xFrac));
+        splashYs366[i] = Math.max(
+                lakeTopFrac() + 0.004f,
+                Math.min(0.995f, yFrac));
+        invalidateAllScenes292(ctx);
+    }
+
+    /** Lake tapped at exact point: ripples
+     *  there; frozen, cracks spread there. */
+    public static void noteLakeTap366(
+            Context ctx, float xFrac,
+            float yFrac) {
+        pushSplash366(ctx, xFrac, yFrac);
+    }
+
+    /** 3.371: arm the return-home ripple.
+     *  Arming never draws: the ring (solid
+     *  black) covers the lake on Back /
+     *  lower / recents landings, so the
+     *  splash plays once when the home
+     *  scene is actually visible (ring
+     *  close, Home reset, home resume).
+     *  No expiry: staying in the Open apps
+     *  ring past the old 30s window was
+     *  why only Close all (ring closes at
+     *  once) ever showed it. Duplicate
+     *  arms/plays inside 1.5s collapse to
+     *  one ripple (Home delivers
+     *  onNewIntent + onResume + foreground
+     *  event for a single return). */
+    public static synchronized void
+            armReturnSplash371(Context ctx,
+                    String road) {
+        long now = System.currentTimeMillis();
+        if (splashPendingMs362 != 0L) return;
+        if (now - splashLastPlayedMs371
+                < 1500L) {
+            return;
+        }
+        splashPendingMs362 = now;
+        splashPendingRoad371 = road;
+    }
+
+    /** Pure: pending ripple may play. */
+    public static boolean splashPlayable371(
+            long armedMs, long lastPlayedMs,
+            long nowMs) {
+        return armedMs != 0L
+                && armedMs > lastPlayedMs;
+    }
+
+    /** Home scene visible: play the armed
+     *  return ripple exactly once. */
+    public static synchronized boolean
+            playPendingReturnSplash371(
+                    Context ctx) {
+        long armed = splashPendingMs362;
+        if (!splashPlayable371(armed,
+                splashLastPlayedMs371,
+                System.currentTimeMillis())) {
+            return false;
+        }
+        splashPendingMs362 = 0L;
+        splashPendingRoad371 = null;
+        splashLastPlayedMs371 =
+                System.currentTimeMillis();
+        pushSplash366(ctx, 0.5f, 0.962f);
+        return true;
+    }
+
+    /** App shrink landed returning home:
+     *  arm only; plays on home visible. */
+    public static void noteAppReturnSplash362(
+            Context ctx) {
+        armReturnSplash371(ctx, "app-return");
+    }
+
+    /** Ring closed / home front: replay
+     *  the armed return ripple once. */
+    public static void noteRingClosedSplash362(
+            Context ctx) {
+        playPendingReturnSplash371(ctx);
+    }
+
+    /** App launched: no home splash. */
+    public static synchronized void
+            clearPendingSplash362() {
+        splashPendingMs362 = 0L;
+        splashPendingRoad371 = null;
+    }
+
+    /** Pure: splash phase 0..1, -1 inactive. */
+    public static float splashPhase362(
+            long elapsedMs) {
+        if (elapsedMs < 0L
+                || elapsedMs > SPLASH_MS362) {
+            return -1f;
+        }
+        return elapsedMs / (float) SPLASH_MS362;
+    }
+
+    /** Pure: ripple ring radius fraction of
+     *  width; rings staggered, ease-out. */
+    public static float splashRippleRx362(
+            float phase, int ring) {
+        float t = phase * 1.35f - ring * 0.18f;
+        if (t <= 0f) return 0f;
+        t = Math.min(1f, t);
+        float eased = 1f - (1f - t) * (1f - t);
+        return 0.03f + 0.42f * eased;
+    }
+
+    /** Pure: droplet height fraction of
+     *  height at phase; parabola, gone by
+     *  55% (droplets fall back to lake). */
+    public static float splashDropletH362(
+            float phase, float seed) {
+        if (phase < 0f || phase > 0.55f) {
+            return 0f;
+        }
+        float t = phase / 0.55f;
+        float peak = 0.035f + 0.045f
+                * Math.max(0f, Math.min(1f, seed));
+        return peak * 4f * t * (1f - t);
+    }
     /** Settings -> Home screen -> Holiday themes
      *  (ring submenu + Finder list, same row in
      *  SettingsRing catalog, control_prefs). */
@@ -306,8 +473,10 @@ public final class HomeScene280 {
 
     public static boolean isRainCondition(int condition,
             float precipMm) {
-        return condition == 5 || condition == 7
-                || precipMm > 0.05f;
+        // 3.377: precipitation is a
+        // preceding-hour sum; alone it does
+        // not mean it is raining now.
+        return condition == 5 || condition == 7;
     }
 
     public static boolean isSnowCondition(int condition,
@@ -358,6 +527,67 @@ public final class HomeScene280 {
     public static final String
             PREF_WEATHER_EFFECTS =
             "scene_weather_effects";
+
+    // 3.366 scenes (Tim: review scenes, palm
+    // ones, beach, ocean; all scenes more
+    // detail; duplicate scenes dedupe
+    // unique): one canonical variant list,
+    // deduped, single settings row cycles it.
+    public static final String PREF_SCENE_366 =
+            "home_scene_variant_366";
+    public static final String[] SCENES_366 = {
+            "Pueblo lake", "Palm", "Beach",
+            "Ocean"};
+    public static String[] uniqueScenes366() {
+        java.util.LinkedHashSet<String> set =
+                new java.util.LinkedHashSet<>(
+                        java.util.Arrays.asList(
+                                SCENES_366));
+        return set.toArray(new String[0]);
+    }
+    public static String sceneVariant366(
+            Context ctx) {
+        try {
+            Context app = ctx == null ? null
+                    : ctx.getApplicationContext();
+            if (app == null) app = ctx;
+            String v = app == null ? null : app
+                    .getSharedPreferences(
+                            "control_prefs",
+                            Context.MODE_PRIVATE)
+                    .getString(PREF_SCENE_366,
+                            SCENES_366[0]);
+            for (String name : uniqueScenes366()) {
+                if (name.equals(v)) return name;
+            }
+        } catch (Throwable ignored) {
+        }
+        return SCENES_366[0];
+    }
+    public static String cycleScene366(
+            Context ctx) {
+        String[] scenes = uniqueScenes366();
+        String cur = sceneVariant366(ctx);
+        int idx = 0;
+        for (int i = 0; i < scenes.length; i++) {
+            if (scenes[i].equals(cur)) idx = i;
+        }
+        String next = scenes[(idx + 1)
+                % scenes.length];
+        try {
+            Context app = ctx
+                    .getApplicationContext();
+            if (app == null) app = ctx;
+            app.getSharedPreferences(
+                    "control_prefs",
+                    Context.MODE_PRIVATE).edit()
+                    .putString(PREF_SCENE_366, next)
+                    .apply();
+        } catch (Throwable ignored) {
+        }
+        invalidateAllScenes292(ctx);
+        return next;
+    }
 
     public static boolean weatherEffectsEnabled(
             Context ctx) {
@@ -637,8 +867,12 @@ public final class HomeScene280 {
         float level = Math.max(0f, Math.min(100f,
                 batteryPct)) / 100f;
         float grassClamp = 0.12f + 0.88f * level;
+        // 3.348: mirror SkyCycle rescale so
+        // height visibly tracks battery
+        // (screenshot: amber low-battery grass
+        // still near-full height).
         float tuft = (0.05f + tuftHash * 0.065f)
-                * (1.25f * grassClamp + 0.38f);
+                * (1.12f * grassClamp + 0.18f);
         return tuft * (0.7f + bladeHash * 0.5f);
     }
 
@@ -2118,21 +2352,33 @@ public final class HomeScene280 {
             wx = SkyWeather.current(view.getContext());
         } catch (Throwable ignored) {
         }
-        // 3.323 parity: shipped 3.321 compiled this
-        // exact Java against stub Snapshot constants,
-        // so javac folded condition/temp/precip/cloud
-        // to 0/NaN/0/0 and wind to wx==null ? 12 : 0.
-        // Foreground snow therefore never fired on
-        // cold temperature alone; SkyCycle owns live
-        // rain/snow/fog/lightning and frozen lake.
-        int condition = 0;
-        float windKmh = wx == null ? 12f : 0f;
-        float tempC = Float.NaN;
-        float precip = 0f;
-        int cloud = 0;
-        boolean raining = wx == null
-                || isRainCondition(condition, precip);
-        boolean snowing = isSnowCondition(condition, tempC);
+        // 3.377 (Tim: raining displayed but
+        // isn't): the old parity code folded
+        // condition/temp/precip/cloud to
+        // constants and set raining = wx==null,
+        // so no/stale/unreachable weather
+        // (airplane mode in his screenshot)
+        // drew default rain. Now real fresh
+        // snapshot fields only: no snapshot =
+        // no weather effects. SkyCycle owns
+        // rain/snow streaks; foreground keeps
+        // fog/cloud/lightning + splash ripples
+        // from the same fresh condition.
+        // Marker weather-no-default-rain-3.377.
+        int condition = wx == null ? 0
+                : wx.condition;
+        float windKmh = wx == null ? 4f
+                : wx.windKmh;
+        float tempC = wx == null ? Float.NaN
+                : wx.tempC;
+        float precip = wx == null ? 0f
+                : wx.precipMm;
+        int cloud = wx == null ? 0
+                : wx.cloudCover;
+        boolean raining = wx != null
+                && isRainCondition(condition, precip);
+        boolean snowing = wx != null
+                && condition == 6;
         if (!weatherEffectsEnabled(
                 view.getContext())) {
             // 3.289 Scene weather effects OFF:
@@ -2325,38 +2571,11 @@ public final class HomeScene280 {
         // fog/lightning never cover them.
         long wxNow = sceneNow;
         Random wxRnd = new Random(777L);
-        if (raining) {
-            p.setStyle(Paint.Style.STROKE);
-            p.setColor(Color.argb(Math.round(120f * dim),
-                    190, 220, 245));
-            p.setStrokeWidth(Math.max(1f, w * 0.0018f));
-            float slant = sway(gustNow, 1f, w * 0.03f);
-            for (int i = 0; i < 110; i++) {
-                float x = wxRnd.nextFloat() * w;
-                float y = ((wxRnd.nextFloat() * h
-                        + (wxNow % 900L) / 900f * h)
-                        % h);
-                canvas.drawLine(x, y, x + slant * 0.3f,
-                        y + h * 0.028f, p);
-            }
-            p.setStyle(Paint.Style.FILL);
-        }
-        if (snowing) {
-            p.setStyle(Paint.Style.FILL);
-            for (int i = 0; i < 130; i++) {
-                float x = (wxRnd.nextFloat() * w
-                        + sway(gustNow, 1f, w * 0.05f)
-                        * wxRnd.nextFloat()) % w;
-                float y = ((wxRnd.nextFloat() * h
-                        + (wxNow % 6000L) / 6000f * h)
-                        % h);
-                p.setColor(Color.argb(
-                        Math.round(210f * dim),
-                        250, 252, 255));
-                canvas.drawCircle(x, y,
-                        1.5f + wxRnd.nextFloat() * 2.5f, p);
-            }
-        }
+        // 3.377: no foreground rain/snow
+        // streaks here -- SkyCycle draws them
+        // once from the fresh condition, so
+        // they cannot appear by default or
+        // double up when it really rains.
         if (condition == 4) {
             p.setStyle(Paint.Style.FILL);
             for (int i = 0; i < 4; i++) {
@@ -2444,6 +2663,15 @@ public final class HomeScene280 {
         }
         }
         p.setStyle(Paint.Style.FILL);
+        // 3.362 lake splash at shrink landing:
+        // after grass (visible on lake band),
+        // before floating logs (logs stay
+        // unblocked, float over ripples).
+        drawSceneVariant366(view, canvas, w, h,
+                dim, sceneNow, gustNow);
+        drawLakeSplash362(view, canvas, w, h,
+                dim, sceneNow, month, day,
+                holidayOn, raining, wx);
         // Floating logs on the lake surface,
         // drifting by, fully visible: drawn after
         // lake, ripples, weather AND grass, so
@@ -2466,6 +2694,467 @@ public final class HomeScene280 {
      * drawHolidayElements, repositioned to the far
      * shore / sky behind the water.
      */
+    /** 3.362 splash: expanding ellipse
+     *  ripples + droplets in the lake band
+     *  at the shrink landing x. Consistent
+     *  with lake state: frozen lake (ice by
+     *  temperature, same SkyCycle rule) gets
+     *  pale ice-crack ripples, no droplets;
+     *  holiday active mixes warm sparkle;
+     *  rain adds mini ripples. Smooth:
+     *  postInvalidateOnAnimation while live. */
+    private static void drawLakeSplash362(
+            View view, Canvas canvas, int w,
+            int h, float dim, long now,
+            int month, int day,
+            boolean holidayOn, boolean raining,
+            SkyWeather.Snapshot wx) {
+        for (int e = 0; e < 4; e++) {
+            long start = splashStarts366[e];
+            if (start == 0L) continue;
+            float phase = splashPhase362(
+                    now - start);
+            if (phase < 0f) continue;
+            drawOneSplash366(view, canvas, w, h,
+                    dim, month, day, holidayOn,
+                    raining, wx, phase,
+                    splashXs366[e],
+                    splashYs366[e]);
+        }
+    }
+
+    private static void drawOneSplash366(
+            View view, Canvas canvas, int w,
+            int h, float dim, int month,
+            int day, boolean holidayOn,
+            boolean raining,
+            SkyWeather.Snapshot wx, float phase,
+            float xFrac, float yFrac) {
+        try {
+            view.postInvalidateOnAnimation();
+        } catch (Throwable ignored) {
+        }
+        float ice = wx == null ? 0f
+                : SkyCycle.iceForTemp(wx.tempC);
+        boolean frozen = ice > 0.65f;
+        boolean holiday = holidayActive(
+                holidayOn, month, day);
+        float cx = w * xFrac;
+        float cy = h * yFrac;
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        // Ripples: 3 staggered ellipses.
+        p.setStyle(Paint.Style.STROKE);
+        for (int ring = 0; ring < 3; ring++) {
+            float rx = w * splashRippleRx362(
+                    phase, ring);
+            if (rx <= 0f) continue;
+            float fade = (1f - phase)
+                    * (1f - ring * 0.22f);
+            int alpha = Math.round(200f * fade
+                    * dim * (frozen ? 0.55f : 1f));
+            if (alpha <= 0) continue;
+            p.setColor(frozen
+                    ? Color.argb(alpha, 225, 240, 250)
+                    : Color.argb(alpha, 170, 215, 245));
+            p.setStrokeWidth(Math.max(1.2f,
+                    w * 0.004f * (1f - phase * 0.6f)));
+            canvas.drawOval(new RectF(cx - rx,
+                    cy - rx * 0.16f, cx + rx,
+                    cy + rx * 0.16f), p);
+        }
+        if (frozen) {
+            // Ice cracks radiating from landing.
+            p.setStyle(Paint.Style.STROKE);
+            int alpha = Math.round(150f
+                    * (1f - phase) * dim);
+            p.setColor(Color.argb(alpha,
+                    235, 245, 252));
+            p.setStrokeWidth(Math.max(1f,
+                    w * 0.0018f));
+            // Cracks spread from the tap point:
+            // jagged main branches grow with
+            // phase, side branches fork off.
+            Random cr = new Random(362L
+                    + Math.round(xFrac * 1000f));
+            for (int i = 0; i < 9; i++) {
+                double ang = Math.PI * 2.0
+                        * cr.nextFloat();
+                float len = w * (0.03f
+                        + 0.20f * phase)
+                        * (0.55f + cr.nextFloat()
+                        * 0.8f);
+                float px = cx, py = cy;
+                int segs = 3;
+                for (int sg = 0; sg < segs; sg++) {
+                    double a = ang + (cr.nextFloat()
+                            - 0.5f) * 0.7f;
+                    float segLen = len / segs;
+                    float nx = px + (float) Math
+                            .cos(a) * segLen;
+                    float ny = py + (float) Math
+                            .sin(a) * segLen * 0.22f;
+                    canvas.drawLine(px, py, nx,
+                            ny, p);
+                    if (sg == 1) {
+                        double ba = a + (cr
+                                .nextBoolean()
+                                ? 0.8f : -0.8f);
+                        float bl = segLen * 0.7f;
+                        canvas.drawLine(nx, ny,
+                                nx + (float) Math
+                                        .cos(ba) * bl,
+                                ny + (float) Math
+                                        .sin(ba) * bl
+                                        * 0.22f, p);
+                    }
+                    px = nx; py = ny;
+                }
+            }
+            // Broken ice segments float around
+            // the tap point: shards drift out,
+            // bob and tilt, then fade.
+            for (int i = 0; i < 8; i++) {
+                double ang = Math.PI * 2.0
+                        * cr.nextFloat();
+                float dist = w * (0.03f
+                        + 0.17f * phase)
+                        * (0.5f + cr.nextFloat());
+                float sx = cx + (float) Math.cos(
+                        ang) * dist;
+                float sy = cy + (float) Math.sin(
+                        ang) * dist * 0.20f
+                        + (float) Math.sin(
+                                phase * 9f + i * 2f)
+                                * h * 0.0018f;
+                float sz = w * (0.016f
+                        + cr.nextFloat() * 0.024f);
+                float tilt = (cr.nextFloat() - 0.5f)
+                        + phase * (cr.nextBoolean()
+                                ? 0.6f : -0.6f);
+                int a2 = Math.round(190f
+                        * (1f - phase) * dim);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(Color.argb(a2,
+                        225, 242, 252));
+                android.graphics.Path shard =
+                        new android.graphics.Path();
+                for (int v = 0; v < 5; v++) {
+                    double va = tilt + v
+                            * Math.PI * 2.0 / 5.0;
+                    float vx = sx + (float) Math
+                            .cos(va) * sz;
+                    float vy = sy + (float) Math
+                            .sin(va) * sz * 0.35f;
+                    if (v == 0) shard.moveTo(vx, vy);
+                    else shard.lineTo(vx, vy);
+                }
+                shard.close();
+                canvas.drawPath(shard, p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setColor(Color.argb(a2,
+                        160, 200, 225));
+                p.setStrokeWidth(Math.max(0.8f,
+                        w * 0.0012f));
+                canvas.drawPath(shard, p);
+            }
+            return;
+        }
+        // Droplets: deterministic arcs.
+        p.setStyle(Paint.Style.FILL);
+        Random dr = new Random(3620L);
+        for (int i = 0; i < 18; i++) {
+            float seed = dr.nextFloat();
+            float spread = (dr.nextFloat() - 0.5f)
+                    * 2f;
+            float dh = splashDropletH362(
+                    phase, seed) * (1f - ice);
+            if (dh <= 0f) continue;
+            float t = Math.min(1f, phase / 0.55f);
+            float x = cx + spread * w * 0.10f * t;
+            float y = cy - h * dh;
+            int alpha = Math.round(220f
+                    * (1f - t * 0.5f) * dim);
+            boolean sparkle = holiday
+                    && i % 3 == 0;
+            p.setColor(sparkle
+                    ? Color.argb(alpha, 255, 205, 120)
+                    : Color.argb(alpha, 190, 225, 250));
+            canvas.drawCircle(x, y,
+                    Math.max(1.4f, w * 0.0035f
+                    * (0.6f + seed * 0.7f)), p);
+        }
+        // Crown at impact, early phase.
+        if (phase < 0.30f) {
+            float cw = w * (0.03f + 0.10f * phase);
+            int alpha = Math.round(160f
+                    * (1f - phase / 0.30f) * dim);
+            p.setStyle(Paint.Style.STROKE);
+            p.setColor(Color.argb(alpha,
+                    200, 232, 252));
+            p.setStrokeWidth(Math.max(1.4f,
+                    w * 0.003f));
+            canvas.drawArc(new RectF(cx - cw,
+                    cy - h * 0.030f, cx + cw,
+                    cy + h * 0.012f),
+                    180f, 180f, false, p);
+        }
+        if (raining) {
+            // Rain mini-ripples around splash.
+            p.setStyle(Paint.Style.STROKE);
+            Random rr = new Random(777362L);
+            for (int i = 0; i < 6; i++) {
+                float mx = w * (0.15f
+                        + rr.nextFloat() * 0.7f);
+                float my = h * (0.960f
+                        + rr.nextFloat() * 0.028f);
+                float mr = w * 0.018f
+                        * rippleRadius(phase * 2f
+                        + rr.nextFloat());
+                int alpha = Math.round(90f
+                        * (1f - phase) * dim);
+                p.setColor(Color.argb(alpha,
+                        180, 220, 245));
+                p.setStrokeWidth(Math.max(1f,
+                        w * 0.0016f));
+                canvas.drawOval(new RectF(
+                        mx - mr, my - mr * 0.16f,
+                        mx + mr, my + mr * 0.16f), p);
+            }
+        }
+    }
+
+    /** 3.366 scene variants + detail for
+     *  every scene: birds, shore pebbles,
+     *  lake sparkle, fireflies at dark;
+     *  Palm adds palms/coconuts, Beach sand
+     *  + shells + foam, Ocean foam lines +
+     *  deeper water + palms. Pueblo lake
+     *  keeps the confirmed scene, detailed. */
+    private static void drawSceneVariant366(
+            View view, Canvas canvas, int w,
+            int h, float dim, long now,
+            float gustNow) {
+        String scene = sceneVariant366(
+                view.getContext());
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        Random rnd = new Random(366L);
+        // Birds drifting across the sky.
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(Math.max(1.2f, w * 0.002f));
+        p.setColor(Color.argb(
+                Math.round(150f * dim), 30, 40, 55));
+        for (int i = 0; i < 5; i++) {
+            float bx = ((rnd.nextFloat()
+                    + now / 240000f) % 1.1f - 0.05f)
+                    * w;
+            float by = h * (0.16f
+                    + rnd.nextFloat() * 0.18f)
+                    + (float) Math.sin(now / 700f
+                            + i) * h * 0.004f;
+            float flap = (float) Math.sin(
+                    now / 180f + i * 1.7f)
+                    * h * 0.006f;
+            float bw = w * 0.016f;
+            canvas.drawLine(bx - bw, by + flap,
+                    bx, by, p);
+            canvas.drawLine(bx, by, bx + bw,
+                    by + flap, p);
+        }
+        // Lake sparkle glints.
+        p.setStyle(Paint.Style.FILL);
+        for (int i = 0; i < 26; i++) {
+            float gx = rnd.nextFloat() * w;
+            float gy = h * (0.956f
+                    + rnd.nextFloat() * 0.036f);
+            float tw = 0.5f + 0.5f * (float)
+                    Math.sin(now / 500f + i * 2.3f);
+            p.setColor(Color.argb(Math.round(
+                    120f * tw * dim),
+                    220, 240, 255));
+            canvas.drawCircle(gx, gy,
+                    Math.max(0.8f, w * 0.0012f), p);
+        }
+        // Shore pebbles / shells.
+        for (int i = 0; i < 18; i++) {
+            float px = rnd.nextFloat() * w;
+            float py = h * (0.948f
+                    + rnd.nextFloat() * 0.008f);
+            p.setColor(shade(i % 3 == 0
+                    ? 0xFFF2E4C8 : 0xFF9AA7B4, dim));
+            canvas.drawOval(new RectF(
+                    px - w * 0.004f, py - h * 0.0016f,
+                    px + w * 0.004f,
+                    py + h * 0.0016f), p);
+        }
+        // Fireflies when dark.
+        if (dim < 0.75f) {
+            for (int i = 0; i < 12; i++) {
+                float fx = (rnd.nextFloat()
+                        + 0.02f * (float) Math.sin(
+                                now / 3000f + i))
+                        * w;
+                float fy = h * (0.82f
+                        + rnd.nextFloat() * 0.12f)
+                        + (float) Math.sin(
+                                now / 900f + i * 2f)
+                                * h * 0.006f;
+                float tw = 0.5f + 0.5f * (float)
+                        Math.sin(now / 600f + i * 3f);
+                p.setColor(Color.argb(Math.round(
+                        160f * tw), 255, 230, 140));
+                canvas.drawCircle(fx, fy,
+                        Math.max(1f, w * 0.0018f), p);
+            }
+        }
+        boolean palm = "Palm".equals(scene)
+                || "Beach".equals(scene)
+                || "Ocean".equals(scene);
+        if ("Beach".equals(scene)
+                || "Ocean".equals(scene)) {
+            // Sand band along the shore.
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(shade(0xFFE8D29A, dim));
+            android.graphics.Path sand =
+                    new android.graphics.Path();
+            sand.moveTo(0, h * 0.962f);
+            sand.quadTo(w * 0.5f, h * 0.952f,
+                    w, h * 0.962f);
+            sand.lineTo(w, h * 0.978f);
+            sand.quadTo(w * 0.5f, h * 0.968f,
+                    0, h * 0.978f);
+            sand.close();
+            canvas.drawPath(sand, p);
+            // Foam edge, breathing with time.
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Math.max(1.4f,
+                    w * 0.003f));
+            for (int i = 0; i < 3; i++) {
+                float fy = h * (0.976f + i * 0.007f
+                        + 0.002f * (float) Math.sin(
+                                now / 1400f + i));
+                p.setColor(Color.argb(Math.round(
+                        (170f - i * 45f) * dim),
+                        245, 252, 255));
+                android.graphics.Path foam =
+                        new android.graphics.Path();
+                foam.moveTo(0, fy);
+                foam.quadTo(w * 0.5f,
+                        fy - h * 0.004f, w, fy);
+                canvas.drawPath(foam, p);
+            }
+            // Shells + starfish on the sand.
+            for (int i = 0; i < 8; i++) {
+                float sx = rnd.nextFloat() * w;
+                float sy = h * (0.960f
+                        + rnd.nextFloat() * 0.014f);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(shade(i % 2 == 0
+                        ? 0xFFFFB37A : 0xFFF6E7D8,
+                        dim));
+                canvas.drawCircle(sx, sy,
+                        Math.max(1.2f, w * 0.0022f),
+                        p);
+            }
+        }
+        if ("Ocean".equals(scene)) {
+            // Deeper water tint + whitecaps.
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(Color.argb(Math.round(
+                    70f * dim), 10, 70, 110));
+            canvas.drawRect(0, h * 0.978f, w, h, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Math.max(1f,
+                    w * 0.0018f));
+            for (int i = 0; i < 10; i++) {
+                float cx2 = ((rnd.nextFloat()
+                        + now / 180000f) % 1f) * w;
+                float cy2 = h * (0.982f
+                        + rnd.nextFloat() * 0.014f);
+                p.setColor(Color.argb(Math.round(
+                        130f * dim), 235, 248, 255));
+                canvas.drawArc(new RectF(
+                        cx2 - w * 0.012f, cy2,
+                        cx2 + w * 0.012f,
+                        cy2 + h * 0.006f),
+                        180f, 180f, false, p);
+            }
+        }
+        if (palm) {
+            drawPalm366(canvas, w, h, w * 0.07f,
+                    h * 0.965f, h * 0.20f, dim,
+                    gustNow, now, 1f);
+            drawPalm366(canvas, w, h, w * 0.94f,
+                    h * 0.968f, h * 0.16f, dim,
+                    gustNow, now, -1f);
+            if ("Palm".equals(scene)) {
+                drawPalm366(canvas, w, h,
+                        w * 0.20f, h * 0.962f,
+                        h * 0.13f, dim, gustNow,
+                        now, 1f);
+            }
+        }
+    }
+
+    /** Palm: curved trunk, fronds, coconuts. */
+    private static void drawPalm366(
+            Canvas canvas, int w, int h,
+            float bx, float by, float th,
+            float dim, float gustNow, long now,
+            float lean) {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        float swayPx = sway(gustNow, 1f, w * 0.008f);
+        float tx = bx + lean * w * 0.045f + swayPx;
+        float ty = by - th;
+        p.setStyle(Paint.Style.STROKE);
+        p.setColor(shade(0xFF6B4A2A, dim));
+        p.setStrokeWidth(Math.max(2f, w * 0.008f));
+        android.graphics.Path trunk =
+                new android.graphics.Path();
+        trunk.moveTo(bx, by);
+        trunk.quadTo(bx + lean * w * 0.01f,
+                by - th * 0.55f, tx, ty);
+        canvas.drawPath(trunk, p);
+        // Trunk rings.
+        p.setStrokeWidth(Math.max(1f, w * 0.002f));
+        p.setColor(shade(0xFF4E3419, dim));
+        for (int i = 1; i < 6; i++) {
+            float t = i / 6f;
+            float rx = bx + (tx - bx) * t * t;
+            float ry = by - th * t;
+            canvas.drawLine(rx - w * 0.006f, ry,
+                    rx + w * 0.006f, ry, p);
+        }
+        // Fronds.
+        p.setColor(shade(0xFF1E6B3A, dim));
+        p.setStrokeWidth(Math.max(1.6f,
+                w * 0.004f));
+        for (int i = 0; i < 9; i++) {
+            double ang = Math.PI * (0.05
+                    + 0.9 * i / 8.0);
+            float len = w * (0.075f
+                    + 0.02f * (float) Math.sin(i));
+            float ex = tx + (float) Math.cos(ang)
+                    * len * (i < 4 ? -1 : 1);
+            float ey = ty - (float) Math.sin(ang)
+                    * len * 0.45f + h * 0.018f;
+            android.graphics.Path frond =
+                    new android.graphics.Path();
+            frond.moveTo(tx, ty);
+            frond.quadTo(tx + (ex - tx) * 0.6f,
+                    ty - h * 0.030f, ex, ey);
+            canvas.drawPath(frond, p);
+        }
+        // Coconuts.
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(shade(0xFF7A5A30, dim));
+        canvas.drawCircle(tx - w * 0.008f,
+                ty + h * 0.008f, w * 0.007f, p);
+        canvas.drawCircle(tx + w * 0.008f,
+                ty + h * 0.009f, w * 0.006f, p);
+        canvas.drawCircle(tx, ty + h * 0.013f,
+                w * 0.006f, p);
+    }
+
     /**
      * Floating logs drifting by on the lake
      * surface (3.283, Tim: nothing should block

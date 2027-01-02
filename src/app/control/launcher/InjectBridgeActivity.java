@@ -47,7 +47,7 @@ public final class InjectBridgeActivity extends Activity {
         root.setPadding(pad, pad, pad, pad);
 
         TextView title = new TextView(this);
-        title.setText("Inject receiver — " + (label == null ? pkg : label));
+        title.setText("Inject helper — " + (label == null ? pkg : label));
         title.setTextSize(20);
         root.addView(title);
 
@@ -65,7 +65,7 @@ public final class InjectBridgeActivity extends Activity {
         root.addView(explain);
 
         final CheckBox stage = new CheckBox(this);
-        stage.setText("Inject receiver on repackage");
+        stage.setText("Inject helper on repackage");
         stage.setChecked(!InjectedBridge.disabled(this, pkg));
         stage.setOnCheckedChangeListener((button, checked) -> {
             InjectedBridge.setStaged(this, pkg, checked);
@@ -87,6 +87,59 @@ public final class InjectBridgeActivity extends Activity {
 
         status = new TextView(this);
         root.addView(status);
+
+        // 3.350: visible inject/arm options with shared
+        // status (same state as Beta debugger panel).
+        LinearLayout rowInject350 = row(root);
+        // 3.353: primary actually arms+launches+pings
+        // a live debuggable copy; otherwise stages and
+        // names the exact next step in-window.
+        button(rowInject350,
+                InjectedBridge.primaryLabel353(this, pkg),
+                v -> {
+            stage.setChecked(true);
+            InjectedBridge.activate353(this, pkg,
+                    result, null);
+            refreshStatus();
+        });
+        button(rowInject350, "Reinject helper", v -> {
+            InjectedBridge.expire(this, pkg);
+            InjectedBridge.stageInject(this, pkg);
+            stage.setChecked(true);
+            result.setText("Token rotated + helper "
+                    + "staged — repackage + reinstall "
+                    + "the debuggable copy; the old "
+                    + "copy no longer answers.");
+            refreshStatus();
+        });
+        button(rowInject350, "Remove helper", v -> {
+            InjectedBridge.expire(this, pkg);
+            InjectedBridge.setStaged(this, pkg, false);
+            stage.setChecked(false);
+            result.setText("Helper expired/disabled "
+                    + "and staged OFF. Full removal "
+                    + "from the installed copy: "
+                    + "restore the original backup.");
+            refreshStatus();
+        });
+        LinearLayout rowArm350 = row(root);
+        button(rowArm350, "Arm helper", v -> {
+            InjectedBridge.arm(this, pkg, 60);
+            refreshStatus();
+            send("ping");
+        });
+        button(rowArm350, "Disarm helper", v -> {
+            InjectedBridge.disarm(this, pkg);
+            result.setText("Helper disarmed.");
+            refreshStatus();
+        });
+        button(rowArm350, "Expire helper", v -> {
+            InjectedBridge.expire(this, pkg);
+            result.setText("Helper expired; token "
+                    + "rotated. Reinject (repackage) "
+                    + "to use it again.");
+            refreshStatus();
+        });
 
         // 3.272 (Tim: ads would not disable): the debuggable
         // copy keeps the SAME package name, so it cannot
@@ -147,6 +200,14 @@ public final class InjectBridgeActivity extends Activity {
         button(row2, "Get field", v -> send("get_field"));
         button(row2, "Set field", v -> send("set_field"));
         button(row2, "Start activity", v -> send("start_activity"));
+        LinearLayout rowRuntime = row(root);
+        button(rowRuntime, "Discover runtime", v -> send("discover"));
+        button(rowRuntime, "Loaded classes", v -> send("loaded_classes"));
+        button(rowRuntime, "Stacks", v -> send("stacks"));
+        LinearLayout rowApi = row(root);
+        button(rowApi, "API log on", v -> send("api_log_on"));
+        button(rowApi, "API log", v -> send("api_log"));
+        button(rowApi, "API log off", v -> send("api_log_off"));
         LinearLayout row3 = row(root);
         button(row3, "Start service", v -> send("start_service"));
         button(row3, "Rotate token", v -> {
@@ -216,11 +277,12 @@ public final class InjectBridgeActivity extends Activity {
     }
 
     private void refreshStatus() {
-        String last = InjectedBridge.lastResult(this, pkg);
-        status.setText("Staged: " + InjectedBridge.staged(this, pkg)
-                + " · disabled: " + InjectedBridge.disabled(this, pkg)
-                + " · token: stored in Control only (hash in APK)"
-                + (last.length() == 0 ? "" : "\nLast inject: " + last));
+        String journal = InjectedBridge.journal(this, pkg);
+        status.setText(InjectedBridge.statusLine(this, pkg)
+                + "\nToken: stored in Control only "
+                + "(hash in APK)"
+                + (journal.isEmpty() ? ""
+                        : "\nHelper journal:\n" + journal));
     }
 
     private EditText field(LinearLayout root, String hint, String value) {
@@ -247,6 +309,24 @@ public final class InjectBridgeActivity extends Activity {
     }
 
     private void send(String cmd) {
+        if (InjectedBridge.expired(this, pkg)) {
+            result.setText(cmd + " refused: helper "
+                    + "expired — Reinject helper "
+                    + "(repackage) first.");
+            InjectedBridge.journal(this, pkg,
+                    cmd + " refused: expired");
+            refreshStatus();
+            return;
+        }
+        if (!InjectedBridge.armed(this, pkg)) {
+            result.setText(cmd + " refused: helper "
+                    + "not armed — tap Arm helper "
+                    + "first (60 min session).");
+            InjectedBridge.journal(this, pkg,
+                    cmd + " refused: not armed");
+            refreshStatus();
+            return;
+        }
         String target = targetPkg.getText().toString().trim();
         if (target.length() == 0) target = pkg;
         Intent intent = new Intent(InjectedBridge.ACTION);
@@ -284,6 +364,15 @@ public final class InjectBridgeActivity extends Activity {
                 } else {
                     result.setText(sentCmd + " -> code " + code + "\n"
                             + (data == null ? "(no data)" : data));
+                    InjectedBridge.journal(
+                            InjectBridgeActivity.this, pkg,
+                            sentCmd + " -> code " + code);
+                    if (code == 1) {
+                        InjectedBridge.markInjected(
+                                InjectBridgeActivity.this,
+                                pkg);
+                    }
+                    refreshStatus();
                 }
             }
         }, null, 0, null, null);

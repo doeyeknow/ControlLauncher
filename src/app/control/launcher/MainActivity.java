@@ -280,7 +280,10 @@ public class MainActivity extends ThemedActivity {
                     MainActivity.this.requestContactsPermission();
                     break;
                 case 15:
-                    MessageRingActivity.open(MainActivity.this);
+                    // 3.348: ring-menu Messages icon
+                    // uses its own configured view.
+                    MessagesViews348.openRingIcon(
+                            MainActivity.this, null);
                     break;
             }
         }
@@ -347,7 +350,7 @@ public class MainActivity extends ThemedActivity {
                                 MainActivity.this.lambda$onCreate$1();
                             }
                         });
-                        messagesPage.setTransparentBackground(true);
+                        messagesPage.setTransparentBackground(false); // 3.375 stack solid black
                         swapPagerPage(i, messagesPage);
                     } catch (Throwable th3) {
                         RescueGuards.pageFailed(this, "Messages", th3);
@@ -501,6 +504,9 @@ public class MainActivity extends ThemedActivity {
         this.stage.addView(this.pager, new FrameLayout.LayoutParams(-1, -1));
         this.sceneTimeOverlay = new SceneTimeOverlayView(this);
         this.stage.addView(this.sceneTimeOverlay, new FrameLayout.LayoutParams(-1, -1));
+        // 3.393: identity widget moved into the
+        // HomePage flow (was a stage overlay in
+        // 3.392 overlapping Favorites/icons).
         this.skyIntro = new SkyIntroView(this);
         this.stage.addView(this.skyIntro, new FrameLayout.LayoutParams(-1, -1));
         this.circleMenu = CircleMenuView.shared(this);
@@ -612,6 +618,9 @@ public class MainActivity extends ThemedActivity {
         if (!Prefs.get(this).getBoolean(Prefs.KEY_FIRSTRUN_DONE, false)) {
             startActivity(new Intent(this, (Class<?>) SetupActivity.class));
         }
+        // 3.389 five-digit-default-3.389: migrate/claim
+        // the 5-digit calling account automatically.
+        NumberMigration389.ensureFiveDigit(this);
         StartupGuard.breadcrumb(this, "main-onCreate-end-3.170");
         CrashGuard.maybeShowLastCrash(this);
     }
@@ -882,6 +891,11 @@ public class MainActivity extends ThemedActivity {
             @Override // app.control.launcher.CircleMenuView.WalkieHost
             public void showChannelSettings(int i) {
                 MainActivity.m721$$Nest$fgetwalkiePage(MainActivity.this).showRingChannelSettings(i);
+            }
+
+            @Override // app.control.launcher.CircleMenuView.WalkieHost
+            public java.util.List<RingItems.Item> channelSubmenuItems381(int i) {
+                return MainActivity.m721$$Nest$fgetwalkiePage(MainActivity.this).channelSubmenuItems381(i);
             }
 
             @Override // app.control.launcher.CircleMenuView.WalkieHost
@@ -1240,6 +1254,14 @@ public class MainActivity extends ThemedActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        // 3.377: Home press while already
+        // resumed lands here, not onResume --
+        // animations resume on return home.
+        if (this.backgroundView != null) {
+            this.backgroundView.sceneVisible377();
+            this.backgroundView.resume377(
+                    "return home");
+        }
         RingZoom.onHomeIntent283(this, intent);
         handleIntent(intent);
     }
@@ -1301,12 +1323,62 @@ public class MainActivity extends ThemedActivity {
                 }
             });
         }
-        if (intent.getBooleanExtra(EXTRA_DIALER, false)) {
+        String callNumber357 = intent.getStringExtra(
+                Dialer353.EXTRA_CALL_NUMBER);
+        if (callNumber357 != null
+                && !callNumber357.isEmpty()) {
+            intent.removeExtra(
+                    Dialer353.EXTRA_CALL_NUMBER);
+            final String cn357 = callNumber357;
+            this.circleMenu.post(() ->
+                    android.widget.Toast.makeText(
+                        MainActivity.this,
+                        Dialer353.placeCallDirect(
+                                MainActivity.this,
+                                cn357), 1).show());
+        }
+        // 3.353: ACTION_DIAL / tel: VIEW and
+        // contact Call route into the existing
+        // ring dialer; module OFF = system dialer.
+        String dialNumber353 = intent.getStringExtra(
+                Dialer353.EXTRA_NUMBER);
+        boolean dialIntent353 =
+                "android.intent.action.DIAL".equals(
+                        intent.getAction())
+                || ("android.intent.action.VIEW"
+                        .equals(intent.getAction())
+                    && intent.getData() != null
+                    && "tel".equals(intent.getData()
+                            .getScheme()));
+        if (dialIntent353 && intent.getData() != null) {
+            dialNumber353 = intent.getData()
+                    .getSchemeSpecificPart();
+        }
+        if (intent.getBooleanExtra(EXTRA_DIALER, false)
+                || dialIntent353) {
             intent.removeExtra(EXTRA_DIALER);
-            this.circleMenu.post(new Runnable() { // from class: app.control.launcher.MainActivity$$ExternalSyntheticLambda27
+            final String number353 = dialNumber353;
+            this.circleMenu.post(new Runnable() {
                 @Override // java.lang.Runnable
                 public final void run() {
-                    MainActivity.this.openDialerRing();
+                    if (!Dialer353.enabled(
+                            MainActivity.this)
+                            && number353 != null
+                            && !number353.isEmpty()) {
+                        try {
+                            startActivity(new Intent(
+                                "android.intent.action"
+                                        + ".DIAL",
+                                android.net.Uri.parse(
+                                        "tel:" + android
+                                        .net.Uri.encode(
+                                                number353))));
+                        } catch (Throwable ignored) {
+                        }
+                        return;
+                    }
+                    MainActivity.this.circleMenu
+                            .showDialerRing(number353);
                 }
             });
         }
@@ -1350,6 +1422,9 @@ public class MainActivity extends ThemedActivity {
         float height = this.circleMenu.getHeight() > 0 ? this.circleMenu.getHeight() : getResources().getDisplayMetrics().heightPixels;
         this.pager.setMenuOpen(true);
         this.circleMenu.showAt(width / 2.0f, height * 0.62f);
+        // 3.390: digital-assistant button road
+        // takes a fresh pressure baseline.
+        RingZoom.forcePressureZero(this.circleMenu);
     }
 
     /* JADX WARN: Unreachable blocks removed: 11, instructions: 16 */
@@ -1892,6 +1967,13 @@ public class MainActivity extends ThemedActivity {
         if (i != this.currentPage && this.sceneTimeOverlay != null) {
             this.sceneTimeOverlay.dismiss();
         }
+        // 3.393 identity widget in HomePage flow.
+        try {
+            if (i == 1 && this.homePage != null) {
+                this.homePage.refreshIdentity393();
+            }
+        } catch (Throwable ignored) {
+        }
         if (i == this.currentPage && this.pagesLive) {
             return;
         }
@@ -1946,6 +2028,54 @@ public class MainActivity extends ThemedActivity {
                     }
                 }
             } else {
+                // 3.370 lake tap: splash on tap
+                // release only (not swipe/drag),
+                // never consumes: favorites and
+                // swipe keep their roads.
+                if (actionMasked == 1
+                        && this.currentPage == 1
+                        && !CircleMenuView
+                                .isAnyMenuOpen()) {
+                    try {
+                        int wh = getWindow()
+                                .getDecorView()
+                                .getHeight();
+                        int ww = getWindow()
+                                .getDecorView()
+                                .getWidth();
+                        float dx = motionEvent.getX()
+                                - this.sceneTouchDownX;
+                        float dy = motionEvent.getY()
+                                - this.sceneTouchDownY;
+                        long dur = motionEvent
+                                .getEventTime()
+                                - motionEvent
+                                        .getDownTime();
+                        if (wh > 0 && ww > 0
+                                && dur < 500L
+                                && Math.hypot(dx, dy)
+                                        < Ui.dp(this,
+                                                24.0f)
+                                && motionEvent.getY()
+                                        >= wh
+                                        * HomeScene280
+                                                .lakeTopAtFrac(
+                                                motionEvent
+                                                        .getX()
+                                                        / ww)) {
+                            HomeScene280
+                                    .noteLakeTap366(
+                                            this,
+                                            motionEvent
+                                                    .getX()
+                                                    / ww,
+                                            motionEvent
+                                                    .getY()
+                                                    / wh);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
                 if (this.logTapCandidate != null) {
                     if (actionMasked == 1) {
                         final MessageLogs.Entry entry = this.logTapCandidate;
@@ -2109,7 +2239,33 @@ public class MainActivity extends ThemedActivity {
         SettingsRing.consumePendingOpenRing286(this);
         FingerprintDisplay277.startWatcher(this);
         AppMask.consumeOpenRing(this);
+        // 3.370: pending app-return splash
+        // replays once home scene is front
+        // and no ring covers the lake.
+        getWindow().getDecorView().postDelayed(
+                () -> {
+                    try {
+                        if (MainActivity.this
+                                        .currentPage
+                                        == 1
+                                && !CircleMenuView
+                                .isAnyMenuOpen()) {
+                            HomeScene280
+                                .noteRingClosedSplash362(
+                                        this);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }, 450L);
         TouchGuard.reconcile(this);
+        // 3.393 identity widget: live status /
+        // signal / counts on every return home.
+        try {
+            if (this.homePage != null) {
+                this.homePage.refreshIdentity393();
+            }
+        } catch (Throwable ignored) {
+        }
         CrashGuard.maybeShowLastCrash(this);
         StartupGuard.bridgeOnResume(this);
         if (Prefs.get(this).getBoolean(Prefs.KEY_APP_LOCKED, false)) {
@@ -2133,6 +2289,9 @@ public class MainActivity extends ThemedActivity {
         RescueGuards.noteHomeDrawn(this);
         if (this.backgroundView != null) {
             this.backgroundView.refresh();
+            // 3.377 resume on return/unlock
+            this.backgroundView.resume377(
+                    "resume");
         }
         StartupGuard.meshReconcile(this);
         StartupGuard.helperKick(this);

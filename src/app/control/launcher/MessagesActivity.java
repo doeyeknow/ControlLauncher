@@ -16,15 +16,19 @@ public class MessagesActivity extends ThemedActivity {
     private String[] pendingCompose;
 
     public static void openFloating(Context context) {
-        MessageRingActivity.open(context);
+        // 3.348: Messages page entry uses the
+        // configured Messages page view.
+        MessagesViews348.openPage(context, null);
     }
 
     /* JADX WARN: Unreachable blocks removed: 5, instructions: 9 */
     public static void openFloating(Context context, Intent intent) {
         if (intent != null && intent.getBooleanExtra(EXTRA_STACK, false)) {
-            InstalledApps.startFloatingWindow(context, intent);
+            // 3.374: stack lives in ring activity.
+            MessageRingActivity.openStack374(
+                    context, intent);
         } else {
-            MessageRingActivity.open(context, intent);
+            MessagesViews348.openPage(context, intent);
         }
     }
 
@@ -50,10 +54,17 @@ public class MessagesActivity extends ThemedActivity {
     protected void onCreate(Bundle bundle) {
         super.onCreate(bundle);
         if (!getIntent().getBooleanExtra(EXTRA_STACK, false)) {
-            MessageRingActivity.open(this, getIntent());
+            MessagesViews348.openPage(this, getIntent());
             finish();
             return;
         }
+        // 3.374 (Tim): no dark floating stack
+        // window -- hand off to ring activity
+        // (transparent, no background/chrome).
+        MessageRingActivity.openStack374(
+                this, getIntent());
+        finish();
+        if (true) return;
         FrameLayout frameLayout = new FrameLayout(this);
         frameLayout.setBackgroundColor(Ui.BG);
         this.messagesPage = new MessagesPage(this);

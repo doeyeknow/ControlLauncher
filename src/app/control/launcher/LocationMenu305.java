@@ -1404,6 +1404,27 @@ public final class LocationMenu305 {
             float targetCx330 = b[0];
             float targetCy330 = b[1];
             float targetR330 = b[2];
+            // 3.372 (Tim: map bigger):
+            // submenu disc grows to fill
+            // width above the slider.
+            float sliderTop372 =
+                    sliderTop305(view, density);
+            float bottom372 = sliderTop372 > 0f
+                    ? sliderTop372
+                            - 48f * density
+                    : view.getHeight()
+                            - 120f * density;
+            targetR330 = Math.min(
+                    view.getWidth() / 2f
+                            - 4f * density,
+                    Math.max(targetR330,
+                            Math.min(
+                                    targetR330
+                                            * 1.18f,
+                                    bottom372 / 2f)));
+            targetCy330 = Math.max(
+                    targetR330 + 8f * density,
+                    bottom372 - targetR330);
             if (!(targetR330 > 0f)) return;
             float cx = targetCx330;
             float cy = targetCy330;

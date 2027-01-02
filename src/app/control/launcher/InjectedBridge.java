@@ -157,6 +157,340 @@ public final class InjectedBridge {
         return prefs(ctx).getString("last_" + pkg, "");
     }
 
+    // 3.350 (Tim: decompiler doesn't give the option to
+    // inject the helper): one shared, visible helper state
+    // for every decompiler road — Beta debugger, prior
+    // ResourceEditor, inspector. Injection itself happens
+    // in the debuggable repackage (beforeRepackage); these
+    // states name where that road stands so the option is
+    // never hidden or assumed. Token stays local; only
+    // its hash enters the target APK.
+    public static final String MARKER350 =
+            "inject-helper-visible-3.350";
+    public static final String MARKER352 =
+            "inject-helper-top-3.352";
+    // 3.353 (Tim screenshot: helper staged, app not
+    // running, duplicate Inject buttons, tap only
+    // staged): ONE primary button whose tap actually
+    // does the next real step -- arm + launch + ping
+    // when the debuggable copy is installed, else
+    // stage + run the debuggable conversion that
+    // injects the receiver. Errors land in-window.
+    public static final String MARKER353 =
+            "inject-helper-button-3.353";
+
+    public static boolean injected(Context ctx, String pkg) {
+        return prefs(ctx).getLong("injected_at_" + pkg, 0) > 0;
+    }
+
+    public static boolean expired(Context ctx, String pkg) {
+        return prefs(ctx).getBoolean("expired_" + pkg, false);
+    }
+
+    public static boolean armed(Context ctx, String pkg) {
+        long until = prefs(ctx).getLong("armed_until_" + pkg, 0);
+        return until > System.currentTimeMillis()
+                && !expired(ctx, pkg);
+    }
+
+    public static long armedMinutesLeft(Context ctx,
+                                        String pkg) {
+        long until = prefs(ctx).getLong("armed_until_" + pkg, 0);
+        long left = until - System.currentTimeMillis();
+        return left <= 0 ? 0 : (left + 59999) / 60000;
+    }
+
+    /** Stage injection on the next debuggable repackage. */
+    public static void stageInject(Context ctx, String pkg) {
+        setStaged(ctx, pkg, true);
+        prefs(ctx).edit()
+                .putBoolean("expired_" + pkg, false)
+                .apply();
+        journal(ctx, pkg, "inject staged for repackage");
+    }
+
+    /** Called by beforeRepackage once the receiver dex +
+     *  manifest entry are in the repack. */
+    public static void markInjected(Context ctx, String pkg) {
+        prefs(ctx).edit()
+                .putLong("injected_at_" + pkg,
+                        System.currentTimeMillis())
+                .putBoolean("expired_" + pkg, false)
+                .apply();
+    }
+
+    public static void arm(Context ctx, String pkg,
+                           int minutes) {
+        prefs(ctx).edit()
+                .putLong("armed_until_" + pkg,
+                        System.currentTimeMillis()
+                                + minutes * 60000L)
+                .putBoolean("expired_" + pkg, false)
+                .apply();
+        journal(ctx, pkg, "helper armed " + minutes + " min");
+    }
+
+    public static void disarm(Context ctx, String pkg) {
+        prefs(ctx).edit()
+                .putLong("armed_until_" + pkg, 0)
+                .apply();
+        journal(ctx, pkg, "helper disarmed");
+    }
+
+    /** Expire: rotate token (installed copy's hash no
+     *  longer matches), disarm, mark expired until the
+     *  next inject/reinject repackage. */
+    public static void expire(Context ctx, String pkg) {
+        rotateToken(ctx, pkg);
+        prefs(ctx).edit()
+                .putLong("armed_until_" + pkg, 0)
+                .putBoolean("expired_" + pkg, true)
+                .apply();
+        journal(ctx, pkg,
+                "helper expired; token rotated");
+    }
+
+    public static void journal(Context ctx, String pkg,
+                               String entry) {
+        try {
+            SharedPreferences p = prefs(ctx);
+            String j = entry + "\n"
+                    + p.getString("journal_" + pkg, "");
+            if (j.length() > 8000) j = j.substring(0, 8000);
+            p.edit().putString("journal_" + pkg, j).apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static String journal(Context ctx, String pkg) {
+        return prefs(ctx).getString("journal_" + pkg, "");
+    }
+
+    /** One-line visible status for every decompiler road. */
+    public static String statusLine(Context ctx, String pkg) {
+        if (pkg == null) return MARKER352 + " · no target";
+        String state;
+        if (disabled(ctx, pkg)) {
+            state = "off (explicit) — tap Inject helper "
+                    + "to stage it again";
+        } else if (expired(ctx, pkg)) {
+            state = "EXPIRED — token rotated; Reinject "
+                    + "(repackage) to use it again";
+        } else if (armed(ctx, pkg)) {
+            state = "INJECTED + ARMED ("
+                    + armedMinutesLeft(ctx, pkg)
+                    + " min left)";
+        } else if (injected(ctx, pkg)) {
+            state = "INJECTED, not armed — tap Arm helper";
+        } else if (staged(ctx, pkg)) {
+            state = targetDebuggable353(ctx, pkg)
+                    ? "staged + installed copy is "
+                    + "debuggable — tap Arm + launch "
+                    + "+ ping helper"
+                    : "staged — next: tap Inject "
+                    + "helper to make the debuggable "
+                    + "copy (receiver injects there), "
+                    + "install it, then tap again to "
+                    + "arm + launch + ping";
+        } else {
+            state = "not injected yet — tap Inject helper "
+                    + "(stages it into the debuggable "
+                    + "repackage; on by default there)";
+        }
+        String last = lastResult(ctx, pkg);
+        return MARKER352 + " · helper: " + state
+                + (last.isEmpty() ? "" : "\nLast: " + last);
+    }
+
+    /** Installed modified copy to talk to: clone if
+     *  present, else the same-package copy. */
+    public static String target353(Context ctx,
+                                   String pkg) {
+        boolean clone = InstalledAppTruth
+                .of(ctx, pkg + ".clone").installed;
+        return AdScan.targetPackage(pkg, clone);
+    }
+
+    public static boolean targetDebuggable353(
+            Context ctx, String pkg) {
+        return InstalledAppTruth
+                .of(ctx, target353(ctx, pkg))
+                .debuggable;
+    }
+
+    /** Label for the ONE primary inject button. */
+    public static String primaryLabel353(
+            Context ctx, String pkg) {
+        if (expired(ctx, pkg)) {
+            return "Reinject helper";
+        }
+        if (targetDebuggable353(ctx, pkg)
+                || injected(ctx, pkg)) {
+            return armed(ctx, pkg)
+                    ? "Launch + ping helper (armed)"
+                    : "Arm + launch + ping helper";
+        }
+        return "Inject helper";
+    }
+
+    /** Primary tap: actually inject / arm / launch /
+     *  ping, whichever is the real next step. Result
+     *  and errors are written to out in-window.
+     *  makeDebuggable runs the host screen's
+     *  conversion (which injects the receiver);
+     *  null = stage + name the next step. */
+    public static void activate353(
+            final Activity activity,
+            final String pkg,
+            final android.widget.TextView out,
+            Runnable makeDebuggable) {
+        try {
+            if (pkg == null || pkg.isEmpty()) {
+                out.setText(MARKER353
+                        + " · no target app");
+                return;
+            }
+            if (expired(activity, pkg)) {
+                stageInject(activity, pkg);
+                out.setText(MARKER353 + " · expired: "
+                        + "reinject staged — repackage "
+                        + "+ reinstall the debuggable "
+                        + "copy, then tap again to arm "
+                        + "+ launch + ping.");
+                return;
+            }
+            final String target =
+                    target353(activity, pkg);
+            boolean live = targetDebuggable353(
+                    activity, pkg)
+                    || injected(activity, pkg);
+            if (!live) {
+                stageInject(activity, pkg);
+                if (makeDebuggable != null) {
+                    out.setText(MARKER353
+                            + " · injecting: making "
+                            + "the debuggable copy "
+                            + "(receiver goes in "
+                            + "during repackage)…");
+                    makeDebuggable.run();
+                } else {
+                    out.setText(MARKER353
+                            + " · staged. Next: Make "
+                            + "debuggable + receiver / "
+                            + "Beta workflow, install "
+                            + "the copy, then tap "
+                            + "again to arm + launch "
+                            + "+ ping.");
+                }
+                return;
+            }
+            arm(activity, pkg, 60);
+            stageInject(activity, pkg);
+            String launchNote;
+            try {
+                android.content.Intent launch =
+                        activity.getPackageManager()
+                        .getLaunchIntentForPackage(
+                                target);
+                if (launch == null) {
+                    launchNote = "no launcher "
+                            + "activity for "
+                            + target
+                            + " (pinging anyway)";
+                } else {
+                    launch.addFlags(
+                        android.content.Intent
+                        .FLAG_ACTIVITY_NEW_TASK);
+                    activity.startActivity(launch);
+                    launchNote = "launched "
+                            + target;
+                }
+            } catch (Throwable t) {
+                launchNote = "launch failed: " + t
+                        + " (pinging anyway)";
+            }
+            out.setText(MARKER353 + " · armed 60 min, "
+                    + launchNote + ", pinging…");
+            journal(activity, pkg,
+                    "primary: armed+launch " + target);
+            out.postDelayed(() -> ping353(
+                    activity, pkg, target, out),
+                    1500L);
+        } catch (Throwable t) {
+            try {
+                out.setText(MARKER353
+                        + " · failed: " + t);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private static void ping353(
+            final Activity activity,
+            final String pkg, final String target,
+            final android.widget.TextView out) {
+        try {
+            android.content.Intent intent =
+                    new android.content.Intent(ACTION);
+            intent.setComponent(
+                    new android.content.ComponentName(
+                            target, RECEIVER_CLASS));
+            intent.putExtra("token",
+                    token(activity, pkg));
+            intent.putExtra("cmd", "ping");
+            activity.sendOrderedBroadcast(intent,
+                    null,
+                    new android.content
+                            .BroadcastReceiver() {
+                        @Override public void onReceive(
+                                Context c,
+                                android.content.Intent i) {
+                            int code = getResultCode();
+                            String data =
+                                    getResultData();
+                            if (code == 0
+                                    && data == null) {
+                                out.setText(MARKER353
+                                    + " · armed + launched "
+                                    + target
+                                    + ", but ping got no "
+                                    + "answer — receiver "
+                                    + "not in this copy or "
+                                    + "token mismatch. "
+                                    + "Next: Reinject "
+                                    + "helper (repackage "
+                                    + "+ reinstall), then "
+                                    + "tap again.");
+                                journal(activity, pkg,
+                                    "primary ping: "
+                                    + "no answer");
+                            } else {
+                                markInjected(activity,
+                                        pkg);
+                                out.setText(MARKER353
+                                    + " · helper LIVE in "
+                                    + target
+                                    + " — ping code "
+                                    + code
+                                    + (data == null
+                                        ? ""
+                                        : ": " + data)
+                                    + " · armed "
+                                    + armedMinutesLeft(
+                                        activity, pkg)
+                                    + " min");
+                                journal(activity, pkg,
+                                    "primary ping code "
+                                    + code);
+                            }
+                        }
+                    }, null, 0, null, null);
+        } catch (Throwable t) {
+            out.setText(MARKER353
+                    + " · ping failed: " + t);
+        }
+    }
+
     public static String token(Context ctx, String pkg) {
         SharedPreferences p = prefs(ctx);
         String token = p.getString("token_" + pkg, null);
@@ -428,6 +762,9 @@ public final class InjectedBridge {
             byte[] encoded = manifest.encode();
             BinXml.parse(encoded);
             replacements.put("AndroidManifest.xml", encoded);
+            markInjected(activity, pkg);
+            journal(activity, pkg,
+                    "helper injected as " + dexName);
             record(activity, pkg, "receiver injected as " + dexName
                     + " (exported, token-hash gated), "
                     + autoExported + " activit(ies) auto-exported"

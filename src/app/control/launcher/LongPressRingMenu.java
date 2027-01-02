@@ -318,6 +318,13 @@ public final class LongPressRingMenu {
 
         @Override
         public boolean onTouchEvent(MotionEvent event) {
+            if (event.getActionMasked()
+                            == MotionEvent.ACTION_DOWN
+                    || event.getActionMasked()
+                            == MotionEvent.ACTION_UP) {
+                RingZoom.resetPressureTouch373(
+                        this, "long-press-ring");
+            }
             // Tap mode (opened by a button): tap an icon to select,
             // tap centre/outside to cancel. Drag mode is fed by
             // onActivityTouch, but handle here too as a fallback.
@@ -597,6 +604,10 @@ public final class LongPressRingMenu {
                     && callBool("app.control.launcher.ArchiveExtractor", "isArchive", file)) {
                 labels.add("Extract here");
             }
+            // 3.354 editor-all-types-archive-jar-3.354
+            if (!file.isDirectory()) labels.add("Edit / preview");
+            if (!file.isDirectory() && Editor354.isArchive(file)) labels.add("Browse archive");
+            if (!file.isDirectory() && Editor354.isJar(file)) labels.add("Run JAR");
             labels.add("Copy");
             labels.add("Cut");
             labels.add("Rename");

@@ -357,11 +357,40 @@ public final class LocationPin287 {
     public static final String MARKER_305 =
             "location-submenu-3.305";
 
+    // 3.373 (Tim): z12-16 map view
+    // (street), z17+ hybrid. Auto and
+    // Hybrid (the unset default) follow
+    // the zoom rule; explicit Street /
+    // Satellite saved modes still force
+    // that source at every zoom.
+    // Satellite module off = street.
+    public static final float
+            HYBRID_ON_ZOOM_373 = 17f;
+    public static final float
+            HYBRID_OFF_ZOOM_373 = 16.7f;
+    public static final String MARKER_373 =
+            "map-z17-hybrid-3.373";
+
+    /** Pure 3.373: hybrid wanted at
+     *  z17+, stays until zoom drops
+     *  below 16.7 (hysteresis). */
+    public static boolean hybridWanted373(
+            boolean moduleOn, float zoom,
+            boolean wasHybrid) {
+        if (!moduleOn
+                || !Float.isFinite(zoom)) {
+            return false;
+        }
+        return wasHybrid
+                ? zoom >= HYBRID_OFF_ZOOM_373
+                : zoom >= HYBRID_ON_ZOOM_373;
+    }
+
     /** Pure: map mode -> tile source.
-     *  Auto keeps the z14 satellite
-     *  hysteresis; forced modes ignore
-     *  zoom; satellite module off forces
-     *  street except explicit Street. */
+     *  3.373 Auto/Hybrid: street map
+     *  z12-16, hybrid z17+; explicit
+     *  Street/Satellite force; satellite
+     *  module off forces street. */
     public static int sourceForMode305(
             int mode, boolean satelliteModuleOn,
             float zoom, boolean wasSatellite) {
@@ -373,14 +402,11 @@ public final class LocationPin287 {
                         ? SOURCE_SAT
                         : SOURCE_STREET;
             case MODE_HYBRID305:
-                return satelliteModuleOn
-                        ? SOURCE_HYBRID
-                        : SOURCE_STREET;
             default:
-                return satelliteWanted295(
+                return hybridWanted373(
                         satelliteModuleOn, zoom,
                         wasSatellite)
-                        ? SOURCE_SAT
+                        ? SOURCE_HYBRID
                         : SOURCE_STREET;
         }
     }
@@ -918,6 +944,11 @@ public final class LocationPin287 {
                 cx + (float) (depth * rx),
                 cy + (float) (Math.sin(angleRad)
                         * ry),
+                // 3.374 (Tim shot): map inside
+                // puck face, circular rim +
+                // wireframe, no overlap of
+                // neighbouring pucks (0.50
+                // spilled past the face).
                 0.44f * diameter};
     }
 
@@ -955,6 +986,8 @@ public final class LocationPin287 {
     // below + pin hands-off cap.
     public static final String MARKER_302 =
             "location-icon-ring-3.302-revert";
+    public static final String MARKER_374 =
+            "location-map-circular-rim-3.374";
 
     /** Marker: location-icon-ring-3.302-revert */
     public static String marker302() {
@@ -975,8 +1008,10 @@ public final class LocationPin287 {
             return ZOOM;
         }
         int rounded = Math.round(zoom);
-        return zoom < SAT_ON_ZOOM
-                ? Math.min(13, rounded)
+        // 3.373: never display z17 while
+        // street map (z12-16) is showing.
+        return zoom < HYBRID_ON_ZOOM_373
+                ? Math.min(16, rounded)
                 : rounded;
     }
 

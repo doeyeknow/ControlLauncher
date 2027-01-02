@@ -108,10 +108,25 @@ public final class MessageRingActivity extends Activity
         open(c, null);
     }
 
+    /** 3.348: explicit ring view (Messages view
+     *  settings) — ring even if legacy ring pref off. */
+    public static void openForced348(
+            android.content.Context c,
+            android.content.Intent extras) {
+        openInternal348(c, extras, true);
+    }
+
     public static void open(android.content.Context c,
             android.content.Intent extras) {
+        openInternal348(c, extras, false);
+    }
+
+    private static void openInternal348(
+            android.content.Context c,
+            android.content.Intent extras,
+            boolean forceRing) {
         try {
-            boolean on = c.getSharedPreferences(
+            boolean on = forceRing || c.getSharedPreferences(
                     "control_prefs", 0).getBoolean(
                     "message_ring_3d", true);
             StartupGuard.breadcrumb(c,
@@ -227,6 +242,17 @@ public final class MessageRingActivity extends Activity
     // shared RingZoom.baselineDelayMs() = 1500ms,
     // messages baseline value 0.
     private boolean embedded;
+    // 3.374 (Tim): stack view messages appear
+    // in the ring activity, transparent, no
+    // background/window chrome. Marker:
+    // messages-stack-ring-nobg-3.374
+    public static final String EXTRA_STACK_374 =
+            "stackInRing374";
+    public static final String MARKER_374 =
+            "messages-stack-ring-nobg-3.374";
+    private boolean stackMode374;
+    private MessagesPage stackPage374;
+    private String[] pendingCompose374;
     private android.app.Activity hostActivity;
     private android.content.Intent embeddedIntent;
     private android.view.ViewGroup embeddedFrame;
@@ -339,6 +365,388 @@ public final class MessageRingActivity extends Activity
         }
     }
 
+    /** 3.374: open stack view in the ring
+     *  activity. Main ring host embeds it in
+     *  that window (ring shows through, no
+     *  floating window chrome); other entry
+     *  uses this activity as shim with a
+     *  transparent window/no background. */
+    public static void openStack374(
+            android.content.Context c,
+            android.content.Intent extras) {
+        try {
+            StartupGuard.breadcrumb(c,
+                    MARKER_374 + " open");
+            // 3.375 (Tim: 3.374 missed his road):
+            // overlay ring / service contexts are
+            // not MainActivity, so they fell to the
+            // shim. Embed in the live ring host
+            // whenever it exists, any road.
+            android.app.Activity host375 =
+                    c instanceof android.app.Activity
+                            && shouldEmbedInMainRing(
+                                    c.getClass()
+                                            .getName())
+                            ? (android.app.Activity) c
+                            : MainActivity
+                                    .liveActivity();
+            if (host375 != null
+                    && !host375.isFinishing()
+                    && embedStackInMainRing374(
+                            host375, extras)) {
+                return;
+            }
+            android.content.Intent i =
+                    new android.content.Intent(c,
+                            MessageRingActivity.class);
+            if (extras != null) {
+                try { i.putExtras(extras); }
+                catch (Throwable ignored) {}
+                try {
+                    if (extras.getData() != null)
+                        i.setData(extras.getData());
+                } catch (Throwable ignored) {}
+            }
+            i.putExtra(EXTRA_STACK_374, true);
+            if (!(c instanceof android.app.Activity))
+                i.addFlags(android.content.Intent
+                        .FLAG_ACTIVITY_NEW_TASK);
+            c.startActivity(i);
+        } catch (Throwable t) {
+            try {
+                StartupGuard.breadcrumb(c,
+                        MARKER_374 + " failed " + t);
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    private static boolean
+            embedStackInMainRing374(
+            android.app.Activity host,
+            android.content.Intent extras) {
+        MessageRingActivity m = null;
+        try {
+            if (embeddedInstance != null
+                    && (embeddedInstance.hostActivity
+                            != host
+                        || !embeddedInstance
+                                .stackMode374)) {
+                embeddedInstance.closeEmbedded();
+            }
+            if (embeddedInstance != null
+                    && embeddedInstance.embeddedFrame
+                            != null
+                    && embeddedInstance.embeddedFrame
+                            .getParent() != null) {
+                if (extras != null) {
+                    embeddedInstance.embeddedIntent =
+                            extras;
+                    embeddedInstance
+                            .pendingCompose374 =
+                            MessagesActivity
+                                    .parseCompose(
+                                            extras);
+                }
+                embeddedInstance.embeddedFrame
+                        .bringToFront();
+                embeddedInstance.embeddedFrame
+                        .requestFocus();
+                embeddedInstance.onEmbeddedResume();
+                return true;
+            }
+            m = new MessageRingActivity();
+            m.attachBaseContext(host);
+            m.embedded = true;
+            m.stackMode374 = true;
+            m.hostActivity = host;
+            m.embeddedIntent = extras == null
+                    ? new android.content.Intent()
+                    : extras;
+            m.pendingCompose374 =
+                    MessagesActivity.parseCompose(
+                            extras);
+            android.view.ViewGroup frame =
+                    m.buildStackFrame374(host);
+            m.embeddedFrame = frame;
+            frame.setFocusable(true);
+            frame.setFocusableInTouchMode(true);
+            if (Build.VERSION.SDK_INT >= 30) {
+                frame.setOnApplyWindowInsetsListener(
+                        (v, insets) -> {
+                            int ime = insets.getInsets(
+                                    android.view
+                                    .WindowInsets.Type
+                                    .ime()).bottom;
+                            v.setPadding(0, 0, 0, ime);
+                            return insets;
+                        });
+            }
+            android.view.ViewGroup decor =
+                    (android.view.ViewGroup) host
+                            .getWindow().getDecorView();
+            decor.addView(frame,
+                    new android.widget.FrameLayout
+                            .LayoutParams(-1, -1));
+            embeddedInstance = m;
+            m.registerHostLifecycle();
+            StartupGuard.breadcrumb(host,
+                    MARKER_374 + " embedded");
+            m.onEmbeddedResume();
+            frame.requestFocus();
+            return true;
+        } catch (Throwable t) {
+            try {
+                StartupGuard.breadcrumb(host,
+                        MARKER_374
+                                + " embed failed " + t);
+            } catch (Throwable ignored) {}
+            if (m != null) {
+                try { m.closeEmbedded(); }
+                catch (Throwable ignored) {}
+            }
+            if (embeddedInstance == m) {
+                embeddedInstance = null;
+            }
+            return false;
+        }
+    }
+
+    /** Stack frame: transparent, no panel/
+     *  background. Compose/sort/reply are
+     *  MessagesPage's own (top bar + opened
+     *  folder reply), touch reset inside it. */
+    private android.view.ViewGroup
+            buildStackFrame374(
+            android.content.Context ctx) {
+        MessagesFrame frame =
+                new MessagesFrame(ctx);
+        frame.setBackgroundColor(Color.BLACK); // 3.375 Tim: stack ring solid black
+        stackPage374 = new MessagesPage(ctx);
+        stackPage374.setTransparentBackground(false); // 3.375 solid black
+        stackPage374.setCloseListener(
+                () -> exitStack374("swipe-close"));
+        frame.addView(stackPage374,
+                new android.widget.FrameLayout
+                        .LayoutParams(-1, -1));
+        return frame;
+    }
+
+    private void exitStack374(String how) {
+        StartupGuard.breadcrumb(
+                dialogContext(),
+                MARKER_374 + " exit " + how);
+        exitToMainRing("stack-" + how);
+    }
+
+    // 3.374 stack tilt + pressure: tilt
+    // up/down moves stack, neutral snaps;
+    // pressure step within 1s raise selects
+    // front, lower backs (folder -> stack ->
+    // ring Messages selected). Touch pauses
+    // both and recalibrates on release.
+    private SensorManager stackSensorMgr374;
+    private SensorEventListener stackListener374;
+    private float stackBasePitch374 = Float.NaN;
+    private float stackSmoothPitch374 = Float.NaN;
+    private long stackPitchFirstMs374 = -1;
+    private long stackLastTiltMs374 = -1;
+    private boolean stackTiltMoving374;
+    private final java.util.ArrayDeque<float[]>
+            stackPressWin374 =
+            new java.util.ArrayDeque<>();
+    private final float[] stackPressMed374 =
+            new float[3];
+    private int stackPressMedN374;
+    private long stackPressCoolUntil374;
+
+    private void startStackSensors374(
+            android.content.Context ctx) {
+        try {
+            stopStackSensors374();
+            stackBasePitch374 = Float.NaN;
+            stackSmoothPitch374 = Float.NaN;
+            stackPitchFirstMs374 = -1;
+            stackLastTiltMs374 = -1;
+            stackTiltMoving374 = false;
+            stackPressWin374.clear();
+            stackPressMedN374 = 0;
+            stackSensorMgr374 = (SensorManager)
+                    ctx.getSystemService(
+                            SENSOR_SERVICE);
+            if (stackSensorMgr374 == null) return;
+            stackListener374 =
+                    new SensorEventListener() {
+                @Override public void
+                        onSensorChanged(
+                        SensorEvent e) {
+                    onStackSensor374(e);
+                }
+                @Override public void
+                        onAccuracyChanged(
+                        Sensor sensor, int acc) {}
+            };
+            Sensor accel = stackSensorMgr374
+                    .getDefaultSensor(
+                            Sensor.TYPE_ACCELEROMETER);
+            if (accel != null) {
+                stackSensorMgr374.registerListener(
+                        stackListener374, accel,
+                        SensorManager
+                                .SENSOR_DELAY_GAME);
+            }
+            Sensor press = stackSensorMgr374
+                    .getDefaultSensor(
+                            Sensor.TYPE_PRESSURE);
+            if (press != null) {
+                PressureResolution.registerFastest(
+                        stackSensorMgr374,
+                        stackListener374, press);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void stopStackSensors374() {
+        try {
+            if (stackSensorMgr374 != null
+                    && stackListener374 != null) {
+                stackSensorMgr374
+                        .unregisterListener(
+                                stackListener374);
+            }
+        } catch (Throwable ignored) {
+        }
+        stackListener374 = null;
+        stackSensorMgr374 = null;
+    }
+
+    private void onStackSensor374(
+            SensorEvent e) {
+        try {
+            if (!stackMode374
+                    || stackPage374 == null
+                    || e == null
+                    || e.values == null) {
+                return;
+            }
+            long now = SystemClock.uptimeMillis();
+            if (stackPage374.touchDown374()) {
+                stackBasePitch374 = Float.NaN;
+                stackPitchFirstMs374 = -1;
+                stackPressWin374.clear();
+                return;
+            }
+            int type = e.sensor.getType();
+            if (type == Sensor.TYPE_ACCELEROMETER
+                    && e.values.length >= 3) {
+                float pitch = pitchDeg(e.values[0],
+                        e.values[1], e.values[2]);
+                long dtMs = stackLastTiltMs374 < 0
+                        ? 16L
+                        : Math.max(1L, Math.min(100L,
+                                now
+                                        - stackLastTiltMs374));
+                stackLastTiltMs374 = now;
+                float ema = RingZoom.smoothFactor(
+                        dtMs, 90f);
+                stackSmoothPitch374 =
+                        Float.isNaN(
+                                stackSmoothPitch374)
+                                ? pitch
+                                : stackSmoothPitch374
+                                        + (pitch
+                                                - stackSmoothPitch374)
+                                                * ema;
+                if (stackPitchFirstMs374 < 0) {
+                    stackPitchFirstMs374 = now;
+                    stackBasePitch374 =
+                            stackSmoothPitch374;
+                    return;
+                }
+                if (now - stackPitchFirstMs374
+                        < 300L) {
+                    stackBasePitch374 +=
+                            (stackSmoothPitch374
+                                    - stackBasePitch374)
+                                    * 0.2f;
+                    return;
+                }
+                float v = tiltVelocity(
+                        stackSmoothPitch374
+                                - stackBasePitch374);
+                if (v != 0f) {
+                    stackTiltMoving374 = true;
+                    stackPage374.tiltStack374(
+                            -v * dtMs / 1000.0, false); // 3.375 Tim: tilt direction flipped
+                } else if (stackTiltMoving374) {
+                    stackTiltMoving374 = false;
+                    stackPage374.tiltStack374(
+                            0, true);
+                }
+            } else if (type == Sensor.TYPE_PRESSURE
+                    && e.values.length > 0) {
+                float hpa = e.values[0];
+                if (!Float.isFinite(hpa)
+                        || hpa < 300f
+                        || hpa > 1200f) {
+                    return;
+                }
+                // median-of-3 raw decision
+                stackPressMed374[stackPressMedN374
+                        % 3] = hpa;
+                stackPressMedN374++;
+                if (stackPressMedN374 < 3) return;
+                float a = stackPressMed374[0];
+                float b = stackPressMed374[1];
+                float c = stackPressMed374[2];
+                float med = Math.max(
+                        Math.min(a, b),
+                        Math.min(Math.max(a, b), c));
+                stackPressWin374.addLast(
+                        new float[]{now, med});
+                while (!stackPressWin374.isEmpty()
+                        && now - stackPressWin374
+                                .peekFirst()[0]
+                                > 1000L) {
+                    stackPressWin374.pollFirst();
+                }
+                if (now < stackPressCoolUntil374
+                        || stackPressWin374.size()
+                                < 2) {
+                    return;
+                }
+                float oldest = stackPressWin374
+                        .peekFirst()[1];
+                // raise: hPa drops (delta > 0)
+                float delta = oldest - med;
+                float step = RingZoom.stepHpa367(
+                        dialogContext());
+                if (delta >= step) {
+                    stackPressWin374.clear();
+                    stackPressCoolUntil374 =
+                            now + 800L;
+                    if (!stackPage374
+                            .stackFolderOpen374()) {
+                        stackPage374
+                                .openFrontStack374();
+                    }
+                } else if (delta <= -step) {
+                    stackPressWin374.clear();
+                    stackPressCoolUntil374 =
+                            now + 800L;
+                    if (stackPage374
+                            .stackFolderOpen374()) {
+                        stackPage374.onBackPressed();
+                    } else {
+                        exitStack374(
+                                "pressure-lower");
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     private void registerHostLifecycle() {
         try {
             final android.app.Activity host =
@@ -407,6 +815,23 @@ public final class MessageRingActivity extends Activity
 
     private void onEmbeddedResume() {
         try {
+            if (stackMode374) {
+                RingZoom.setImmersive(
+                        immersiveView286(), true);
+                startStackSensors374(
+                        dialogContext());
+                if (stackPage374 != null) {
+                    stackPage374.onPageShown();
+                    if (pendingCompose374 != null) {
+                        String[] pc =
+                                pendingCompose374;
+                        pendingCompose374 = null;
+                        stackPage374.openCompose(
+                                pc[0], pc[1], pc[2]);
+                    }
+                }
+                return;
+            }
             if (loaded && conversations.isEmpty()) {
                 loaded = false;
                 loadConversations();
@@ -421,6 +846,12 @@ public final class MessageRingActivity extends Activity
 
     private void onEmbeddedPause() {
         try {
+            if (stackMode374) {
+                stopStackSensors374();
+                if (stackPage374 != null) {
+                    stackPage374.onPageHidden();
+                }
+            }
             RingZoom.setImmersive(
                     immersiveView286(), false);
             stopSensors();
@@ -452,6 +883,16 @@ public final class MessageRingActivity extends Activity
 
     private void closeEmbedded() {
         try {
+            stopStackSensors374();
+            if (stackPage374 != null) {
+                try {
+                    stackPage374.onPageHidden();
+                } catch (Throwable ignored) {}
+                try {
+                    stackPage374.onPageDestroy();
+                } catch (Throwable ignored) {}
+                stackPage374 = null;
+            }
             animating = false;
             stopSensors();
             RingZoom.setImmersive(
@@ -643,6 +1084,7 @@ public final class MessageRingActivity extends Activity
                             == android.view.KeyEvent
                                     .KEYCODE_VOLUME_DOWN)
                     && !replyShown
+                    && !stackMode374
                     && getSharedPreferences(
                             "control_prefs",
                             MODE_PRIVATE)
@@ -652,6 +1094,8 @@ public final class MessageRingActivity extends Activity
                 if (event.getAction()
                         == android.view.KeyEvent
                                 .ACTION_DOWN) {
+                    resetMidpoint(
+                            "volume-select-390");
                     volumeStep289(event
                             .getKeyCode()
                             == android.view.KeyEvent
@@ -756,6 +1200,10 @@ public final class MessageRingActivity extends Activity
         }
         if ("byo".equals(kind)) {
             return FinderFiles.ORIGIN_BYO;
+        }
+        if (SmsGateway386.KIND.equals(kind)) {
+            // 3.386 thread-as-SMS.
+            return FinderFiles.ORIGIN_SMS;
         }
         return FinderFiles.ORIGIN_RELAY;
     }
@@ -1326,6 +1774,15 @@ public final class MessageRingActivity extends Activity
         String body;
         long dateMs;
         boolean sent; // type == MESSAGE_TYPE_SENT etc.
+        String status386; // 3.386 gateway delivery status line
+        // 3.390: MessagesPage.messageKey identity, so
+        // ring loader honours messages_deleted_keys.
+        String appKey390;
+        String contact390;
+        String address390;
+        // 3.396 per-message source + reply key.
+        String source396;
+        String notifKey396;
     }
 
     static final class Conversation {
@@ -1345,6 +1802,16 @@ public final class MessageRingActivity extends Activity
         // reply over the relay, not carrier SMS.
         String relayKind;
         String relayTo;
+        // 3.396 contact-merged bubble: sources
+        // present (SMS/Messenger/Email/...),
+        // latest app/email notification reply key,
+        // SMS address kept for reply fallback.
+        final java.util.LinkedHashSet<String>
+                sources396 =
+                new java.util.LinkedHashSet<>();
+        String notifKey396;
+        String smsAddress396;
+        String replyVia396;
     }
 
     private final List<Conversation> conversations =
@@ -1358,6 +1825,17 @@ public final class MessageRingActivity extends Activity
     private android.widget.LinearLayout replyBar;
     private android.widget.EditText replyInput;
     private boolean replyShown;
+    // 3.396 bubble ring: most-recent label on the
+    // reply side of the inflated bubble.
+    private android.widget.TextView bubbleRecent396;
+    private boolean bubbleOn396() {
+        try {
+            return Modules.isEnabled(this,
+                    Modules.BUBBLE_MESSAGES);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
     private boolean inThread;
     private int threadIndex = -1;
     /** Fractional focus into conversations (ring). */
@@ -1470,6 +1948,7 @@ public final class MessageRingActivity extends Activity
                 // the pull lands.
                 try {
                     ByoSms.syncQuiet(app);
+                    SmsGateway386.pollQuiet(app);
                     MmscIms.syncQuiet(app, () -> {
                         try {
                             List<Conversation> fresh =
@@ -1534,10 +2013,34 @@ public final class MessageRingActivity extends Activity
                     && archived.contains(
                             archiveKey(c)));
         }
+        // 3.390 (Tim: Remove all isn't working):
+        // ring loader honours deleted-keys tombstones
+        // + remove-all watermark, every source.
+        filterRemoved390(ctx, result);
+        // 3.396 (Tim): sort/group by contact --
+        // Messenger + SMS + email + every app for
+        // the same person merge into one bubble.
+        result = groupByContact396(ctx, result);
         // 3.234 (Tim): sorted by where the
         // message is from -- category, then
         // source app, then most recent.
+        // 3.348 shared sort mode (all views).
+        String sort348 = MessagesViews348.sortMode(ctx);
         Collections.sort(result, (a, b) -> {
+            if ("oldest".equals(sort348)) {
+                return Long.compare(a.latestDateMs,
+                        b.latestDateMs);
+            }
+            if ("name".equals(sort348)) {
+                int c = MessagesViews348.cmpStr(
+                        a.displayName, b.displayName);
+                return c != 0 ? c : Long.compare(
+                        b.latestDateMs, a.latestDateMs);
+            }
+            if ("newest".equals(sort348)) {
+                return Long.compare(b.latestDateMs,
+                        a.latestDateMs);
+            }
             int c = Integer.compare(
                     categoryRank(a.origin),
                     categoryRank(b.origin));
@@ -1942,18 +2445,67 @@ public final class MessageRingActivity extends Activity
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        stackMode374 = getIntent() != null
+                && getIntent().getBooleanExtra(
+                        EXTRA_STACK_374, false);
         try {
             requestWindowFeature(Window.FEATURE_NO_TITLE);
+            // 3.374: stack shim window itself
+            // transparent -- no background/chrome.
             getWindow().setBackgroundDrawableResource(
                     android.R.color.black);
             getWindow().addFlags(WindowManager.LayoutParams
                     .FLAG_FULLSCREEN);
         } catch (Throwable ignored) {
         }
-        setContentView(buildFrame());
+        if (stackMode374) {
+            pendingCompose374 =
+                    MessagesActivity.parseCompose(
+                            getIntent());
+            setContentView(buildStackFrame374(this));
+            StartupGuard.breadcrumb(this,
+                    MARKER_374 + " shim");
+        } else {
+            setContentView(buildFrame());
+            loadConversations();
+        }
         Surfaces289.applyTaskDescription289(
                 this);
-        loadConversations();
+    }
+
+    @Override
+    protected void onNewIntent(
+            android.content.Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        boolean wantStack = intent != null
+                && intent.getBooleanExtra(
+                        EXTRA_STACK_374, false);
+        if (wantStack && !stackMode374) {
+            stackMode374 = true;
+            try {
+                getWindow()
+                        .setBackgroundDrawableResource(
+                                android.R.color.black);
+            } catch (Throwable ignored) {}
+            pendingCompose374 =
+                    MessagesActivity.parseCompose(
+                            intent);
+            setContentView(buildStackFrame374(this));
+            if (stackPage374 != null) {
+                stackPage374.onPageShown();
+            }
+        } else if (stackMode374
+                && stackPage374 != null) {
+            String[] pc = MessagesActivity
+                    .parseCompose(intent);
+            if (pc != null) {
+                stackPage374.openCompose(
+                        pc[0], pc[1], pc[2]);
+            } else {
+                stackPage374.onPageShown();
+            }
+        }
     }
 
     /** Build the messages ring frame (ring view +
@@ -2010,18 +2562,106 @@ public final class MessageRingActivity extends Activity
         replyBar.addView(replyInput,
                 new android.widget.LinearLayout
                         .LayoutParams(-1, -2));
+        // 3.396: other side of the bubble -- most
+        // recent message above the reply box.
+        bubbleRecent396 =
+                new android.widget.TextView(this);
+        bubbleRecent396.setTextColor(Color.WHITE);
+        bubbleRecent396.setGravity(
+                android.view.Gravity.CENTER);
+        bubbleRecent396.setPadding(24, 16, 24, 8);
+        bubbleRecent396.setVisibility(View.GONE);
+        replyBar.addView(bubbleRecent396, 0,
+                new android.widget.LinearLayout
+                        .LayoutParams(-1, -2));
         replyBar.setVisibility(View.GONE);
         android.widget.FrameLayout.LayoutParams blp =
                 new android.widget.FrameLayout
                         .LayoutParams(-1, -2);
         blp.gravity = android.view.Gravity.BOTTOM;
         frame.addView(replyBar, blp);
+        // 3.348 compose + sort in ring view too
+        // (small icon buttons, top corners).
+        android.widget.Button compose348 =
+                new android.widget.Button(this);
+        compose348.setText("\u270e New");
+        compose348.setContentDescription("New message");
+        compose348.setTextColor(Color.WHITE);
+        // 3.392: opaque + bigger touch target,
+        // brought to front -- transparent glyph
+        // alone read as nothing there.
+        compose348.setBackgroundColor(0xCC222222);
+        compose348.setMinHeight(
+                (int) (48 * getResources()
+                        .getDisplayMetrics().density));
+        compose348.setOnClickListener(v -> {
+            try {
+                StartupGuard.breadcrumb(this,
+                        MessagesViews348.MARKER392
+                        + " ring compose tap");
+            } catch (Throwable ignored) {
+            }
+            android.content.Context dc = dialogContext();
+            if (dc instanceof android.app.Activity) {
+                MessagesViews348.showCompose(
+                        (android.app.Activity) dc, null,
+                        () -> loadConversations());
+            } else {
+                android.widget.Toast.makeText(this,
+                        "Compose could not open here.",
+                        android.widget.Toast.LENGTH_LONG)
+                        .show();
+            }
+        });
+        android.widget.FrameLayout.LayoutParams clp =
+                new android.widget.FrameLayout
+                        .LayoutParams(-2, -2);
+        clp.gravity = android.view.Gravity.TOP
+                | android.view.Gravity.START;
+        frame.addView(compose348, clp);
+        compose348.bringToFront();
+        android.widget.Button sort348 =
+                new android.widget.Button(this);
+        sort348.setText("\u21c5");
+        sort348.setContentDescription("Sort messages");
+        sort348.setTextColor(Color.WHITE);
+        sort348.setBackgroundColor(Color.TRANSPARENT);
+        sort348.setOnClickListener(v -> {
+            android.content.Context dc = dialogContext();
+            if (dc instanceof android.app.Activity) {
+                MessagesViews348.showSortPicker(
+                        (android.app.Activity) dc,
+                        () -> loadConversations());
+            }
+        });
+        android.widget.FrameLayout.LayoutParams slp348 =
+                new android.widget.FrameLayout
+                        .LayoutParams(-2, -2);
+        slp348.gravity = android.view.Gravity.TOP
+                | android.view.Gravity.END;
+        frame.addView(sort348, slp348);
         return frame;
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        if (stackMode374) {
+            RingZoom.setImmersive(
+                    getWindow().getDecorView(),
+                    true);
+            startStackSensors374(this);
+            if (stackPage374 != null) {
+                stackPage374.onPageShown();
+                if (pendingCompose374 != null) {
+                    String[] pc = pendingCompose374;
+                    pendingCompose374 = null;
+                    stackPage374.openCompose(
+                            pc[0], pc[1], pc[2]);
+                }
+            }
+            return;
+        }
         if (loaded && conversations.isEmpty()) {
             loaded = false;
             loadConversations();
@@ -2034,6 +2674,12 @@ public final class MessageRingActivity extends Activity
 
     @Override
     protected void onPause() {
+        if (stackMode374) {
+            stopStackSensors374();
+            if (stackPage374 != null) {
+                stackPage374.onPageHidden();
+            }
+        }
         RingZoom.setImmersive(view, false);
         stopSensors();
         animating = false;
@@ -2042,11 +2688,41 @@ public final class MessageRingActivity extends Activity
 
     @Override
     public void onBackPressed() {
-        if (inThread) {
+        resetMidpoint("back-390");
+        if (stackMode374) {
+            if (stackPage374 == null
+                    || !stackPage374
+                            .onBackPressed()) {
+                exitStack374("back-key");
+            }
+            return;
+        }
+        if (inThread && replyShown) {
+            // 3.396: back from reply side returns
+            // to the inflated log, not the ring.
+            replyShown = false;
+            if (replyBar != null) {
+                replyBar.setVisibility(View.GONE);
+            }
+            resetMidpoint("bubble-reply-back-396");
+            if (view != null) view.invalidate();
+        } else if (inThread) {
             closeThread();
         } else {
             exitToMainRing("back-key");
         }
+    }
+
+    @Override
+    protected void onDestroy() {
+        stopStackSensors374();
+        if (stackPage374 != null) {
+            try {
+                stackPage374.onPageDestroy();
+            } catch (Throwable ignored) {}
+            stackPage374 = null;
+        }
+        super.onDestroy();
     }
 
     /** Back from the messages ring returns to the
@@ -2076,13 +2752,15 @@ public final class MessageRingActivity extends Activity
             // fallback.
             try {
                 if (host != null) {
-                    AppMask.openMainRing(host);
+                    // 3.374: Messages selected.
+                    AppMask.openMainRingMessages374(
+                            host);
                 }
             } catch (Throwable t) {
                 try {
                     if (host != null) {
                         host.startActivity(AppMask
-                                .mainRingIntent(
+                                .mainRingMessagesIntent374(
                                         host));
                     }
                 } catch (Throwable ignored) {
@@ -2091,8 +2769,8 @@ public final class MessageRingActivity extends Activity
             return;
         }
         try {
-            startActivity(
-                    AppMask.mainRingIntent(this));
+            startActivity(AppMask
+                    .mainRingMessagesIntent374(this));
         } catch (Throwable t) {
             StartupGuard.breadcrumb(this,
                     "messages-ring-back-main-3.203 "
@@ -2228,6 +2906,7 @@ public final class MessageRingActivity extends Activity
             relaySyncKicked = true;
             try {
                 ByoSms.syncQuiet(this);
+                SmsGateway386.pollQuiet(this);
                 MmscIms.syncQuiet(this, () -> {
                     StartupGuard.breadcrumb(this,
                             "relay-messages-ring-3.264"
@@ -2238,6 +2917,244 @@ public final class MessageRingActivity extends Activity
                 });
             } catch (Throwable ignored) {
             }
+        }
+    }
+
+    /** 3.396: merge conversations for the same
+     *  contact across sources into one bubble.
+     *  Contact identity from ContactsContract
+     *  phone/email/name when READ_CONTACTS is
+     *  already granted; otherwise normalized
+     *  name / email / phone grouping. Reply road
+     *  follows the most recent message's source,
+     *  with SMS/relay kept as fallback. */
+    private static List<Conversation>
+            groupByContact396(
+                    android.content.Context ctx,
+                    List<Conversation> in) {
+        try {
+            java.util.Map<String, String> byPhone =
+                    new java.util.HashMap<>();
+            java.util.Map<String, String> byEmail =
+                    new java.util.HashMap<>();
+            java.util.Map<String, String> byName =
+                    new java.util.HashMap<>();
+            java.util.Map<String, String> names =
+                    new java.util.HashMap<>();
+            boolean canRead = Build.VERSION.SDK_INT
+                    < 23 || ctx.checkSelfPermission(
+                            Manifest.permission
+                                    .READ_CONTACTS)
+                            == PackageManager
+                                    .PERMISSION_GRANTED;
+            if (canRead) {
+                Cursor c = null;
+                try {
+                    c = ctx.getContentResolver().query(
+                            android.provider
+                                    .ContactsContract
+                                    .CommonDataKinds
+                                    .Phone.CONTENT_URI,
+                            new String[]{
+                                    android.provider
+                                            .ContactsContract
+                                            .CommonDataKinds
+                                            .Phone.CONTACT_ID,
+                                    android.provider
+                                            .ContactsContract
+                                            .CommonDataKinds
+                                            .Phone.DISPLAY_NAME,
+                                    android.provider
+                                            .ContactsContract
+                                            .CommonDataKinds
+                                            .Phone.NUMBER},
+                            null, null, null);
+                    int rows = 0;
+                    while (c != null && c.moveToNext()
+                            && rows++ < 5000) {
+                        String id = c.getString(0);
+                        String nm = c.getString(1);
+                        String ph = BubbleRing396
+                                .phoneKey(c.getString(2));
+                        if (id == null) continue;
+                        if (!ph.isEmpty()) {
+                            byPhone.put(ph, id);
+                        }
+                        if (nm != null) {
+                            byName.put(BubbleRing396
+                                    .normalizeName(nm),
+                                    id);
+                            names.put(id, nm);
+                        }
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    if (c != null) {
+                        try { c.close(); }
+                        catch (Throwable ignored) {}
+                    }
+                }
+                c = null;
+                try {
+                    c = ctx.getContentResolver().query(
+                            android.provider
+                                    .ContactsContract
+                                    .CommonDataKinds
+                                    .Email.CONTENT_URI,
+                            new String[]{
+                                    android.provider
+                                            .ContactsContract
+                                            .CommonDataKinds
+                                            .Email.CONTACT_ID,
+                                    android.provider
+                                            .ContactsContract
+                                            .CommonDataKinds
+                                            .Email.DISPLAY_NAME,
+                                    android.provider
+                                            .ContactsContract
+                                            .CommonDataKinds
+                                            .Email.ADDRESS},
+                            null, null, null);
+                    int rows = 0;
+                    while (c != null && c.moveToNext()
+                            && rows++ < 5000) {
+                        String id = c.getString(0);
+                        String nm = c.getString(1);
+                        String em = BubbleRing396
+                                .emailOf(c.getString(2));
+                        if (id == null) continue;
+                        if (!em.isEmpty()) {
+                            byEmail.put(em, id);
+                        }
+                        if (nm != null) {
+                            byName.put(BubbleRing396
+                                    .normalizeName(nm),
+                                    id);
+                            names.put(id, nm);
+                        }
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    if (c != null) {
+                        try { c.close(); }
+                        catch (Throwable ignored) {}
+                    }
+                }
+            }
+            java.util.LinkedHashMap<String,
+                    Conversation> out =
+                    new java.util.LinkedHashMap<>();
+            int merged = 0;
+            for (Conversation conv : in) {
+                String contactId = null;
+                String em = BubbleRing396.emailOf(
+                        conv.address);
+                if (em.isEmpty()) {
+                    em = BubbleRing396.emailOf(
+                            conv.displayName);
+                }
+                String ph = BubbleRing396.phoneKey(
+                        conv.address);
+                if (!em.isEmpty()) {
+                    contactId = byEmail.get(em);
+                }
+                if (contactId == null
+                        && !ph.isEmpty()) {
+                    contactId = byPhone.get(ph);
+                }
+                if (contactId == null
+                        && conv.displayName != null) {
+                    contactId = byName.get(
+                            BubbleRing396
+                                    .normalizeName(
+                                            conv.displayName));
+                }
+                String key = BubbleRing396.groupKey(
+                        contactId, conv.displayName,
+                        conv.address);
+                Conversation found = out.get(key);
+                if (found == null) {
+                    if (contactId != null
+                            && names.get(contactId)
+                                    != null) {
+                        conv.displayName =
+                                names.get(contactId);
+                    }
+                    if (conv.sources396.isEmpty()) {
+                        conv.sources396.add(
+                                BubbleRing396
+                                        .sourceLabel(
+                                                conv.sourcePkg,
+                                                null,
+                                                conv.origin));
+                    }
+                    out.put(key, conv);
+                } else {
+                    merged++;
+                    found.messages.addAll(
+                            conv.messages);
+                    found.sources396.addAll(
+                            conv.sources396);
+                    if (found.sources396.isEmpty()) {
+                        found.sources396.add(
+                                BubbleRing396
+                                        .sourceLabel(
+                                                conv.sourcePkg,
+                                                null,
+                                                conv.origin));
+                    }
+                    if (found.smsAddress396 == null) {
+                        found.smsAddress396 =
+                                conv.smsAddress396;
+                    }
+                    if (found.relayKind == null
+                            && conv.relayKind != null) {
+                        found.relayKind =
+                                conv.relayKind;
+                        found.relayTo = conv.relayTo;
+                    }
+                    if (conv.latestDateMs
+                            >= found.latestDateMs) {
+                        found.latestDateMs =
+                                conv.latestDateMs;
+                        found.latestBody =
+                                conv.latestBody;
+                        // Reply via most recent
+                        // source, in place.
+                        found.replyVia396 =
+                                conv.replyVia396;
+                        found.notifKey396 =
+                                conv.notifKey396;
+                        if (conv.sourcePkg != null) {
+                            found.sourcePkg =
+                                    conv.sourcePkg;
+                        }
+                    }
+                    if (found.displayName == null) {
+                        found.displayName =
+                                conv.displayName;
+                    }
+                }
+            }
+            List<Conversation> result =
+                    new ArrayList<>(out.values());
+            for (Conversation conv : result) {
+                Collections.sort(conv.messages,
+                        (a, b) -> Long.compare(
+                                a.dateMs, b.dateMs));
+            }
+            StartupGuard.breadcrumb(ctx,
+                    BubbleRing396.MARKER
+                            + " group-by-contact in="
+                            + in.size() + " bubbles="
+                            + result.size()
+                            + " merged=" + merged);
+            return result;
+        } catch (Throwable t) {
+            StartupGuard.breadcrumb(ctx,
+                    BubbleRing396.MARKER
+                            + " group failed " + t);
+            return in;
         }
     }
 
@@ -2441,6 +3358,8 @@ public final class MessageRingActivity extends Activity
                         ? "Picture/group message" : sub;
                 m.dateMs = cursor.getLong(2) * 1000L;
                 m.sent = cursor.getInt(3) == 2;
+                m.appKey390 = "mms";
+                m.contact390 = "MMS";
                 conv.messages.add(m);
                 if (m.dateMs >= conv.latestDateMs) {
                     conv.latestDateMs = m.dateMs;
@@ -2507,6 +3426,13 @@ public final class MessageRingActivity extends Activity
                         ? "" : stored.body;
                 m.dateMs = stored.time;
                 m.sent = stored.mine;
+                m.appKey390 = kind;
+                m.contact390 = from;
+                if (SmsGateway386.KIND
+                        .equals(kind)) {
+                    m.status386 = SmsGateway386
+                            .bubbleStatus(stored);
+                }
                 conv.messages.add(m);
                 if (m.dateMs >= conv.latestDateMs) {
                     conv.latestDateMs = m.dateMs;
@@ -2567,6 +3493,9 @@ public final class MessageRingActivity extends Activity
                         ? "" : entry.body;
                 m.dateMs = entry.time;
                 m.sent = entry.mine;
+                m.appKey390 = "byo-sms";
+                m.contact390 = who;
+                m.address390 = who;
                 conv.messages.add(m);
                 if (m.dateMs >= conv.latestDateMs) {
                     conv.latestDateMs = m.dateMs;
@@ -2623,6 +3552,12 @@ public final class MessageRingActivity extends Activity
                     conv.address = who;
                     conv.displayName = who;
                     conv.sourcePkg = e.pkg;
+                    conv.notifKey396 = e.key;
+                    conv.replyVia396 = "notif";
+                    conv.sources396.add(BubbleRing396
+                            .sourceLabel(e.pkg,
+                                    e.category,
+                                    null));
                     conv.origin = FinderFiles.originFor(
                             "app:" + e.pkg + ":" + who,
                             (e.f11app == null ? "" : e.f11app)
@@ -2634,6 +3569,13 @@ public final class MessageRingActivity extends Activity
                 m.body = e.text == null ? "" : e.text;
                 m.dateMs = e.time;
                 m.sent = false;
+                m.appKey390 = e.pkg;
+                m.contact390 = who;
+                m.notifKey396 = e.key;
+                m.source396 = BubbleRing396
+                        .sourceLabel(e.pkg,
+                                e.category, null);
+                conv.notifKey396 = e.key;
                 conv.messages.add(m);
                 if (m.dateMs >= conv.latestDateMs) {
                     conv.latestDateMs = m.dateMs;
@@ -2708,6 +3650,9 @@ public final class MessageRingActivity extends Activity
                     conv.address = address;
                     conv.threadId = threadId;
                     conv.origin = FinderFiles.ORIGIN_SMS;
+                    conv.smsAddress396 = address;
+                    conv.replyVia396 = "sms";
+                    conv.sources396.add("SMS");
                     conv.sourcePkg = defaultSmsPackage(ctx);
                     conv.displayName =
                             contactName(ctx, address);
@@ -2718,6 +3663,9 @@ public final class MessageRingActivity extends Activity
                 Message m = new Message();
                 m.body = body == null ? "" : body;
                 m.dateMs = date;
+                m.appKey390 = "sms";
+                m.contact390 = address;
+                m.address390 = address;
                 m.sent = type
                         == Telephony.Sms.MESSAGE_TYPE_SENT
                         || type == Telephony.Sms
@@ -2816,20 +3764,22 @@ public final class MessageRingActivity extends Activity
         stillness.reset();
         lastRoll = Float.NaN;
         lastPitchRaw = Float.NaN;
+        // 3.351 (Tim): leaving a thread is a
+        // back road -- baseline due leave+1s;
+        // entering a thread keeps entry+1.5s.
+        long delay351 = 0L; // 3.365 instant, no wait
         if (depthStepper != null) {
-            // 3.236 (Tim): baseline set to 0
-            // after 2 seconds entering each
-            // menu -- thread enter/leave too.
             depthStepper.resetZeroForFractionDelayed(
-                    BASELINE_FRACTION, RingZoom.baselineDelayMs(),
+                    BASELINE_FRACTION, delay351,
                     SystemClock.uptimeMillis());
         }
         if (height != null) height.resetMidpoint();
         recalibratePitch();
         StartupGuard.breadcrumb(this,
                 "pressure-midpoint-3.236 messages "
-                        + reason + " delayMs="
-                        + RingZoom.baselineDelayMs());
+                        + RingZoom.baselineBackMarker351()
+                        + " " + reason + " delayMs="
+                        + delay351);
     }
 
     private void recalibratePitch() {
@@ -2915,7 +3865,7 @@ public final class MessageRingActivity extends Activity
         // 3.236: messages ring open also waits
         // 2s before capturing the midpoint.
         depthStepper.resetZeroForFractionDelayed(
-                BASELINE_FRACTION, RingZoom.baselineDelayMs(),
+                BASELINE_FRACTION, 0L,
                 SystemClock.uptimeMillis());
         StartupGuard.breadcrumb(this,
                 "pressure-midpoint-3.193 messages"
@@ -3309,6 +4259,10 @@ public final class MessageRingActivity extends Activity
         if (Math.abs(depthFloat - depthShown) < 0.002f) {
             depthShown = depthFloat;
         }
+        if (bubbleOn396()) {
+            bubbleStep396(dt);
+            return;
+        }
         if (inThread && threadIndex >= 0
                 && threadIndex < conversations.size()) {
             int count = conversations.get(threadIndex)
@@ -3515,6 +4469,124 @@ public final class MessageRingActivity extends Activity
         }
     }
 
+    /** 3.396 bubble interaction: tilt L/R moves
+     *  through conversations (ring) and messages
+     *  (inflated log); pull forward inflates /
+     *  flips to reply side; push back deflates /
+     *  exits. Pressure bands reuse the existing
+     *  armed 80% open / below-24% back gates. */
+    private void bubbleStep396(float dt) {
+        float fraction = currentFraction();
+        if (midpointZone(fraction)) {
+            bandsArmed = true;
+        }
+        float rollDelta = Float.isNaN(baseRoll)
+                || Float.isNaN(smoothRoll) ? 0f
+                : smoothRoll - baseRoll;
+        float vel = BubbleRing396.rollVelocity(
+                rollDelta);
+        long now = SystemClock.uptimeMillis();
+        boolean zeroing = depthStepper != null
+                && depthStepper.zeroing();
+        if (inThread && threadIndex >= 0
+                && threadIndex < conversations.size()) {
+            int count = conversations.get(threadIndex)
+                    .messages.size();
+            if (!replyShown && vel != 0f) {
+                focusTarget = clampFocus(
+                        focusTarget + vel * dt, count);
+            }
+            if (vel == 0f) {
+                float nearest = Math.round(focusTarget);
+                if (Math.abs(nearest - focusTarget)
+                        < 0.18f) {
+                    focusTarget += (nearest
+                            - focusTarget)
+                            * Math.min(1f, dt * 6f);
+                }
+            }
+            focus += (focusTarget - focus)
+                    * RingZoom.smoothFactor(
+                            Math.max(1L,
+                                    (long) (dt * 1000f)),
+                            90f);
+            if (Math.abs(focusTarget - focus)
+                    < 0.001f) {
+                focus = focusTarget;
+            }
+            // Pull forward again: flip to reply
+            // side (most recent + reply + keyboard).
+            updateReplyKeyboard();
+            // Push back deflates to the bubble ring.
+            if (bandsArmed && !zeroing
+                    && ringBackReadyFraction(fraction)
+                    && !replyShown) {
+                if (threadExitSinceMs < 0) {
+                    threadExitSinceMs = now;
+                } else if (now - threadExitSinceMs
+                        >= 500L) {
+                    threadExitSinceMs = -1;
+                    closeThread();
+                }
+            } else {
+                threadExitSinceMs = -1;
+            }
+            return;
+        }
+        // Bubble ring: tilt L/R rotates bubbles.
+        int items = ringItemCount(
+                conversations.size());
+        if (vel != 0f) {
+            ringTarget += vel * dt;
+        } else {
+            float nearest = Math.round(ringTarget);
+            ringTarget += (nearest - ringTarget)
+                    * RingZoom.smoothFactor(
+                            Math.max(1L,
+                                    (long) (dt * 1000f)),
+                            180f);
+        }
+        ringFocus += (ringTarget - ringFocus)
+                * RingZoom.smoothFactor(
+                        Math.max(1L,
+                                (long) (dt * 1000f)),
+                        90f);
+        if (Math.abs(ringTarget - ringFocus)
+                < 0.001f) {
+            ringFocus = ringTarget;
+        }
+        if (items > 0
+                && Math.abs(ringTarget) > items * 4f) {
+            float shift = (float) Math.floor(
+                    ringTarget / items) * items;
+            ringTarget -= shift;
+            ringFocus -= shift;
+        }
+        // Pull forward inflates selected bubble
+        // into its message log; push back exits.
+        if (ringOpenGate.update(bandsArmed && !zeroing
+                        && ringOpenReadyFraction(
+                                fraction),
+                now, BAND_SUSTAIN_MS)) {
+            ringBackGate.reset();
+            StartupGuard.breadcrumb(this,
+                    BubbleRing396.MARKER
+                            + " inflate fraction="
+                            + String.format(
+                                    java.util.Locale.US,
+                                    "%.2f", fraction));
+            openThread(focusedIndex(ringTarget,
+                    items));
+        } else if (ringBackGate.update(bandsArmed
+                        && !zeroing
+                        && ringBackReadyFraction(
+                                fraction),
+                now, BAND_SUSTAIN_MS)) {
+            ringOpenGate.reset();
+            exitToMainRing("bubble-pressure-back");
+        }
+    }
+
     private void updateReplyKeyboard() {
         float fraction = currentFraction();
         boolean show = replyKeyboardNext(replyShown,
@@ -3526,6 +4598,31 @@ public final class MessageRingActivity extends Activity
         replyShown = show;
         replyBar.setVisibility(show ? View.VISIBLE
                 : View.GONE);
+        // 3.396 reply side shows most recent.
+        try {
+            if (bubbleRecent396 != null) {
+                boolean bub = show && bubbleOn396()
+                        && threadIndex >= 0
+                        && threadIndex
+                                < conversations.size();
+                bubbleRecent396.setVisibility(bub
+                        ? View.VISIBLE : View.GONE);
+                if (bub) {
+                    Conversation bc = conversations
+                            .get(threadIndex);
+                    String latest = bc.latestBody == null
+                            ? "" : bc.latestBody;
+                    bubbleRecent396.setText(
+                            folderLabel(bc.displayName,
+                                    bc.address)
+                            + "\n" + latest);
+                    replyInput.setHint("Reply\u2026");
+                    replyInput.setHintTextColor(
+                            Color.GRAY);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
         try {
             android.view.inputmethod.InputMethodManager
                     imm = (android.view.inputmethod
@@ -3589,11 +4686,66 @@ public final class MessageRingActivity extends Activity
         return out;
     }
 
+
+    /** 3.390 marker. */
+    public static String removeAllMarker390() {
+        return "ring-remove-all-3.390";
+    }
+
+    private static String deletedKey390(Message m) {
+        String body = m.body == null ? "" : m.body;
+        return m.dateMs + "|"
+                + (m.appKey390 == null ? "" : m.appKey390)
+                + "|" + (m.contact390 == null ? ""
+                        : m.contact390)
+                + "|" + (m.address390 == null ? ""
+                        : m.address390)
+                + "|" + body.hashCode();
+    }
+
+    private static void filterRemoved390(
+            android.content.Context ctx,
+            List<Conversation> result) {
+        try {
+            android.content.SharedPreferences prefs =
+                    ctx.getSharedPreferences(
+                            "control_prefs",
+                            android.content.Context
+                                    .MODE_PRIVATE);
+            long clearedAt = prefs.getLong(
+                    "ring_messages_cleared_at_390", 0L);
+            java.util.Set<String> deleted =
+                    prefs.getStringSet(
+                            "messages_deleted_keys", null);
+            if (clearedAt <= 0 && (deleted == null
+                    || deleted.isEmpty())) {
+                return;
+            }
+            for (Conversation c : result) {
+                c.messages.removeIf(m ->
+                        (clearedAt > 0
+                                && m.dateMs <= clearedAt)
+                        || (deleted != null
+                                && deleted.contains(
+                                        deletedKey390(m))));
+                if (!c.messages.isEmpty()) {
+                    Message last = c.messages.get(
+                            c.messages.size() - 1);
+                    c.latestDateMs = last.dateMs;
+                    c.latestBody = last.body;
+                }
+            }
+            result.removeIf(c -> c.messages.isEmpty());
+        } catch (Throwable ignored) {
+        }
+    }
+
     /** Options menu: remove ALL messages
      *  (3.234, Tim). Exact-count confirm;
      *  provider rows deleted only when Control
      *  is default SMS app, refusal reported. */
     private void confirmRemoveAllMessages() {
+        resetMidpoint("remove-all-confirm-390");
         final int total = totalMessages();
         final int threads = conversations.size();
         try {
@@ -3604,33 +4756,98 @@ public final class MessageRingActivity extends Activity
                             + total + " message(s) in "
                             + threads
                             + " conversation(s)?\n\n"
-                            + "SMS/MMS provider rows are "
-                            + "deleted only if Control "
-                            + "is the default SMS app; "
-                            + "that part can't be "
-                            + "undone.")
+                            + "Every source is cleared: "
+                            + "texts, app messages, "
+                            + "Control-number and "
+                            + "gateway mail. SMS/MMS "
+                            + "provider rows are deleted "
+                            + "only if Control is the "
+                            + "default SMS app; either "
+                            + "way they stay removed in "
+                            + "Control. Can't be undone.")
                     .setPositiveButton("Remove all",
                             (d, w) ->
                                     removeAllMessages())
-                    .setNegativeButton("Cancel", null)
+                    .setNegativeButton("Cancel",
+                            (d, w) -> resetMidpoint(
+                                    "remove-all-cancel-390"))
                     .show();
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            android.widget.Toast.makeText(this,
+                    "Remove all failed to open: " + t,
+                    android.widget.Toast.LENGTH_LONG)
+                    .show();
+            resetMidpoint("remove-all-open-failed-390");
         }
     }
 
     private void removeAllMessages() {
+        resetMidpoint("remove-all-start-390");
+        // Snapshot identities before clearing stores.
+        final List<Conversation> snapshot =
+                new ArrayList<>(conversations);
         new Thread(() -> {
-            String result;
+            int hidden = 0;
+            int feed = 0;
+            int relay = 0;
+            int byo = 0;
+            String providerNote;
+            try {
+                android.content.SharedPreferences prefs =
+                        getSharedPreferences(
+                                "control_prefs",
+                                MODE_PRIVATE);
+                java.util.Set<String> deleted =
+                        new java.util.HashSet<>();
+                java.util.Set<String> existing =
+                        prefs.getStringSet(
+                                "messages_deleted_keys",
+                                null);
+                if (existing != null) {
+                    deleted.addAll(existing);
+                }
+                for (Conversation c : snapshot) {
+                    for (Message m : c.messages) {
+                        if (deleted.add(
+                                deletedKey390(m))) {
+                            hidden++;
+                        }
+                    }
+                }
+                long now = System.currentTimeMillis();
+                prefs.edit()
+                        .putStringSet(
+                                "messages_deleted_keys",
+                                deleted)
+                        .putLong(
+                                "ring_messages_cleared_at_390",
+                                now)
+                        .commit();
+            } catch (Throwable t) {
+                providerNote = "tombstone failed: " + t;
+                finishRemoveAll390(providerNote);
+                return;
+            }
+            try {
+                feed = NotificationFeedStore
+                        .count(this);
+                NotificationFeedStore.clear(this);
+            } catch (Throwable ignored) {
+            }
+            try {
+                relay = MmscIms
+                        .clearStoredMessages390(this);
+            } catch (Throwable ignored) {
+            }
+            try {
+                byo = ByoSms.clearEntries390(this);
+            } catch (Throwable ignored) {
+            }
             try {
                 String def = Telephony.Sms
                         .getDefaultSmsPackage(this);
-                if (def == null || !def.equals(
+                if (def != null && def.equals(
                         getPackageName())) {
-                    result = "Control is not the "
-                            + "default SMS app, so "
-                            + "provider messages "
-                            + "can't be removed";
-                } else {
                     int n = getContentResolver()
                             .delete(Telephony.Sms
                                     .CONTENT_URI,
@@ -3639,35 +4856,56 @@ public final class MessageRingActivity extends Activity
                             .delete(Telephony.Mms
                                     .CONTENT_URI,
                                     null, null);
-                    result = "Removed " + (n + m)
-                            + " message(s)";
+                    providerNote = (n + m)
+                            + " provider row(s) deleted";
+                } else {
+                    providerNote = "provider rows kept "
+                            + "on phone (not default SMS "
+                            + "app), removed in Control";
                 }
             } catch (Throwable t) {
-                result = "Remove refused: " + t;
+                providerNote = "provider delete "
+                        + "refused: " + t
+                        + "; removed in Control";
             }
-            preloadCache = null;
-            preloadMs = 0L;
-            final String msg = result;
-            uiThread(() -> {
-                try {
-                    android.widget.Toast.makeText(
-                            this, msg,
-                            android.widget.Toast
-                                    .LENGTH_LONG)
-                            .show();
-                } catch (Throwable ignored) {
-                }
-                inThread = false;
-                threadIndex = -1;
-                ringFocus = 0f;
-                ringTarget = 0f;
-                loadConversations();
-            });
+            StartupGuard.breadcrumb(this,
+                    "ring-remove-all-3.390 hidden="
+                            + hidden + " feed=" + feed
+                            + " relay=" + relay
+                            + " byo=" + byo);
+            finishRemoveAll390("Removed all messages: "
+                    + hidden + " hidden, " + feed
+                    + " app, " + relay + " Control, "
+                    + byo + " your-number; "
+                    + providerNote);
         }, "ring-remove-all").start();
+    }
+
+    private void finishRemoveAll390(String msg) {
+        preloadCache = null;
+        preloadMs = 0L;
+        uiThread(() -> {
+            try {
+                android.widget.Toast.makeText(
+                        this, msg,
+                        android.widget.Toast
+                                .LENGTH_LONG)
+                        .show();
+            } catch (Throwable ignored) {
+            }
+            inThread = false;
+            threadIndex = -1;
+            ringFocus = 0f;
+            ringTarget = 0f;
+            conversations.clear();
+            resetMidpoint("remove-all-done-390");
+            loadConversations();
+        });
     }
 
     private void confirmRingDelete(String what,
             Runnable go) {
+        resetMidpoint("delete-confirm-390");
         try {
             new android.app.AlertDialog.Builder(
                             dialogContext())
@@ -3677,8 +4915,14 @@ public final class MessageRingActivity extends Activity
                             + "provider. This can't "
                             + "be undone.")
                     .setPositiveButton("Delete",
-                            (d, w) -> go.run())
-                    .setNegativeButton("Cancel", null)
+                            (d, w) -> {
+                                resetMidpoint(
+                                        "delete-go-390");
+                                go.run();
+                            })
+                    .setNegativeButton("Cancel",
+                            (d, w) -> resetMidpoint(
+                                    "delete-cancel-390"))
                     .show();
         } catch (Throwable ignored) {
         }
@@ -3728,13 +4972,7 @@ public final class MessageRingActivity extends Activity
                                 "No number to call";
                         break;
                     }
-                    startActivity(new android.content
-                            .Intent(android.content
-                                    .Intent
-                                    .ACTION_DIAL,
-                                    android.net.Uri
-                                            .parse("tel:"
-                                                    + addr)));
+                    android.widget.Toast.makeText(this, Dialer353.placeCallDirect(this, addr), 1).show();
                     break;
                 case 1: // Reply
                     replyShown = true;
@@ -3853,6 +5091,65 @@ public final class MessageRingActivity extends Activity
             }
             String addr = conv.address == null
                     ? "" : conv.address.trim();
+            // 3.396 respond within: app/email
+            // bubbles reply through the held
+            // notification reply action (Messenger,
+            // Gmail, WhatsApp, ...) without leaving
+            // Messages. Expired action falls through
+            // to relay/SMS roads below, said honestly.
+            if ("notif".equals(conv.replyVia396)
+                    && conv.notifKey396 != null) {
+                try {
+                    NotificationReplyActions
+                            .refreshFromActive();
+                    NotificationReplyActions.Held held =
+                            NotificationReplyActions
+                                    .getReply(
+                                            conv.notifKey396);
+                    if (held != null
+                            && held.hasReplyAction()) {
+                        String res =
+                                NotificationReplyActions
+                                        .send(this, held,
+                                                body);
+                        Message nm = new Message();
+                        nm.body = body;
+                        nm.dateMs = System
+                                .currentTimeMillis();
+                        nm.sent = true;
+                        nm.source396 = "Reply";
+                        conv.messages.add(nm);
+                        conv.latestBody = body;
+                        conv.latestDateMs = nm.dateMs;
+                        focus = focusTarget =
+                                conv.messages.size() - 1;
+                        statusText = res == null
+                                ? "Reply sent in place"
+                                : res;
+                        StartupGuard.breadcrumb(this,
+                                BubbleRing396.MARKER
+                                        + " notif-reply "
+                                        + statusText);
+                        if (view != null) {
+                            view.invalidate();
+                        }
+                        return;
+                    }
+                    statusText = "App reply expired; "
+                            + "trying SMS/relay road";
+                } catch (Throwable t) {
+                    statusText = "App reply failed: "
+                            + t;
+                }
+            }
+            // 3.396 merged bubble: SMS road uses the
+            // contact's SMS address even when the
+            // bubble label is a name/email.
+            if (conv.relayKind == null
+                    && conv.smsAddress396 != null
+                    && !conv.smsAddress396.isEmpty()) {
+                addr = conv.smsAddress396.trim();
+            }
             // 3.264: Control-number / BYO folders
             // reply over the relay that delivered
             // them; a 5-digit Control number or SIP
@@ -3871,7 +5168,38 @@ public final class MessageRingActivity extends Activity
                 conv.latestDateMs = m.dateMs;
                 focus = focusTarget =
                         conv.messages.size() - 1;
-                if ("byo".equals(conv.relayKind)) {
+                if (SmsGateway386.KIND
+                        .equals(conv.relayKind)) {
+                    // 3.386: gateway thread
+                    // replies via sms_out even
+                    // if service returned,
+                    // unless mode Off/module
+                    // off -> carrier SMS road.
+                    if (SmsGateway386.shouldUse(
+                            this, to, true)) {
+                        SmsGateway386.send(this,
+                                to, body,
+                                result -> uiThread(
+                                        () -> {
+                            statusText = result;
+                            if (view != null) {
+                                view.invalidate();
+                            }
+                        }));
+                    } else {
+                        android.telephony
+                                .SmsManager sms386 =
+                                android.telephony
+                                        .SmsManager
+                                        .getDefault();
+                        sms386.sendMultipartTextMessage(
+                                to, null,
+                                sms386.divideMessage(
+                                        body),
+                                null, null);
+                        statusText = "Text sent";
+                    }
+                } else if ("byo".equals(conv.relayKind)) {
                     ByoSms.send(this, to, body,
                             new ByoSms.Cb<String>() {
                         @Override
@@ -3917,7 +5245,58 @@ public final class MessageRingActivity extends Activity
             boolean phoneLike = addr.matches(
                     "[+0-9][0-9 ()-]{4,}");
             if (!phoneLike) {
-                statusText = "Reply not available here";
+                // 3.348 injected reply handler
+                // (debuggable repack only), else
+                // honest no-road status.
+                if (conv.sourcePkg != null
+                        && MessagesViews348
+                                .injectedHandlerArmed(
+                                        this,
+                                        conv.sourcePkg)) {
+                    MessagesViews348.sendInjectedReply(
+                            this, conv.sourcePkg, addr,
+                            body, (ok, msg) ->
+                                    uiThread(() -> {
+                        statusText = msg;
+                        if (view != null) {
+                            view.invalidate();
+                        }
+                    }));
+                    statusText = "Sending via "
+                            + "injected handler…";
+                } else {
+                    statusText = "Reply not available"
+                            + " here (not a debuggable"
+                            + " repack, no notification"
+                            + " reply)";
+                }
+                if (view != null) view.invalidate();
+                return;
+            }
+            if (SmsGateway386.shouldUse(this,
+                    addr, SmsGateway386
+                            .isGatewayThread(this,
+                                    addr))) {
+                Message gm = new Message();
+                gm.body = body;
+                gm.dateMs = System
+                        .currentTimeMillis();
+                gm.sent = true;
+                gm.status386 = "SMS via "
+                        + "gateway · sending";
+                conv.messages.add(gm);
+                conv.latestBody = body;
+                conv.latestDateMs = gm.dateMs;
+                focus = focusTarget =
+                        conv.messages.size() - 1;
+                SmsGateway386.send(this, addr,
+                        body, result -> uiThread(
+                                () -> {
+                    statusText = result;
+                    if (view != null) {
+                        view.invalidate();
+                    }
+                }));
                 if (view != null) view.invalidate();
                 return;
             }
@@ -3973,6 +5352,11 @@ public final class MessageRingActivity extends Activity
         private float pillCx289 = Float.NaN;
         private long pillLastMs289;
         private float scrollVel;
+        // 3.396 end-of-conversation buttons.
+        private final RectF bubbleDeleteRect396 =
+                new RectF();
+        private final RectF bubbleArchiveRect396 =
+                new RectF();
         private boolean dragged;
         private boolean longPressFired;
         private final Runnable longPressRun =
@@ -3997,6 +5381,21 @@ public final class MessageRingActivity extends Activity
         protected void onDraw(Canvas canvas) {
             try {
                 canvas.drawColor(Color.BLACK);
+                if (bubbleOn396()) {
+                    if (inThread && threadIndex >= 0
+                            && threadIndex
+                                    < conversations
+                                            .size()) {
+                        drawBubbleLog396(canvas);
+                    } else {
+                        drawBubbleRing396(canvas);
+                    }
+                    if (depthStepper != null
+                            && depthStepper.zeroing()) {
+                        postInvalidateOnAnimation();
+                    }
+                    return;
+                }
                 if (inThread && threadIndex >= 0
                         && threadIndex
                                 < conversations.size()) {
@@ -4730,6 +6129,395 @@ public final class MessageRingActivity extends Activity
             text.setColor(Color.WHITE);
         }
 
+
+        // -- 3.396 holographic bubble ring --
+
+        private void drawBubbleShape396(
+                Canvas canvas, float cx, float cy,
+                float w, float h, int color,
+                int alpha, boolean focused) {
+            float r = h / 2f;
+            // Translucent holographic fill.
+            fill.setStyle(Paint.Style.FILL);
+            fill.setColor(color);
+            fill.setAlpha(Math.min(alpha,
+                    focused ? 64 : 40));
+            rect.set(cx - w / 2f, cy - h / 2f,
+                    cx + w / 2f, cy + h / 2f);
+            canvas.drawRoundRect(rect, r, r, fill);
+            // Tail pointing down-left.
+            android.graphics.Path tail =
+                    new android.graphics.Path();
+            tail.moveTo(cx - w * 0.18f,
+                    cy + h * 0.42f);
+            tail.lineTo(cx - w * 0.34f,
+                    cy + h * 0.72f);
+            tail.lineTo(cx - w * 0.02f,
+                    cy + h * 0.48f);
+            tail.close();
+            canvas.drawPath(tail, fill);
+            // Rim + inner echo (depth layers).
+            stroke.setStyle(Paint.Style.STROKE);
+            for (int layer = 2; layer >= 0; layer--) {
+                float inset = layer * dp(3f);
+                stroke.setColor(color);
+                stroke.setAlpha(Math.max(30,
+                        alpha - layer * 70));
+                stroke.setStrokeWidth(dp(
+                        focused && layer == 0
+                                ? 2.4f : 1.4f));
+                rect.set(cx - w / 2f + inset,
+                        cy - h / 2f + inset,
+                        cx + w / 2f - inset,
+                        cy + h / 2f - inset);
+                canvas.drawRoundRect(rect,
+                        Math.max(1f, r - inset),
+                        Math.max(1f, r - inset),
+                        stroke);
+            }
+            // Highlight sheen.
+            fill.setColor(Color.WHITE);
+            fill.setAlpha(Math.min(alpha, 46));
+            rect.set(cx - w * 0.34f, cy - h * 0.38f,
+                    cx + w * 0.10f, cy - h * 0.10f);
+            canvas.drawOval(rect, fill);
+        }
+
+        private void drawBubbleText396(
+                Canvas canvas, String name,
+                String snippet, String meta,
+                float cx, float cy, float w,
+                float h, int alpha, boolean focused) {
+            text.setTextAlign(Paint.Align.CENTER);
+            float nameSize = Math.max(dp(11f),
+                    h * 0.20f);
+            text.setTextSize(nameSize);
+            text.setFakeBoldText(true);
+            text.setColor(Color.WHITE);
+            text.setAlpha(alpha);
+            int chars = Math.max(8,
+                    (int) (w / (nameSize * 0.58f)));
+            java.util.List<String> nameLines =
+                    BubbleRing396.wrap(
+                            name == null ? "" : name,
+                            chars, 1);
+            if (!nameLines.isEmpty()) {
+                canvas.drawText(nameLines.get(0),
+                        cx, cy - h * 0.16f, text);
+            }
+            text.setFakeBoldText(false);
+            float bodySize = Math.max(dp(10f),
+                    h * 0.155f);
+            text.setTextSize(bodySize);
+            text.setAlpha(Math.min(alpha, 220));
+            int bchars = Math.max(10,
+                    (int) (w * 0.86f
+                            / (bodySize * 0.52f)));
+            java.util.List<String> lines =
+                    BubbleRing396.wrap(
+                            snippet == null ? ""
+                                    : snippet,
+                            bchars, focused ? 3 : 2);
+            float y = cy + h * 0.04f;
+            for (String line : lines) {
+                canvas.drawText(line, cx, y, text);
+                y += bodySize * 1.18f;
+            }
+            if (meta != null && !meta.isEmpty()) {
+                text.setTextSize(Math.max(dp(9f),
+                        h * 0.12f));
+                text.setColor(0xFF9FE8FF);
+                text.setAlpha(Math.min(alpha, 200));
+                canvas.drawText(meta, cx,
+                        cy + h * 0.40f, text);
+            }
+        }
+
+        private void drawBubbleRing396(
+                Canvas canvas) {
+            int convCount = conversations.size();
+            int count = ringItemCount(convCount);
+            float cx = getWidth() / 2f;
+            float cy = getHeight() / 2f;
+            if (convCount == 0) {
+                float w = Math.min(getWidth(),
+                        getHeight()) * 0.72f;
+                drawBubbleShape396(canvas, cx,
+                        getHeight() * 0.36f, w,
+                        w * 0.52f, 0xFF35E0FF, 255,
+                        true);
+                drawBubbleText396(canvas,
+                        statusText.isEmpty()
+                                ? "No messages"
+                                : statusText,
+                        "All apps + email land here",
+                        "", cx, getHeight() * 0.36f,
+                        w, w * 0.52f, 255, true);
+                drawBubbleShape396(canvas, cx,
+                        getHeight() * 0.74f, w,
+                        w * 0.52f, 0xFF7C6CFF, 220,
+                        false);
+                drawBubbleText396(canvas,
+                        "Open all messages", "", "",
+                        cx, getHeight() * 0.74f, w,
+                        w * 0.52f, 220, false);
+                return;
+            }
+            float rx = getWidth() * 0.32f;
+            float ry = getHeight() * 0.34f;
+            float inflate = BubbleRing396
+                    .inflateProgress(currentFraction());
+            Integer[] order = new Integer[count];
+            for (int i = 0; i < count; i++) {
+                order[i] = i;
+            }
+            java.util.Arrays.sort(order, (a, b) -> {
+                double da = Math.abs(Math.atan2(
+                        Math.sin(ringAngle(a,
+                                ringFocus, count)),
+                        Math.cos(ringAngle(a,
+                                ringFocus, count))));
+                double db = Math.abs(Math.atan2(
+                        Math.sin(ringAngle(b,
+                                ringFocus, count)),
+                        Math.cos(ringAngle(b,
+                                ringFocus, count))));
+                return Double.compare(db, da);
+            });
+            int focused = focusedIndex(ringFocus,
+                    count);
+            for (int i : order) {
+                double angle = ringAngle(i, ringFocus,
+                        count);
+                float x = cx + (float) (rx
+                        * Math.cos(angle));
+                float y = cy + (float) (ry
+                        * Math.sin(angle));
+                boolean foc = i == focused;
+                if (foc && inflate > 0f) {
+                    // Pulling forward inflates the
+                    // selected bubble toward centre.
+                    x += (cx - x) * inflate * 0.6f;
+                    y += (cy - y) * inflate * 0.6f;
+                }
+                float scale = BubbleRing396
+                        .ringBubbleScale(angle)
+                        * (foc ? 1f + inflate * 0.9f
+                                : 1f - inflate * 0.25f);
+                float w = dp(150f) * scale;
+                float h = dp(96f) * scale;
+                int alpha = BubbleRing396
+                        .ringBubbleAlpha(angle);
+                if (!foc) {
+                    alpha = Math.round(alpha
+                            * (1f - inflate * 0.6f));
+                }
+                int color = BubbleRing396
+                        .bubbleColor(i, false);
+                drawBubbleShape396(canvas, x, y, w,
+                        h, color, alpha, foc);
+                if (isOpenAllIndex(i, convCount)) {
+                    drawBubbleText396(canvas,
+                            "Open all messages",
+                            totalMessages()
+                                    + " messages",
+                            "", x, y, w, h, alpha,
+                            foc);
+                } else {
+                    Conversation conv =
+                            conversations.get(i);
+                    StringBuilder meta =
+                            new StringBuilder();
+                    for (String src
+                            : conv.sources396) {
+                        if (meta.length() > 0) {
+                            meta.append(" · ");
+                        }
+                        meta.append(src);
+                    }
+                    if (conv.messages.size() > 1) {
+                        if (meta.length() > 0) {
+                            meta.append(" · ");
+                        }
+                        meta.append(
+                                conv.messages.size());
+                    }
+                    drawBubbleText396(canvas,
+                            folderLabel(
+                                    conv.displayName,
+                                    conv.address),
+                            conv.latestBody,
+                            meta.toString(), x, y,
+                            w, h, alpha, foc);
+                }
+            }
+            text.setTextAlign(Paint.Align.CENTER);
+            text.setTextSize(dp(12f));
+            text.setColor(Color.WHITE);
+            text.setAlpha(170);
+            canvas.drawText(
+                    "tilt ◀ ▶ · pull forward to inflate",
+                    cx, getHeight() - dp(22f), text);
+        }
+
+        private void drawBubbleLog396(
+                Canvas canvas) {
+            Conversation conv =
+                    conversations.get(threadIndex);
+            int count = conv.messages.size();
+            float cx = getWidth() / 2f;
+            float cy = getHeight() * 0.46f;
+            float bigW = getWidth() * 0.94f;
+            float bigH = getHeight() * 0.78f;
+            int color = BubbleRing396.bubbleColor(
+                    threadIndex, false);
+            // Inflated bubble shell.
+            drawBubbleShape396(canvas, cx, cy,
+                    bigW, bigH, color, 255, true);
+            text.setTextAlign(Paint.Align.CENTER);
+            text.setFakeBoldText(true);
+            text.setTextSize(dp(19f));
+            text.setColor(Color.WHITE);
+            text.setAlpha(255);
+            canvas.drawText(folderLabel(
+                            conv.displayName,
+                            conv.address),
+                    cx, dp(52f), text);
+            text.setFakeBoldText(false);
+            text.setTextSize(dp(12f));
+            text.setColor(0xFF9FE8FF);
+            StringBuilder meta = new StringBuilder();
+            for (String src : conv.sources396) {
+                if (meta.length() > 0) {
+                    meta.append(" · ");
+                }
+                meta.append(src);
+            }
+            meta.append("  ")
+                    .append(messageIndexLabel(focus,
+                            count));
+            canvas.drawText(meta.toString(), cx,
+                    dp(74f), text);
+            if (count == 0) {
+                text.setColor(Color.WHITE);
+                text.setTextSize(dp(16f));
+                canvas.drawText("No messages yet",
+                        cx, cy, text);
+            }
+            // Depth stack: focused front/big,
+            // neighbours smaller/fainter behind.
+            int centre = Math.round(focus);
+            for (int off = 3; off >= -3; off--) {
+                if (off == 0) continue;
+                int idx = centre + off;
+                if (idx < 0 || idx >= count) {
+                    continue;
+                }
+                drawLogMessage396(canvas, conv,
+                        idx, off, cx, cy);
+            }
+            if (count > 0) {
+                drawLogMessage396(canvas, conv,
+                        Math.max(0, Math.min(
+                                centre, count - 1)),
+                        0, cx, cy);
+            }
+            bubbleDeleteRect396.setEmpty();
+            bubbleArchiveRect396.setEmpty();
+            if (BubbleRing396.endButtonsVisible(
+                    focus, count)) {
+                // End of conversation: Delete /
+                // Archive buttons.
+                float bw = getWidth() * 0.38f;
+                float bh = dp(52f);
+                float by = getHeight() - dp(118f);
+                bubbleDeleteRect396.set(
+                        cx - bw - dp(8f), by,
+                        cx - dp(8f), by + bh);
+                bubbleArchiveRect396.set(
+                        cx + dp(8f), by,
+                        cx + bw + dp(8f), by + bh);
+                drawEndButton396(canvas,
+                        bubbleDeleteRect396, "Delete",
+                        0xFFFF5DA2);
+                drawEndButton396(canvas,
+                        bubbleArchiveRect396,
+                        "Archive", 0xFFFFC24D);
+            } else {
+                text.setTextAlign(
+                        Paint.Align.CENTER);
+                text.setTextSize(dp(12f));
+                text.setColor(Color.WHITE);
+                text.setAlpha(170);
+                canvas.drawText(replyShown
+                                ? "reply side"
+                                : "tilt ◀ older · "
+                                        + "newer ▶ · "
+                                        + "pull = reply · "
+                                        + "push = back",
+                        cx, getHeight() - dp(22f),
+                        text);
+            }
+        }
+
+        private void drawEndButton396(
+                Canvas canvas, RectF r,
+                String label, int color) {
+            fill.setStyle(Paint.Style.FILL);
+            fill.setColor(color);
+            fill.setAlpha(52);
+            canvas.drawRoundRect(r, r.height() / 2f,
+                    r.height() / 2f, fill);
+            stroke.setStyle(Paint.Style.STROKE);
+            stroke.setColor(color);
+            stroke.setAlpha(255);
+            stroke.setStrokeWidth(dp(2f));
+            canvas.drawRoundRect(r, r.height() / 2f,
+                    r.height() / 2f, stroke);
+            text.setTextAlign(Paint.Align.CENTER);
+            text.setTextSize(dp(17f));
+            text.setFakeBoldText(true);
+            text.setColor(Color.WHITE);
+            text.setAlpha(255);
+            canvas.drawText(label, r.centerX(),
+                    r.centerY() + dp(6f), text);
+            text.setFakeBoldText(false);
+        }
+
+        private void drawLogMessage396(
+                Canvas canvas, Conversation conv,
+                int idx, int off, float cx,
+                float cy) {
+            Message m = conv.messages.get(idx);
+            float scale = BubbleRing396
+                    .depthScale(off);
+            int alpha = BubbleRing396
+                    .depthAlpha(off);
+            float w = getWidth() * 0.80f * scale;
+            float h = dp(off == 0 ? 190f : 120f)
+                    * scale;
+            float x = cx + off * dp(30f)
+                    + (m.sent ? dp(18f) : -dp(18f))
+                            * scale;
+            float y = cy + off * dp(58f);
+            int color = BubbleRing396.bubbleColor(
+                    threadIndex, m.sent);
+            drawBubbleShape396(canvas, x, y, w, h,
+                    color, alpha, off == 0);
+            String src = m.source396 == null
+                    ? (m.sent ? "You" : "")
+                    : m.source396;
+            drawBubbleText396(canvas,
+                    m.sent ? "You" : src,
+                    m.body,
+                    new java.text.SimpleDateFormat(
+                            "MMM d h:mm a",
+                            java.util.Locale.US)
+                            .format(new java.util
+                                    .Date(m.dateMs)),
+                    x, y, w, h, alpha, off == 0);
+        }
+
         private void drawRing(Canvas canvas) {
             int convCount = conversations.size();
             int count = ringItemCount(convCount);
@@ -5134,7 +6922,14 @@ public final class MessageRingActivity extends Activity
             text.setTextAlign(Paint.Align.CENTER);
             text.setColor(Color.WHITE);
             text.setAlpha(alpha);
-            List<String> lines = wrapLines(m.body, text,
+            List<String> lines = wrapLines(
+                    m.status386 == null
+                            || m.status386.isEmpty()
+                            ? m.body
+                            : m.body + "\n["
+                                    + m.status386
+                                    + "]",
+                    text,
                     maxW * Math.max(0.55f, scale));
             int shown = lines.size();
             float lineH = textSize * 1.25f;
@@ -5258,6 +7053,13 @@ public final class MessageRingActivity extends Activity
 
         @Override
         public boolean onTouchEvent(MotionEvent event) {
+            if (event.getActionMasked()
+                            == MotionEvent.ACTION_DOWN
+                    || event.getActionMasked()
+                            == MotionEvent.ACTION_UP) {
+                RingZoom.resetPressureTouch373(
+                        this, "messages-ring");
+            }
             try {
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
@@ -5328,9 +7130,17 @@ public final class MessageRingActivity extends Activity
                                         .get(threadIndex)
                                         .messages.size();
                                 dragOffset -= dy * perPx;
+                                // 3.396 bubble: swipe
+                                // L/R moves messages;
+                                // folder keeps dy.
+                                float move396 =
+                                        bubbleOn396()
+                                                ? -dx
+                                                : -dy;
                                 focusTarget = clampFocus(
                                         focusTarget
-                                                - dy * perPx,
+                                                + move396
+                                                        * perPx,
                                         count);
                             } else {
                                 float delta = -(dy
@@ -5393,6 +7203,7 @@ public final class MessageRingActivity extends Activity
          * Thread: displayed message.
          */
         private void onLongPress(float x, float y) {
+            resetMidpoint("longpress-390");
             try {
                 if (inThread && threadIndex >= 0
                         && threadIndex
@@ -5548,6 +7359,19 @@ public final class MessageRingActivity extends Activity
         }
 
         private void onTap(float x, float y) {
+            if (inThread && bubbleOn396()
+                    && !replyShown) {
+                if (bubbleDeleteRect396
+                        .contains(x, y)) {
+                    replyRowAction(3);
+                    return;
+                }
+                if (bubbleArchiveRect396
+                        .contains(x, y)) {
+                    replyRowAction(4);
+                    return;
+                }
+            }
             if (inThread) {
                 // 3.263 reply row taps.
                 if (replyShown && replyRowW > 0
@@ -5582,6 +7406,7 @@ public final class MessageRingActivity extends Activity
                             chipIndex.get(i)
                                     - ringTarget,
                             count0);
+                    resetMidpoint("chip-select-390");
                     invalidate();
                     return;
                 }
@@ -5624,6 +7449,11 @@ public final class MessageRingActivity extends Activity
                         && isOpenAllIndex(best,
                                 convCount)) {
                     openAllMessages();
+                } else if (best == focused
+                        && bubbleOn396()) {
+                    // Tap fallback inflate (no
+                    // barometer / pull road).
+                    openThread(best);
                 } else if (best != focused) {
                     // Tap selects/rotates to that
                     // folder only (3.212): the
@@ -5632,6 +7462,7 @@ public final class MessageRingActivity extends Activity
                     // 80-100% pressure.
                     ringTarget += wrapDelta(
                             best - ringTarget, count);
+                    resetMidpoint("tap-select-390");
                 }
             }
             invalidate();

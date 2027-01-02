@@ -51,7 +51,7 @@ public class ImportActivity extends ThemedActivity {
         scrollView.addView(linearLayoutColumn);
         setContentView(scrollView);
         linearLayoutColumn.addView(Ui.screenTitle(this, "Import profile"));
-        linearLayoutColumn.addView(Ui.body(this, "Bring a profile from another phone. Importing replaces this phone's current profile — including its identity key: after import, this phone IS the imported identity, and its chat and walkie memberships come with it. There is no sign-in to redo, because there is no account."));
+        linearLayoutColumn.addView(Ui.body(this, "Bring a profile from another phone, including contacts, account/identity keys, and password vault + authenticator. Importing replaces this phone's current profile — including its identity key: after import, this phone IS the imported identity, and its chat and walkie memberships come with it. There is no sign-in to redo, because there is no account."));
         this.status = Ui.text(this, "", 14.0f, Ui.ACCENT);
         linearLayoutColumn.addView(this.status, Ui.wrap(0, 10, 0, 0, this));
         Button button = Ui.button(this, "Pick the encrypted profile file", true);
@@ -487,7 +487,13 @@ public class ImportActivity extends ThemedActivity {
                 this.status.setText(strInstall);
                 return;
             }
-            Prefs.get(this).edit().remove(Prefs.KEY_RELAY_REGISTERED).remove(Prefs.KEY_RELAY_REG_ATTEMPT).putBoolean(Prefs.KEY_FIRSTRUN_DONE, true).apply();
+            // 3.389: identity changed, so the previous
+            // identity's number must not carry over. Clear
+            // it and claim/migrate this identity's 5-digit
+            // default (relay re-reads its existing number,
+            // old number kept as alias).
+            Prefs.get(this).edit().remove(Prefs.KEY_RELAY_REGISTERED).remove(Prefs.KEY_RELAY_REG_ATTEMPT).remove(Prefs.KEY_CALL_NUMBER).remove(Prefs.KEY_CALL_NUMBER_ALIAS).remove(Prefs.KEY_CALL_NUMBER_LEGACY_MAP).remove(Prefs.KEY_CALL_NUMBER_MIGRATION_STATE).remove(Prefs.KEY_CALL_NUMBER_MIGRATION_ATTEMPT).putBoolean(Prefs.KEY_FIRSTRUN_DONE, true).apply();
+            NumberMigration389.ensureFiveDigit(this);
             Toast.makeText(this, "Profile imported — this phone now carries that profile's identity key.", 1).show();
             setResult(-1);
             finish();

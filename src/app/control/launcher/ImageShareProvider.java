@@ -40,6 +40,7 @@ public class ImageShareProvider extends ContentProvider {
 
     @Override // android.content.ContentProvider
     public boolean onCreate() {
+        IntegrityGuard.check(getContext());
         return true;
     }
 

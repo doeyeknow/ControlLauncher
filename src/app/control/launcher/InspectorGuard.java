@@ -127,6 +127,31 @@ public final class InspectorGuard {
         return intent;
     }
 
+    /** 3.363: new decompiler view = Finder workspace.
+     *  Every Decompile entry (swipe-down inspector,
+     *  Finder long-press, AppInspector) lands in the
+     *  Finder Decompiler tab workspace first --
+     *  Inject/tree/JDWP visible -- instead of the
+     *  old ResourceEditor/Beta activity directly.
+     *  Class-name only, no class load. */
+    public static Intent finderWorkspaceIntent(
+            Context context, String pkg,
+            String label, String road) {
+        Intent intent = new Intent();
+        if (context != null) {
+            intent.setClassName(context,
+                    "app.control.launcher"
+                            + ".FileManagerActivity");
+        }
+        intent.putExtra("finder_embed", "Decompiler");
+        intent.putExtra("control.decompiler_pkg", pkg);
+        intent.putExtra("control.decompiler_label",
+                label);
+        intent.putExtra("control.decompiler_road",
+                road);
+        return intent;
+    }
+
     /** Called from smali catch blocks; never throws. */
     public static void onFailure(Context context,
                                  String where,
