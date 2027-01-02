@@ -54,16 +54,12 @@ public class SettingsProfileActivity extends ThemedActivity {
         linearLayoutColumn.addView(textViewText, Ui.wrap(0, 4, 0, 0, this));
         linearLayoutColumn.addView(Ui.body(this, "Chat and walkie have no accounts: this Ed25519 key IS the identity. Your identity key travels only inside the encrypted profile file; anyone holding it is you. There is no recovery — lose the key (and every export) and the identity is gone; a fresh profile is a new identity that members must re-add."));
         linearLayoutColumn.addView(Ui.sectionLabel(this, "Calling number"));
-        if (CallManager.myNumber(this).isEmpty()) {
-            str = "No number yet — claim one to receive calls.";
-        } else {
-            str = "Your number: " + CallManager.myNumber(this);
-        }
+        str = "Your number: " + NumberMigration389.displayLine(this);
         final TextView textViewText2 = Ui.text(this, str, 16.0f, Ui.ACCENT);
         textViewText2.setTypeface(Typeface.MONOSPACE);
         linearLayoutColumn.addView(textViewText2, Ui.wrap(0, 4, 0, 0, this));
-        linearLayoutColumn.addView(Ui.body(this, "Your calling number (5 or 7 digits) receives voice and video calls from other Control phones. It rides on your contact card; anyone with your card can call you."));
-        Button button = Ui.button(this, "Claim my number", false);
+        linearLayoutColumn.addView(Ui.body(this, "Your 5-digit calling number is the default: it is claimed automatically, receives voice and video calls from other Control phones, and rides on your contact card; anyone with your card can call you. An older 7-digit number migrates automatically and keeps working as an alias. " + NumberMigration389.statusLine(this)));
+        Button button = Ui.button(this, "Claim / migrate to my 5-digit number", false);
         button.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.SettingsProfileActivity$$ExternalSyntheticLambda0
             @Override // android.view.View.OnClickListener
             public final void onClick(View view) {
@@ -187,6 +183,13 @@ public class SettingsProfileActivity extends ThemedActivity {
             }
         });
         linearLayoutColumn.addView(button8, Ui.wrap(0, 8, 0, 0, this));
+        // 3.394 (Tim): password manager +
+        // authenticator live on this account
+        // profile page. Marker:
+        // password-vault-3.394
+        linearLayoutColumn.addView(Ui.sectionLabel(this, "Passwords & Authenticator"), Ui.wrap(0, 16, 0, 0, this));
+        linearLayoutColumn.addView(new VaultPanel394(this));
+        handleSharedGoogleCsv(getIntent());
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -196,11 +199,7 @@ public class SettingsProfileActivity extends ThemedActivity {
             public void ok(String str) {
                 String str2;
                 TextView textView2 = textView;
-                if (str.isEmpty()) {
-                    str2 = "No number yet — claim one to receive calls.";
-                } else {
-                    str2 = "Your number: " + str;
-                }
+                str2 = "Your number: " + NumberMigration389.displayLine(SettingsProfileActivity.this);
                 textView2.setText(str2);
             }
 
@@ -294,6 +293,27 @@ public class SettingsProfileActivity extends ThemedActivity {
         Toast.makeText(this, "Card details saved", 0).show();
     }
 
+    private void handleSharedGoogleCsv(Intent intent) {
+        try {
+            if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return;
+            if (!Vault394.unlocked()) {
+                Toast.makeText(this, "Unlock the vault below, then share the Google CSV again", 1).show();
+                return;
+            }
+            String text = intent.getStringExtra(Intent.EXTRA_TEXT);
+            Uri stream = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (stream != null) {
+                Intent fake = new Intent();
+                fake.setData(stream);
+                VaultPanel394.handleGoogleResult(this, VaultPanel394.REQ_GOOGLE_CSV, -1, fake);
+            } else if (text != null && Vault394.isGoogleCsv(text)) {
+                Toast.makeText(this, Vault394.importGoogleCsv(this, text), 1).show();
+            }
+        } catch (Throwable t) {
+            Toast.makeText(this, "Google import failed: " + t.getMessage(), 1).show();
+        }
+    }
+
     private void pickPhoto() {
         try {
             Intent intent = new Intent("android.provider.action.PICK_IMAGES");
@@ -313,6 +333,9 @@ public class SettingsProfileActivity extends ThemedActivity {
     @Override // android.app.Activity
     protected void onActivityResult(int i, int i2, Intent intent) {
         super.onActivityResult(i, i2, intent);
+        if (VaultPanel394.handleGoogleResult(this, i, i2, intent)) {
+            return;
+        }
         if (i != REQ_PHOTO) {
             return;
         }

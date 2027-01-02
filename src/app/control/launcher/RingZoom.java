@@ -295,6 +295,57 @@ public final class RingZoom {
     public static String pressureBaselineMarker282() {
         return "pressure-baseline-1.5s-3.282";
     }
+    /** 3.351 (Tim): going BACK from a submenu
+     *  waits 1 second to set the baseline
+     *  pressure (position -20% from the ring
+     *  left). Entering a submenu keeps the
+     *  1.5s/+20% rule above. Leaving an app
+     *  into Open apps is a back road: baseline
+     *  at exit+1s, position 20%. Entering an
+     *  app: watcher baseline position 80%
+     *  set at entry+1s (AppMask). Capture
+     *  window ends at the due time on every
+     *  road; a pull started before capture
+     *  is held (pre-pull candidate) and
+     *  enters once the baseline lands, so
+     *  no jump and no swallowed pull. */
+    public static final long
+            BASELINE_BACK_DELAY_351_MS = 1000L;
+    public static long baselineBackDelayMs351() {
+        return BASELINE_BACK_DELAY_351_MS;
+    }
+    /** Pure: baseline delay by road. */
+    public static long baselineDelayForRoad351(
+            boolean backRoad) {
+        return backRoad
+                ? BASELINE_BACK_DELAY_351_MS
+                : BASELINE_DELAY_282_MS;
+    }
+    /** Marker: baseline-back-1s-3.351 */
+    public static String baselineBackMarker351() {
+        return "baseline-back-1s-3.351";
+    }
+    // 3.351: showOpenAppsRing (lower-minimize /
+    // exit app / recents / power-hold) is a
+    // leaving-app back road, while choosing
+    // Apps from the main ring is an enter road.
+    // CircleMenuView.showOpenAppsRing stamps
+    // this before showInternal/openSubRing(3);
+    // onOpenSubRing consumes it (fresh only)
+    // for the 1s/level-1 (20%) baseline.
+    private static volatile long
+            openAppsExitStamp351 = -1L;
+    public static void noteOpenAppsExit351() {
+        openAppsExitStamp351 =
+                SystemClock.uptimeMillis();
+    }
+    static boolean consumeOpenAppsExit351(
+            long nowMs) {
+        long stamp = openAppsExitStamp351;
+        openAppsExitStamp351 = -1L;
+        return stamp >= 0
+                && nowMs - stamp <= 2000L;
+    }
     // ---- baseline waits for motion stop (3.261) ----
     // Tim: "the menu shouldn't set the baseline
     // until the rotation or tilt stops moving."
@@ -813,8 +864,374 @@ public final class RingZoom {
      * steps), so travel is redistributed, not
      * jumpier. Pure, harness-tested.
      */
-    public static final int RING_LEVELS = 5;
-    public static final float PERCENT_PER_RING = 20f;
+    // 3.362 (Tim: live test scale): levels
+    // 0/25/50/75/100 -- main 0, enter submenu
+    // crossing 25, another submenu/app 50,
+    // then 75, then 100. Four 25% bands.
+    public static final int RING_LEVELS = 4;
+    public static final float PERCENT_PER_RING = 25f;
+    public static String liveScaleMarker362() {
+        return "live-scale-0-25-50-75-100-3.362"
+                + " dynamic-anchor-3.362";
+    }
+    /** Pure: live-scale threshold % at a level. */
+    public static int levelThreshold362(int level) {
+        return Math.max(0, Math.min(RING_LEVELS,
+                level)) * (int) PERCENT_PER_RING;
+    }
+    /** Pure: enter next level crossing this %. */
+    public static int enterThreshold362(int level) {
+        return levelThreshold362(level + 1);
+    }
+    /** Pure: enter when live % reaches next. */
+    public static boolean shouldEnter362(
+            float livePct, int level) {
+        return Float.isFinite(livePct)
+                && level < RING_LEVELS
+                && livePct >= enterThreshold362(level);
+    }
+    /** Pure: exit when live % drops below the
+     *  current level threshold (main 0: never). */
+    public static boolean shouldExit362(
+            float livePct, int level) {
+        return Float.isFinite(livePct)
+                && level > 0
+                && livePct < levelThreshold362(level);
+    }
+    // 3.364 (Tim: live scale is stable, enter/
+    // exit rings instantly based on pressure;
+    // lowering inside a contact to the ring-
+    // open point goes back through contacts to
+    // main): level is a pure function of live
+    // relative % vs the ring-open anchor. No
+    // sustain, baseline delay, re-anchor per
+    // level, cooldown or rearm in between.
+    public static String directPressureMarker364() {
+        return "direct-pressure-levels-3.364";
+    }
+    /** Pure: target level for live relative %. */
+    public static int targetLevel364(float pct) {
+        // 3.365 epsilon: exactly on the 25
+        // mark reads 24.9999 in float and
+        // must enter on that sample.
+        if (!Float.isFinite(pct)
+                || pct < 25f - 0.01f) {
+            return 0;
+        }
+        return Math.min(RING_LEVELS,
+                (int) ((pct + 0.01f)
+                        / PERCENT_PER_RING));
+    }
+    /** Pure: instant direction toward target.
+     *  Enter at the next 25 threshold; exit
+     *  0.5pt below the current threshold so
+     *  boundary noise cannot flap levels. */
+    public static int directDir364(float pct,
+                                   int level) {
+        if (!Float.isFinite(pct)) return 0;
+        int target = targetLevel364(pct);
+        if (target > level) return 1;
+        if (target < level
+                && pct < levelThreshold362(level)
+                        - 0.5f) {
+            return -1;
+        }
+        return 0;
+    }
+    /** Pure: relative % vs ring-open anchor;
+     *  one level = stepHpa (25% of range). */
+    public static float directPercent364(
+            float anchorHpa, float hpa,
+            float stepHpa, boolean invert) {
+        if (!Float.isFinite(anchorHpa)
+                || !Float.isFinite(hpa)
+                || !(stepHpa > 0f)) {
+            return Float.NaN;
+        }
+        float d = invert ? hpa - anchorHpa
+                : anchorHpa - hpa;
+        return d / stepHpa * PERCENT_PER_RING;
+    }
+    // 3.366 (Tim: glitching, not entering on
+    // pull-up; measure pressure when the ring
+    // opens, next menu when pressure changes
+    // by .02): one level = a fixed 0.02 hPa
+    // change from the ring-open anchor. The
+    // old step was 25% of his 0.040 range =
+    // 0.0100 hPa, the same size as the
+    // sensor quantum (0.00995) with sigma
+    // ~0.005, so raw samples flapped across
+    // marks. Raising the phone LOWERS hPa,
+    // so delta = anchor - current grows on
+    // pull-up. Decision value is the median
+    // of the last 3 samples (single-sample
+    // spikes cannot fire) and exit needs
+    // delta below the level mark minus
+    // 0.006 hysteresis, so boundary noise
+    // cannot bounce levels.
+    public static final float STEP_HPA_366 = 0.02f;
+    public static final float EXIT_HYST_366 = 0.006f;
+    public static String pressureStepMarker366() {
+        return "pressure-step-0.02hpa-3.366";
+    }
+    // 3.367 (Tim: how accurate is pressure, try
+    // .005): step setting 0.005 / 0.01 / 0.02 hPa,
+    // default 0.02. His bmp580 quantum measured
+    // 0.00995 hPa, sigma ~0.005-0.007: 0.02 is ~2
+    // quanta (stable), 0.01 is ~1 quantum
+    // (borderline), 0.005 is sub-quantum -- the
+    // median-of-5 anchor + median-of-3 decision
+    // average several samples so a sustained
+    // half-quantum offset still resolves, and
+    // hysteresis scales with the step so boundary
+    // noise cannot flap levels.
+    public static final String KEY_PRESSURE_STEP_367 =
+            "pressure_step_hpa_367";
+    public static final float[] STEP_OPTIONS_367 =
+            {0.005f, 0.01f, 0.015f, 0.02f};
+    // 3.368 (Tim: .01 by default): untouched
+    // installs (no saved step pref; the old
+    // 0.02 was only the fallback, never written
+    // unless Tim cycled the setting) migrate to
+    // 0.01. An explicit saved choice -- including
+    // an explicit 0.02 -- is preserved exactly.
+    public static final float STEP_DEFAULT_368 =
+            0.01f;
+    // 3.369 (Tim: default .015; new reading
+    // on ring open and going back from a
+    // submenu): untouched installs migrate
+    // to 0.015; explicit saved choice kept.
+    public static final float STEP_DEFAULT_369 =
+            0.015f;
+    public static volatile float liveStep367 =
+            STEP_DEFAULT_369;
+    public static String pressureStepMarker368() {
+        return "pressure-step-default-0.01-3.368";
+    }
+    public static final String
+            MARKER_PRESSURE_371 =
+            "pressure-rolling-1s-3.371";
+    public static final long
+            PRESSURE_WINDOW_MS_371 = 1000L;
+    /** Pure 3.371: direction from the
+     *  rolling 1s window delta. A change
+     *  of one step (default 0.015 hPa)
+     *  inside 1 second selects (raise,
+     *  delta +) or backs (lower, delta -);
+     *  slower drift remeasures as the
+     *  window rolls and never fires. */
+    public static int rollingDir371(
+            float windowDeltaHpa, int level) {
+        return dir366(windowDeltaHpa, level);
+    }
+    public static String pressureStepMarker369() {
+        return "pressure-step-default-0.015"
+                + "-remeasure-3.369";
+    }
+    public static float snapStep367(float v) {
+        float best = STEP_DEFAULT_369;
+        float bestDiff = Float.MAX_VALUE;
+        for (float option : STEP_OPTIONS_367) {
+            float diff = Math.abs(v - option);
+            if (diff < bestDiff) {
+                bestDiff = diff;
+                best = option;
+            }
+        }
+        return best;
+    }
+    public static float stepHpa367(Context c) {
+        try {
+            if (c != null) {
+                SharedPreferences sp =
+                        c.getSharedPreferences(PREFS,
+                                Context.MODE_PRIVATE);
+                liveStep367 = sp.contains(
+                        KEY_PRESSURE_STEP_367)
+                        ? snapStep367(sp.getFloat(
+                                KEY_PRESSURE_STEP_367,
+                                STEP_DEFAULT_369))
+                        : STEP_DEFAULT_369;
+            }
+        } catch (Throwable ignored) {
+        }
+        return liveStep367;
+    }
+    public static float cycleStep367(Context c) {
+        float cur = stepHpa367(c);
+        float next = STEP_OPTIONS_367[0];
+        for (int i = 0;
+                i < STEP_OPTIONS_367.length; i++) {
+            if (STEP_OPTIONS_367[i] == cur) {
+                next = STEP_OPTIONS_367[
+                        (i + 1)
+                                % STEP_OPTIONS_367
+                                        .length];
+                break;
+            }
+        }
+        liveStep367 = next;
+        try {
+            c.getSharedPreferences(PREFS,
+                    Context.MODE_PRIVATE).edit()
+                    .putFloat(KEY_PRESSURE_STEP_367,
+                            next).apply();
+        } catch (Throwable ignored) {
+        }
+        return next;
+    }
+    /** Accuracy readout: step vs measured sensor
+     *  quantum/sigma, plain verdict. */
+    public static String accuracyReadout367(
+            Context c) {
+        float step = stepHpa367(c);
+        float quantum = 0f, sigma = 0f, rate = 0f;
+        String sensor = "";
+        try {
+            SharedPreferences p = c
+                    .getSharedPreferences(PREFS,
+                            Context.MODE_PRIVATE);
+            quantum = p.getFloat(
+                    KEY_CAL_QUANTUM_HPA, 0f);
+            sigma = p.getFloat(KEY_CAL_SIGMA_HPA, 0f);
+            rate = p.getFloat(KEY_CAL_RATE_HZ, 0f);
+            sensor = p.getString(
+                    KEY_CAL_SENSOR_NAME, "");
+        } catch (Throwable ignored) {
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append(String.format(java.util.Locale.US,
+                "Pressure step %.3f hPa per menu"
+                        + " level (setting: 0.005 /"
+                        + " 0.01 / 0.015 / 0.02,"
+                        + " default 0.015).", step));
+        if (quantum > 0f) {
+            sb.append(String.format(
+                    java.util.Locale.US,
+                    "\nSensor %s quantum %.5f hPa,"
+                            + " sigma %.5f hPa,"
+                            + " rate %.0f Hz."
+                            + "\nStep = %.1f quanta,"
+                            + " %.1f sigma. ",
+                    sensor, quantum, sigma, rate,
+                    step / quantum,
+                    sigma > 0f ? step / sigma : 0f));
+            if (step >= 2f * quantum) {
+                sb.append("Stable: step is at"
+                        + " least two sensor counts,"
+                        + " noise cannot flap it.");
+            } else if (step >= quantum) {
+                sb.append("Borderline: step is"
+                        + " one to two sensor counts;"
+                        + " median anchor/decision"
+                        + " samples keep it from"
+                        + " flapping, expect an"
+                        + " occasional extra move"
+                        + " at a boundary.");
+            } else {
+                sb.append("Sub-quantum: step is"
+                        + " below one sensor count;"
+                        + " median-of-5 anchor +"
+                        + " median-of-3 decision"
+                        + " average samples so a"
+                        + " sustained move resolves,"
+                        + " but single-sample noise"
+                        + " is the same size as the"
+                        + " step -- hold the move a"
+                        + " beat, and expect less"
+                        + " accuracy than 0.01/0.02.");
+            }
+        } else {
+            sb.append("\nSensor quantum/sigma not"
+                    + " measured yet -- calibrate"
+                    + " once to record them.");
+        }
+        return sb.toString();
+    }
+    /** Pure: signed depth change from anchor;
+     *  + = raised/pull-up (hPa fell). */
+    public static float delta366(float anchorHpa,
+            float hpa, boolean invert) {
+        if (!Float.isFinite(anchorHpa)
+                || !Float.isFinite(hpa)) {
+            return Float.NaN;
+        }
+        return invert ? hpa - anchorHpa
+                : anchorHpa - hpa;
+    }
+    /** Pure: median of up to 3 samples. */
+    public static float median366(float a,
+            float b, float c, int count) {
+        if (count <= 1) return a;
+        if (count == 2) return (a + b) / 2f;
+        return Math.max(Math.min(a, b),
+                Math.min(Math.max(a, b), c));
+    }
+    /** Pure: target from a per-level anchor
+     *  (Tim: new measurement entering each
+     *  submenu; .02 enters next, reverse
+     *  .02 exits). Anchor re-measures on
+     *  every menu change, so delta is from
+     *  THIS level's entry pressure. */
+    public static int targetLevel366(float delta,
+            int level) {
+        if (!Float.isFinite(delta)) return level;
+        int cur = Math.max(0, Math.min(
+                RING_LEVELS, level));
+        float step = liveStep367;
+        float eps = Math.min(0.0005f, step * 0.025f);
+        if (delta >= step - eps
+                && cur < RING_LEVELS) {
+            return cur + 1;
+        }
+        if (delta <= -step + eps && cur > 0) {
+            return cur - 1;
+        }
+        return cur;
+    }
+    /** Pure: one step toward target per sample. */
+    public static int dir366(float delta,
+            int level) {
+        int target = targetLevel366(delta, level);
+        return target > level ? 1
+                : target < level ? -1 : 0;
+    }
+    /** Pure: median of up to 5 anchor samples. */
+    public static float median5_366(float[] v,
+            int count) {
+        if (count <= 0) return Float.NaN;
+        float[] c = new float[count];
+        System.arraycopy(v, 0, c, 0, count);
+        java.util.Arrays.sort(c);
+        return count % 2 == 1 ? c[count / 2]
+                : (c[count / 2 - 1]
+                        + c[count / 2]) / 2f;
+    }
+    /** Pure: sensitivity now scales decision
+     *  smoothing only (tau ms), never the
+     *  0/25/50/75/100 thresholds. 100% = 90ms
+     *  (prior cap), 25% = 180ms steadier,
+     *  300% = 30ms quicker. */
+    public static float sensitivityTau362(
+            int sensitivityPct) {
+        int sens = clampPressureSensitivity305(
+                sensitivityPct);
+        return Math.max(30f, Math.min(180f,
+                9000f / sens));
+    }
+    /** Pure: unclamped live position % vs the
+     *  calibrated ground(0)/head(100) endpoints
+     *  -- the exact scale the calibration live
+     *  test shows. NaN if endpoints unusable. */
+    public static float livePercent362(float hpa,
+            float groundHpa, float headHpa) {
+        if (!validCalibration305(groundHpa,
+                headHpa) || !Float.isFinite(hpa)) {
+            return Float.NaN;
+        }
+        return (groundHpa - hpa)
+                / (groundHpa - headHpa) * 100f;
+    }
     public static float baselineFractionForLevel(
             int level) {
         int l = Math.max(0, Math.min(RING_LEVELS,
@@ -1175,26 +1592,21 @@ public final class RingZoom {
     public static float requiredDeltaHpa305(
             float rangeHpa, int sensitivityPct,
             float quantumHpa, float sigmaHpa) {
-        float range = Float.isFinite(rangeHpa)
-                && rangeHpa > 0f ? rangeHpa
-                : DEFAULT_ARM_RANGE_HPA;
-        float pct = PERCENT_PER_RING * 100f
-                / clampPressureSensitivity305(
-                        sensitivityPct);
-        pct = Math.max(2f, Math.min(40f, pct));
-        float delta = range * pct / 100f;
-        float floor = REQUIRED_FLOOR_305_HPA;
-        if (Float.isFinite(quantumHpa)
-                && quantumHpa > 0f) {
-            floor = Math.max(floor,
-                    quantumHpa / 2f);
-        }
-        if (Float.isFinite(sigmaHpa)
-                && sigmaHpa > 0f) {
-            floor = Math.max(floor, sigmaHpa * 2f);
-        }
-        return Math.max(delta,
-                Math.min(floor, range * 0.40f));
+        // 3.362 (Tim screenshots: range 0.040,
+        // sensitivity 25% made in/out need
+        // 0.0160 = 40% of range): one level step
+        // is EXACTLY 25% of the calibrated range
+        // (0.0100 hPa on his range). Sensitivity,
+        // quantum and sigma no longer multiply
+        // the thresholds away; sensitivity scales
+        // smoothing only (sensitivityTau362),
+        // sustain/hysteresis reject noise.
+        // 3.366: fixed step per level from the
+        // ring-open anchor; 3.367 setting,
+        // 3.368 default 0.01 (liveStep367 is
+        // loaded from prefs on ring open and
+        // defaults to STEP_DEFAULT_368).
+        return liveStep367;
     }
 
     /** Required change as % of calibrated range. */
@@ -1361,6 +1773,26 @@ public final class RingZoom {
     static volatile int liveBandSens305 = -1;
     static volatile float liveBandQuantum305;
     static volatile float liveBandSigma305;
+    // 3.362 exact live-scale endpoints,
+    // published on calibration save/reset and
+    // ring sensor start so a live DepthStepper
+    // thresholds on the calibration live-test
+    // position %, not an anchor-relative move.
+    static volatile float liveGround362 =
+            Float.NaN;
+    static volatile float liveHead362 =
+            Float.NaN;
+    public static void publishLiveScale362(
+            float groundHpa, float headHpa) {
+        if (validCalibration305(groundHpa,
+                headHpa)) {
+            liveGround362 = groundHpa;
+            liveHead362 = headHpa;
+        } else {
+            liveGround362 = Float.NaN;
+            liveHead362 = Float.NaN;
+        }
+    }
 
     public static void publishBandConfig305(
             float rangeHpa, int sensitivityPct,
@@ -1453,7 +1885,7 @@ public final class RingZoom {
                                 + "head %.3f hPa "
                                 + "(100%%)\nRange "
                                 + "%.3f hPa, one band "
-                                + "(20%%) = %.3f hPa",
+                                + "(25%%) = %.3f hPa",
                         ground, head, range,
                         bandHpa305(range)));
                 long date = p.getLong(
@@ -1474,7 +1906,7 @@ public final class RingZoom {
                         java.util.Locale.US,
                         "Calibrated range %.3f "
                                 + "hPa, one band "
-                                + "(20%%) = %.3f hPa"
+                                + "(25%%) = %.3f hPa"
                                 + "\nRecalibrate to "
                                 + "store ground/head "
                                 + "endpoints.",
@@ -1494,13 +1926,19 @@ public final class RingZoom {
             }
             sb.append(String.format(
                     java.util.Locale.US,
-                    "\nPressure sensitivity %d%%"
-                            + " — move in/out needs "
-                            + "%.1f%% of calibrated "
-                            + "range (%.4f hPa)",
-                    sens,
-                    required / range * 100f,
-                    required));
+                    "\nNew pressure measurement "
+                            + "entering each submenu; "
+                            + "+%.3f hPa enters next "
+                            + "(raising lowers hPa), "
+                            + "reverse -%.3f exits. "
+                            + "Median anchor/decision "
+                            + "samples stop glitching. "
+                            + "Sensitivity %d%% is "
+                            + "display smoothing only.",
+                    stepHpa367(c), stepHpa367(c),
+                    sens));
+            sb.append("\n")
+                    .append(accuracyReadout367(c));
             if (Float.isFinite(currentHpa)) {
                 float pct = percentForPressure(
                         currentHpa, ground, head);
@@ -1515,6 +1953,31 @@ public final class RingZoom {
                                                 .Locale.US,
                                         "%.0f%%", pct)));
             }
+            // 3.360 calibration review:
+            // one readout names every road
+            // so settings/diagnostics cannot
+            // disagree: split-5 bands,
+            // sensitivity, depth sensors,
+            // baselines, app-close rule.
+            sb.append("\nDepth sensors: ")
+                    .append(DepthSensors348
+                            .diagnostics(c));
+            sb.append(String.format(
+                    java.util.Locale.US,
+                    "\n3.367: new measurement"
+                            + " each submenu, step"
+                            + " setting 0.005/0.01/0.02"
+                            + " hPa enters next,"
+                            + " reverse exits, no"
+                            + " waits."
+                            + "\nApp close: only drop"
+                            + " >=30 points (50->20)"
+                            + " held 700ms after"
+                            + " neutral 40-60 held"
+                            + " 2.5s; app-close range"
+                            + " %.3f hPa (floored).",
+                    AppMask.appCloseRange360(
+                            range)));
             return sb.toString();
         } catch (Throwable ignored) {
             return "Pressure calibration "
@@ -2243,12 +2706,23 @@ public final class RingZoom {
                     "sensitivityPct");
             sustainMs = MotionDebug.get(
                     "sustainMs");
+            // 3.348 pause audit (Tim: pause before
+            // entering/exiting): saved defaults
+            // stacked smoothing tau + decision EMA
+            // + 283ms sustain + 1142ms cooldown.
+            // Cap enter sustain/cooldown so a
+            // threshold crossing acts immediately
+            // and smoothly; back keeps Tim's full
+            // 2s lower-point hold, baseline keeps
+            // entry+1.5s, hysteresis/deadzone keep
+            // it from jumping.
+            sustainMs = Math.min(sustainMs, 120L);
             // 3.284: fixed 2000ms pressure-back
             // hold (Tim); saved back-sustain
             // slider value no longer wins.
             backSustainMs = BACK_SUSTAIN_MS;
-            cooldownMs = MotionDebug.get(
-                    "cooldownMs");
+            cooldownMs = Math.min(MotionDebug.get(
+                    "cooldownMs"), 250L);
             deadzonePct = MotionDebug.get(
                     "deadzonePct");
             driftBandPct = MotionDebug.get(
@@ -2283,6 +2757,70 @@ public final class RingZoom {
         // Messages stepper never sets this and
         // keeps its legacy bands untouched.
         boolean bandModel305;
+        // 3.362 exact live-scale endpoints
+        // (ground 0% / head 100%); NaN =
+        // uncalibrated anchor-relative fallback
+        // (25% of default range per level).
+        float liveGround362 = Float.NaN;
+        float liveHead362 = Float.NaN;
+        // 3.364 direct anchor: pressure at ring
+        // open = 0% (main). Never re-anchored on
+        // menu change; lowering back to it
+        // traverses every level to main.
+        float anchor364 = Float.NaN;
+        float directPct364 = Float.NaN;
+        // 3.365: latest raw sample; direct
+        // decision reads it, not the smoothed
+        // value, so crossing 25 moves now.
+        float lastRawHpa365 = Float.NaN;
+        float decisionHpa365 = Float.NaN;
+        // 3.366: last-3 raw ring for the median
+        // decision value + ring-open anchor
+        // capture (median of first 3 samples,
+        // unless a pull past one step starts
+        // during capture -- then anchor is the
+        // first sample and the pull counts).
+        final float[] recent366 = new float[3];
+        int recentCount366;
+        final float[] anchorCap366 = new float[5];
+        // 3.371 rolling 1s pressure window:
+        // constantly polled samples; the
+        // anchor is the reading ~1s ago and
+        // remeasures as the window rolls.
+        final long[] winT371 = new long[64];
+        final float[] winH371 = new float[64];
+        int winHead371;
+        int winCount371;
+        void winClear371() {
+            winHead371 = 0;
+            winCount371 = 0;
+        }
+        void winPush371(long nowMs, float hpa) {
+            while (winCount371 > 0
+                    && nowMs - winT371[winHead371]
+                            > PRESSURE_WINDOW_MS_371) {
+                winHead371 = (winHead371 + 1) % 64;
+                winCount371--;
+            }
+            if (winCount371 == 64) {
+                winHead371 = (winHead371 + 1) % 64;
+                winCount371--;
+            }
+            int idx = (winHead371 + winCount371)
+                    % 64;
+            winT371[idx] = nowMs;
+            winH371[idx] = hpa;
+            winCount371++;
+        }
+        float winAnchor371() {
+            return winCount371 == 0
+                    ? Float.NaN
+                    : winH371[winHead371];
+        }
+        int anchorCapCount366;
+        boolean anchorPending366;
+        String anchorRoad369 = "";
+        float delta366 = Float.NaN;
         float bandRangeHpa305;
         int bandSensitivityPct305 =
                 PRESSURE_SENS_DEFAULT_305;
@@ -2455,6 +2993,63 @@ public final class RingZoom {
             delayPullStreak = 0;
             pendingPullBaseline = Float.NaN;
             zero.reset(CALIBRATE_MS);
+            if (bandModel305) {
+                // Ring open (3.366): anchor is
+                // the median of the first 3
+                // samples after open.
+                anchor364 = Float.NaN;
+                directPct364 = Float.NaN;
+                delta366 = Float.NaN;
+                recentCount366 = 0;
+                anchorCapCount366 = 0;
+                anchorPending366 = true;
+                anchorRoad369 = "ring-open";
+            }
+        }
+
+        /** Menu change (3.366, Tim): sync level
+         *  and take a NEW pressure measurement
+         *  for this submenu; +0.02 from it
+         *  enters next, -0.02 exits reverse. */
+        public void syncLevel364(int level) {
+            syncLevel364(level, "menu-change");
+        }
+        public void syncLevel364(int level,
+                String road369) {
+            anchorRoad369 = road369;
+            positionPct305 =
+                    positionForLevel305(level);
+            baselineFraction =
+                    baselineFractionForLevel(level);
+            candidateDir = 0;
+            candidateSince = -1;
+            candidateLastPastMs = -1;
+            armed = true;
+            if (bandModel305) {
+                anchorPending366 = true;
+                anchorCapCount366 = 0;
+                delta366 = Float.NaN;
+                winClear371();
+            }
+        }
+        public float directPct364() {
+            return directPct364;
+        }
+        public int directTarget364() {
+            return targetLevel364(directPct364);
+        }
+        public float anchor366() { return anchor364; }
+        public float current366() {
+            return decisionHpa365;
+        }
+        public float deltaHpa366() { return delta366; }
+        public int level366() {
+            return positionPct305
+                    / (int) PERCENT_PER_RING;
+        }
+        public int target366() {
+            return targetLevel366(delta366,
+                    level366());
         }
 
         /** Reset baseline for a level, but wait
@@ -2587,6 +3182,24 @@ public final class RingZoom {
             return bandModel305;
         }
 
+        /** Exact live-scale mode (3.362). */
+        public boolean liveScale362() {
+            return bandModel305
+                    && validCalibration305(
+                            liveGround362,
+                            liveHead362);
+        }
+
+        /** Live position % (calibration live
+         *  test scale), NaN uncalibrated. */
+        public float livePercent362() {
+            return liveScale362()
+                    ? RingZoom.livePercent362(
+                            smoothed, liveGround362,
+                            liveHead362)
+                    : Float.NaN;
+        }
+
         public float requiredDelta305() {
             return requiredDelta305;
         }
@@ -2612,14 +3225,26 @@ public final class RingZoom {
                             liveBandQuantum305;
                     bandSigma305 = liveBandSigma305;
                 }
-                requiredDelta305 =
-                        requiredDeltaHpa305(
-                                bandRangeHpa305,
-                                bandSensitivityPct305,
-                                bandQuantum305,
-                                bandSigma305);
-                stepHpa = requiredDelta305;
-                enterAt = backAt = 1f;
+                // 3.366: one level is a fixed
+                // 0.02 hPa change from the
+                // ring-open anchor, whatever
+                // calibration/sensitivity say.
+                requiredDelta305 = liveStep367;
+                stepHpa = liveStep367;
+                liveGround362 = RingZoom
+                        .liveGround362;
+                liveHead362 = RingZoom.liveHead362;
+                enterAt = 1f;
+                // 3.362 exit below current level:
+                // depth=(live-level%)/25, so any
+                // live % under the level threshold
+                // is depth < 0 (held 2s back
+                // sustain + grace reject noise).
+                // Uncalibrated fallback keeps the
+                // symmetric anchor-relative -1.
+                // Dynamic relative scale: exit
+                // below current level threshold.
+                backAt = 0.0004f;
                 return;
             }
             float sens = sensitivityPct > 0f
@@ -2690,8 +3315,14 @@ public final class RingZoom {
             float d = Float.isNaN(baseline)
                     ? 0f : effectiveDepth();
             if (bandModel305) {
-                // Stack position +/- progress to
-                // the next 20% band.
+                // 3.362 dynamic relative scale:
+                // baseline capture re-anchors the
+                // scale (ring open = 0%, submenu
+                // capture = its level %), range
+                // amount persisted from
+                // calibration; weather/altitude
+                // drift in absolute hPa never
+                // moves the thresholds.
                 return Math.max(0f, Math.min(100f,
                         positionPct305
                                 + d
@@ -2712,6 +3343,31 @@ public final class RingZoom {
          * so sensor noise cannot move the ring.
          */
         public float depthFloat() {
+            // 3.362 dynamic relative scale:
+            // baseline anchor captured at ring
+            // open / menu change maps to the
+            // level % (main 0, submenu 25/50/
+            // 75/100); one step = persisted
+            // calibrated range / 4. Enter
+            // depth>=1 = relative >= next
+            // threshold; exit depth<0 =
+            // relative below current.
+            if (bandModel305 && anchorPending366) {
+                return 0f;
+            }
+            if (bandModel305
+                    && Float.isFinite(anchor364)
+                    && Float.isFinite(smoothed)) {
+                // Depth relative to current level
+                // so percent() = direct live %.
+                float d = delta366(anchor364,
+                        Float.isFinite(decisionHpa365)
+                                ? decisionHpa365
+                                : smoothed, invert);
+                // Depth steps from THIS level's
+                // anchor: +1 = enter, -1 = exit.
+                return d / liveStep367;
+            }
             if (Float.isNaN(baseline)
                     || Float.isNaN(smoothed)) return 0f;
             float d = smoothed - baseline;
@@ -2749,6 +3405,23 @@ public final class RingZoom {
                 return 0;
             }
             applyMotionDebug();
+            lastRawHpa365 = hpa;
+            // 3.366 decision value: median of
+            // the last 3 raw samples. Raw alone
+            // flapped (quantum ~0.01 = old step);
+            // median kills single-sample spikes
+            // with at most one sample of lag.
+            if (recentCount366 < 3) {
+                recent366[recentCount366++] = hpa;
+            } else {
+                recent366[0] = recent366[1];
+                recent366[1] = recent366[2];
+                recent366[2] = hpa;
+            }
+            decisionHpa365 = median366(
+                    recent366[0], recent366[1],
+                    recent366[2], recentCount366);
+            winPush371(nowMs, decisionHpa365);
             if (firstMs < 0) firstMs = nowMs;
             long dt = lastMs < 0 ? 16L
                     : Math.max(1L, Math.min(250L,
@@ -2765,7 +3438,12 @@ public final class RingZoom {
                 // 386% smoothing cannot lag the
                 // threshold crossing by ~0.5s.
                 if (bandModel305) {
-                    tau = Math.min(tau, 180f);
+                    // 3.362 sensitivity scales
+                    // smoothing only, never the
+                    // 25-point thresholds.
+                    tau = Math.min(tau,
+                            sensitivityTau362(
+                                    bandSensitivityPct305));
                 }
                 smoothed += (hpa - smoothed)
                         * smoothFactor(dt, tau);
@@ -2782,6 +3460,59 @@ public final class RingZoom {
                         <= 0.02f * stepHpa) {
                     smoothed = hpa;
                 }
+            }
+            if (bandModel305 && anchorPending366) {
+                // 3.366 anchor: new measurement
+                // at ring open and entering each
+                // submenu -- median of 5 samples
+                // so one noisy reading cannot
+                // offset the 0.02 step. Moving a
+                // full step either way during
+                // capture anchors on the first
+                // sample, so the move counts.
+                if (anchorCapCount366 < 5) {
+                    anchorCap366[anchorCapCount366++]
+                            = hpa;
+                }
+                boolean moved = anchorCapCount366 > 1
+                        && Math.abs(delta366(
+                                anchorCap366[0], hpa,
+                                invert)) >= liveStep367;
+                if (anchorCapCount366 < 5
+                        && !moved) {
+                    return 0;
+                }
+                anchor364 = moved ? anchorCap366[0]
+                        : median5_366(anchorCap366,
+                                anchorCapCount366);
+                anchorPending366 = false;
+                winClear371();
+                winPush371(nowMs, anchor364);
+                baseline = anchor364;
+                smoothed = hpa;
+                delta366 = delta366(anchor364,
+                        decisionHpa365, invert);
+                directPct364 = positionPct305
+                        + delta366 / liveStep367
+                                * PERCENT_PER_RING;
+                boolean wasZeroing = !zero.done();
+                if (wasZeroing) {
+                    zero.finishWith(anchor364,
+                            false);
+                }
+                armed = true;
+                return wasZeroing ? 1 : 0;
+            }
+            if (!zero.done()
+                    && zeroDelayUntilMs <= nowMs
+                    && !bandModel305) {
+                anchor364 = hpa;
+                baseline = hpa;
+                smoothed = hpa;
+                directPct364 = 0f;
+                zero.finishWith(hpa, false);
+                armed = true;
+                return 1;
             }
             if (!zero.done()) {
                 // 3.279 prompt baseline (Tim: not
@@ -2941,14 +3672,23 @@ public final class RingZoom {
                     // the deliberate enter, and
                     // rearm-first would strand it
                     // past the rearm band forever.
-                    armed = zero.pulledCapture();
+                    // 3.362 live scale: thresholds
+                    // are absolute, so arm at once
+                    // when the baseline lands -- a
+                    // held position past the next
+                    // threshold enters, below the
+                    // current exits (sustain +
+                    // cooldown still gate both).
+                    armed = zero.pulledCapture()
+                            || bandModel305;
                     return 1;
                 }
                 return 0;
             }
             // Drift anchor: absorb slow drift inside
             // the band into the baseline (3.199).
-            if (Math.abs(smoothed - baseline)
+            if (!bandModel305
+                    && Math.abs(smoothed - baseline)
                     < driftBandSteps() * stepHpa) {
                 baseline += (smoothed - baseline)
                         * smoothFactor(dt, DRIFT_TAU_MS);
@@ -2966,6 +3706,50 @@ public final class RingZoom {
          */
         public int onFusedSample(float fusedSteps,
                                  long nowMs) {
+            if (bandModel305) {
+                // 3.364 direct: decision is the
+                // live pressure % vs ring-open
+                // anchor, instant per sample.
+                // Fused/tilt never decides.
+                if (zeroing() || anchorPending366
+                        || !Float.isFinite(anchor364)
+                        || !Float.isFinite(smoothed)) {
+                    return 0;
+                }
+                float winAnchor371 = winAnchor371();
+                delta366 = delta366(
+                        Float.isFinite(winAnchor371)
+                                ? winAnchor371
+                                : anchor364,
+                        Float.isFinite(decisionHpa365)
+                                ? decisionHpa365
+                                : smoothed, invert);
+                directPct364 = positionPct305
+                        + delta366 / liveStep367
+                                * PERCENT_PER_RING;
+                lastEffectiveDepth = depthFloat();
+                int level = positionPct305
+                        / (int) PERCENT_PER_RING;
+                int dir = rollingDir371(
+                        delta366, level);
+                if (dir != 0) {
+                    positionPct305 = dir > 0
+                            ? positionAfterEnter305(
+                                    positionPct305)
+                            : positionAfterExit305(
+                                    positionPct305);
+                    currentStep += dir;
+                    lastActionMs = nowMs;
+                    lastDir = dir;
+                    winClear371();
+                    if (Float.isFinite(
+                            decisionHpa365)) {
+                        winPush371(nowMs,
+                                decisionHpa365);
+                    }
+                }
+                return dir;
+            }
             if (!Float.isFinite(fusedSteps)
                     || zeroing()) {
                 return 0;
@@ -2994,7 +3778,7 @@ public final class RingZoom {
             } else {
                 decisionSmooth += (depth
                         - decisionSmooth)
-                        * smoothFactor(dt, 150f);
+                        * smoothFactor(dt, 60f);
                 // Snap when close: EMA alone
                 // approaches an exact-threshold
                 // hold (+10.0%) asymptotically and
@@ -5931,6 +6715,14 @@ public final class RingZoom {
             }
         } catch (Throwable ignored) {
         }
+        // 3.348: depth-sensor toggles; proximity
+        // never blends into depth (3.208).
+        if (!DepthSensors348.barometer(c)) f.wPressure = 0f;
+        if (!DepthSensors348.pitchProxy(c)
+                || !DepthSensors348.gravity(c)) {
+            f.wTilt = 0f;
+        }
+        f.wProx = 0f;
         return f;
     }
 
@@ -5987,6 +6779,7 @@ public final class RingZoom {
                     pitchRange, stepHpa,
                     pressureInverted(c),
                     bx, by, bz);
+            DepthSensors348.applyTo(c, h);
         } catch (Throwable ignored) {
         }
         return h;
@@ -6634,6 +7427,10 @@ public final class RingZoom {
         java.util.List<?> appsOuterRecent;
         java.util.List<?> appsOuterAll;
         long appsOuterAtMs;
+        // 3.345 (Tim): Apps mini-ring live
+        // refresh signature/generation.
+        long appsOuterGen345 = -1L;
+        String appsOuterSig345;
         // sensors
         SensorManager manager;
         Sensor pressureSensor;
@@ -7867,7 +8664,14 @@ public final class RingZoom {
                     + " scaledRangeHpa=" + p.getFloat(
                             KEY_CAL_SCALED_RANGE_HPA, 0f)
                     + " itemsPerArmRange="
-                    + itemsPerArmRange(c);
+                    + itemsPerArmRange(c)
+                    + "\nDepth sensors: "
+                    + DepthSensors348.diagnostics(c)
+                    + " timing direct364 instant"
+                    + " no-sustain/no-baseline"
+                    + " baselineAppEnter=1000ms/50%"
+                    + " baselineAppExitOpen=1000ms/25%"
+                    + " " + baselineBackMarker351();
         } catch (Throwable t) {
             return "Calibration: status failed " + t;
         }
@@ -8122,8 +8926,21 @@ public final class RingZoom {
                     && pScale > 0f ? pScale : 1f;
             float dx = (view.getWidth() / 2f
                     - (cx + rx * sc)) * blend;
-            float dy = (view.getHeight() / 2f
-                    - cy) * blend;
+            // 3.372: centre in the wheel
+            // area above slider/search, not
+            // full height/2 (that pushed the
+            // ring + Location disc over the
+            // slider/search, Tim screenshot).
+            float reserve372 = callFloat(view,
+                    "bottomSpinStripHeight",
+                    168f * view.getResources()
+                            .getDisplayMetrics()
+                            .density);
+            float wheelCy372 = Math.max(0f,
+                    (view.getHeight()
+                            - reserve372) / 2f);
+            float dy = (wheelCy372 - cy)
+                    * blend;
             out[0] = Float.isFinite(dx) ? dx : 0f;
             out[1] = Float.isFinite(dy) ? dy : 0f;
             out[2] = blend;
@@ -8391,8 +9208,9 @@ public final class RingZoom {
             // the hard deadline. Was due+350ms,
             // which cleared enter candidates for
             // 350ms after the baseline landed.
-            s.calibrateUntilMs = now
-                    + baselineDelayMs();
+            // 3.364 direct: anchor on first
+            // sample, no calibrating window.
+            s.calibrateUntilMs = now;
             s.pressureScale = 1f;
             s.displayScale = 1f;
             s.lastPressure = Float.NaN;
@@ -8405,17 +9223,13 @@ public final class RingZoom {
             s.selectionSnapped265 = false;
             if (s.depthStepper != null) {
                 s.depthStepper
-                        .resetZeroForLevelDelayed(
-                                0, baselineDelayMs(),
-                                now);
+                        .resetZeroForLevel(0);
             }
             if (s.gate != null) {
-                s.gate.resetDelayed(
-                        baselineDelayMs(), now);
+                s.gate.resetDelayed(0L, now);
             }
             if (s.continuous != null) {
-                s.continuous.resetDelayed(
-                        baselineDelayMs(), now);
+                s.continuous.resetDelayed(0L, now);
             }
             s.fusedDepth = 0f;
             if (s.height != null) {
@@ -8487,8 +9301,51 @@ public final class RingZoom {
      * onOpenSubRing / onOpenSubmenu / onGoBack hooks;
      * ring open uses forcePressureZero.
      */
+    /** 3.390 (Tim: baseline not reset opening
+     *  recents / digital-assistant button):
+     *  explicit fresh baseline on EVERY recents
+     *  road -- nav/accessibility/floating/power/
+     *  app-exit all funnel showOpenAppsRing, All
+     *  apps its sibling. Sensors ensured, level-1
+     *  anchor recaptured from new samples, stale
+     *  anchor/window cleared, watcher marked so
+     *  it cannot re-reset late. */
+    public static void recalibrateRecents390(
+            View view, String road) {
+        try {
+            if (view == null) return;
+            State s = state(view);
+            if (!s.sensorsOn
+                    || s.depthStepper == null) {
+                startSensors(view, s);
+            }
+            s.lastAppsMode = 1;
+            recalibratePressure(view, 1,
+                    BASELINE_BACK_DELAY_351_MS,
+                    "recents-390-" + road);
+            StartupGuard.breadcrumb(
+                    view.getContext(),
+                    "recents-baseline-3.390 road="
+                            + road + " level=1");
+        } catch (Throwable t) {
+            recordFailure(view,
+                    "recalibrateRecents390", t);
+        }
+    }
+
     public static void recalibratePressure(View view) {
         recalibratePressure(view, -1);
+    }
+
+    /** 3.351: back/leaving road -- baseline
+     *  capture due exactly 1000ms after the
+     *  back, position -20% (destination
+     *  level). Enter roads keep 1500ms. */
+    public static void recalibratePressureBack351(
+            View view) {
+        recalibratePressure(view, -1,
+                BASELINE_BACK_DELAY_351_MS,
+                "back");
     }
 
     // 3.259: levelOverride >= 0 is the DESTINATION
@@ -8499,17 +9356,33 @@ public final class RingZoom {
     // main ring's 0% baseline, not Open's 20%).
     static void recalibratePressure(
             View view, int levelOverride) {
+        recalibratePressure(view, levelOverride,
+                baselineDelayMs(), "enter");
+    }
+
+    static void recalibratePressure(
+            View view, int levelOverride,
+            long delayMs, String road351) {
         try {
             if (view == null) return;
             State s = state(view);
-            // 3.225 (Tim): reset baseline after
-            // 2 seconds entering submenu -- time
-            // to lower the phone after entering
-            // another menu before capture.
-            s.calibrateUntilMs = SystemClock.uptimeMillis()
-                    + baselineDelayMs();
+            long now351 =
+                    SystemClock.uptimeMillis();
+            // 3.351: enter due entry+1500ms,
+            // back/leaving due back+1000ms;
+            // capture window ends at due.
+            boolean direct364 = s.depthStepper
+                    != null
+                    && s.depthStepper.bandModel305();
+            // 3.364: no baseline window on menu
+            // change; level follows live %.
+            s.calibrateUntilMs = direct364
+                    ? now351 : now351 + delayMs;
             s.pressureScale = 1f;
-            s.displayScale = 1f;
+            // 3.348 no jump: displayScale eases to
+            // the new baseline scale in beforeDraw
+            // instead of snapping to 1 on menu
+            // change (enter +20% / back -20%).
             s.fusedDepth = 0f;
             if (s.height != null) {
                 s.height.resetMidpoint();
@@ -8545,25 +9418,31 @@ public final class RingZoom {
                                     0),
                             s.submenuLevel);
             if (s.depthStepper != null) {
-                s.depthStepper
-                        .resetZeroForLevelDelayed(
-                                s.submenuLevel,
-                                baselineDelayMs(),
-                                SystemClock
-                                        .uptimeMillis());
+                if (direct364) {
+                    s.depthStepper.syncLevel364(
+                            s.submenuLevel,
+                            road351);
+                } else {
+                    s.depthStepper
+                            .resetZeroForLevelDelayed(
+                                    s.submenuLevel,
+                                    delayMs, now351);
+                }
             }
-            // 3.236: gate + continuous baselines
-            // also wait the 2s (they captured at
-            // the entry position immediately, so
-            // zoom jumped once the delay ended).
-            long nowMs = SystemClock.uptimeMillis();
+            // Gate + continuous baselines wait
+            // the same road delay (capturing at
+            // the entry position immediately made
+            // zoom jump once the delay ended).
+            long nowMs = now351;
             if (s.gate != null) {
                 s.gate.resetDelayed(
-                        baselineDelayMs(), nowMs);
+                        direct364 ? 0L : delayMs,
+                        nowMs);
             }
             if (s.continuous != null) {
                 s.continuous.resetDelayed(
-                        baselineDelayMs(), nowMs);
+                        direct364 ? 0L : delayMs,
+                        nowMs);
             }
             if (pressureEnabled(view.getContext())) {
                 int pct = Math.round(
@@ -8578,7 +9457,11 @@ public final class RingZoom {
                         view.getContext(),
                         "pressure-baseline-3.236 "
                                 + pressureBaselineMarker279()
-                                + " menu-change level="
+                                + " " + baselineBackMarker351()
+                                + " menu-change road="
+                                + road351
+                                + " delayMs=" + delayMs
+                                + " level="
                                 + s.submenuLevel
                                 + " pct=" + pct);
             }
@@ -8917,11 +9800,27 @@ public final class RingZoom {
             // road); neither is a submenu level.
             if (parent != 9 && parent != 14) {
                 State st = state(view);
-                st.submenuLevel = Math.min(8,
+                st.submenuLevel = Math.min(RING_LEVELS,
                         st.submenuLevel + 1);
                 pushSpin(st, view);
             }
-            recalibratePressure(view);
+            // 3.351: leaving an app into Open
+            // apps (showOpenAppsRing) captures
+            // baseline at exit+1s, position
+            // 20% (level 1); choosing Apps from
+            // the main ring is enter (+20%,
+            // 1.5s). Pull held before capture
+            // enters once baseline lands.
+            if (parent == 3
+                    && consumeOpenAppsExit351(
+                            SystemClock
+                                    .uptimeMillis())) {
+                recalibratePressure(view, 1,
+                        BASELINE_BACK_DELAY_351_MS,
+                        "app-exit-open-apps");
+            } else {
+                recalibratePressure(view);
+            }
             if (parent == 9 || parent == 14) return;
             float[] pivot = pivotFor(view,
                     parent >= 6 && parent <= 11
@@ -8941,7 +9840,7 @@ public final class RingZoom {
     public static void onOpenSubmenu(View view) {
         try {
             State st = state(view);
-            st.submenuLevel = Math.min(8,
+            st.submenuLevel = Math.min(RING_LEVELS,
                     st.submenuLevel + 1);
             pushSpin(st, view);
             recalibratePressure(view);
@@ -8979,7 +9878,7 @@ public final class RingZoom {
                             frontPivot(view);
                     begin(view, DIR_BACK,
                             pivot[0], pivot[1]);
-                    recalibratePressure(view);
+                    recalibratePressureBack351(view);
                     StartupGuard.breadcrumb(
                             view.getContext(),
                             CameraMenu294
@@ -9016,7 +9915,7 @@ public final class RingZoom {
                             frontPivot(view);
                     begin(view, DIR_BACK,
                             pivot[0], pivot[1]);
-                    recalibratePressure(view);
+                    recalibratePressureBack351(view);
                     StartupGuard.breadcrumb(
                             view.getContext(),
                             LocationMenu305
@@ -9113,7 +10012,9 @@ public final class RingZoom {
                 view.post(() -> setSpinOffset(view,
                         saved));
             }
-            recalibratePressure(view, appsDest);
+            recalibratePressure(view, appsDest,
+                    BASELINE_BACK_DELAY_351_MS,
+                    "back");
             if (!boolField(view, "open")) return false;
             int parent = intField(view, "parent", -1);
             if (parent < 0 || parent == 14) return false;
@@ -9128,10 +10029,17 @@ public final class RingZoom {
                         parent >= 6 && parent <= 11
                                 ? parent + 1 : parent);
             }
-            // Prerender OUTGOING submenu ring now, while
-            // its items are still current; it shrinks
-            // back into the parent puck circle.
-            capturePrerender(view, s);
+            // 3.353: capturePrerender removed
+            // from the back road -- it drew
+            // the full outgoing ring into an
+            // offscreen bitmap here, then
+            // beforeDraw's anim branch
+            // discarded it (3.223: no
+            // prerender crossfade), so every
+            // back paid a full extra ring
+            // draw before the transition
+            // could start. Live ring zooms
+            // on its own, first frame now.
             begin(view, DIR_BACK, pivot[0], pivot[1]);
         } catch (Throwable ignored) {
         }
@@ -9187,10 +10095,74 @@ public final class RingZoom {
                 s.touchPauseUntilMs, nowMs);
     }
 
+    public static final String
+            TOUCH_RESET_MARKER_373 =
+            "touch-pressure-reset-3.373";
+
+    /** 3.373 (Tim): touch/tap open or
+     *  select resets pressure on every
+     *  road -- rolling window cleared,
+     *  new measurement taken at the
+     *  touch pose, level unchanged. */
+    public static void resetPressureTouch373(
+            View view, String road) {
+        try {
+            java.util.List<State> all;
+            synchronized (RingZoom.class) {
+                all = new java.util.ArrayList<>(
+                        STATES.values());
+            }
+            for (State s : all) {
+                if (s == null
+                        || s.depthStepper
+                                == null) {
+                    continue;
+                }
+                if (s.depthStepper
+                        .bandModel305()) {
+                    s.depthStepper.syncLevel364(
+                            s.submenuLevel,
+                            "touch-" + road);
+                } else {
+                    s.depthStepper
+                            .resetZeroForLevel(
+                                    s.submenuLevel);
+                }
+                s.touchPauseUntilMs =
+                        SystemClock
+                                .uptimeMillis()
+                                + 800L;
+            }
+            if (view != null) {
+                StartupGuard.breadcrumb(
+                        view.getContext(),
+                        TOUCH_RESET_MARKER_373
+                                + " road=" + road
+                                + " states="
+                                + all.size());
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     /** Hook: onMenuTouch entry -- touch cancels cleanly. */
     public static void onTouch(View view, MotionEvent e) {
         try {
             if (e == null) return;
+            int act373 = e.getActionMasked();
+            if (act373
+                            == MotionEvent
+                                    .ACTION_DOWN
+                    || act373
+                            == MotionEvent
+                                    .ACTION_UP) {
+                resetPressureTouch373(view,
+                        act373
+                                        == MotionEvent
+                                                .ACTION_DOWN
+                                ? "ring-down"
+                                : "ring-tap");
+            }
             // 3.304 canvas shell tap road
             // (self-gating: camera menu
             // active + overlay absent/
@@ -9939,7 +10911,23 @@ public final class RingZoom {
                         "home-button-3.283"
                                 + " open ring");
             } else {
+                // 3.371: Home from an app (or
+                // other surface) lands on the
+                // home scene: arm + play the
+                // return ripple once. Already
+                // home with ring open is not an
+                // app return (watcher unarmed,
+                // activity resumed) -- no arm.
+                if (watcherArmed) {
+                    HomeScene280
+                            .armReturnSplash371(
+                                    activity,
+                                    "home-intent");
+                }
                 homeButtonReset283(activity);
+                HomeScene280
+                        .playPendingReturnSplash371(
+                                activity);
             }
             return true;
         } catch (Throwable ignored) {
@@ -9973,6 +10961,10 @@ public final class RingZoom {
             // Home -- one press, many
             // transitions.
             clearHomeIntent286(activity);
+            // 3.370: replay pending app-return
+            // splash on the home scene.
+            HomeScene280.noteRingClosedSplash362(
+                    activity);
         } catch (Throwable ignored) {
         }
     }
@@ -10038,8 +11030,7 @@ public final class RingZoom {
                 // must never leak into ring/search
                 // strips at top/bottom.
                 w.setBackgroundDrawable(
-                        new ColorDrawable(
-                                Color.BLACK));
+                        BLACK_DRAWABLE_353);
                 w.getDecorView()
                         .setBackgroundColor(
                                 Color.BLACK);
@@ -10462,9 +11453,12 @@ public final class RingZoom {
     private static View fieldView(Activity activity,
                                   String name) {
         try {
-            java.lang.reflect.Field f = activity
-                    .getClass().getDeclaredField(name);
-            f.setAccessible(true);
+            // 3.353: cached field lookup
+            // (was getDeclaredField string
+            // scan on every backdrop call).
+            java.lang.reflect.Field f =
+                    cachedField(activity.getClass(),
+                            name);
             Object v = f.get(activity);
             return v instanceof View ? (View) v : null;
         } catch (Throwable t) {
@@ -10514,13 +11508,76 @@ public final class RingZoom {
      * draw the scrim, strips and fixed controls, and those
      * must not zoom with the ring.
      */
+    public static final String MARKER_353_LAG =
+            "submenu-lag-3.353";
+    private static volatile long
+            lastNoteDrawEnforceMs353;
+    private static volatile int
+            lastNoteDrawParent353 =
+            Integer.MIN_VALUE;
+    private static final android.graphics
+            .drawable.ColorDrawable
+            BLACK_DRAWABLE_353 =
+            new android.graphics.drawable
+                    .ColorDrawable(Color.BLACK);
+
     public static void noteDraw(View view) {
         try {
             if (view != null && boolField(view, "open")) {
+                // 3.353 (Tim: lags opening
+                // submenus/going back): this
+                // hook ran the full backdrop
+                // enforcement EVERY frame --
+                // new ColorDrawable, window/
+                // decor/content background sets
+                // (invalidate/layout), whole
+                // decor-tree scene walk,
+                // uncached reflection, search
+                // field elevation sets -- on
+                // top of the transition draw.
+                // Enforce on parent change
+                // (enter/back first frame) and
+                // at most every 500ms after;
+                // leak roads are still caught
+                // within half a second, and
+                // explicit open/close roads
+                // call searchBackdrop directly.
+                int parent353 = intField(view,
+                        "parent", -1);
+                long now353 =
+                        SystemClock.uptimeMillis();
+                boolean enforce353 =
+                        parent353
+                                != lastNoteDrawParent353
+                        || now353
+                                - lastNoteDrawEnforceMs353
+                                >= 500L;
+                if (!enforce353) {
+                    try {
+                        SettingsRing
+                                .noteDrawRing(view);
+                    } catch (Throwable ignored) {
+                    }
+                    return;
+                }
+                lastNoteDrawParent353 = parent353;
+                lastNoteDrawEnforceMs353 = now353;
                 reenableSearchField293(view);
                 // 3.198: every ring/search surface is
                 // solid black, not just search parent 14.
-                view.setBackgroundColor(Color.BLACK);
+                if (!(view.getBackground()
+                        instanceof android.graphics
+                                .drawable
+                                .ColorDrawable)
+                        || ((android.graphics
+                                .drawable
+                                .ColorDrawable) view
+                                .getBackground())
+                                .getColor()
+                                != Color.BLACK) {
+                    view.setBackgroundColor(
+                            Color.BLACK);
+                }
                 // 3.211: search parent 14 / ringSearch
                 // Open -- reapply full black backdrop
                 // (BackgroundView hidden) every draw
@@ -10913,8 +11970,22 @@ public final class RingZoom {
                                     > 1000L) {
                                 return;
                             }
-                            recalibratePressure(
-                                    ringView);
+                            // 3.351: All->Open is
+                            // back (1s, 20% kept);
+                            // Open->All / first
+                            // apps entry is enter
+                            // (1.5s, +20% level 1).
+                            if (prevAppsMode == 2
+                                    && appsModeNow
+                                            == 1) {
+                                recalibratePressure(
+                                        ringView, 1,
+                                        BASELINE_BACK_DELAY_351_MS,
+                                        "back-all-to-open");
+                            } else {
+                                recalibratePressure(
+                                        ringView);
+                            }
                             StartupGuard.breadcrumb(
                                     ringView
                                             .getContext(),
@@ -12189,6 +13260,66 @@ public final class RingZoom {
         }
     }
 
+    /** 3.345: live Apps mini-ring refresh. */
+    private static void refreshAppsMini345(
+            View view, State s, Object source,
+            int displayIdx, int front) {
+        try {
+            long now = SystemClock.uptimeMillis();
+            long gen = OpenApps.generation345();
+            if (s.preloadByParent[displayIdx] != null
+                    && gen == s.appsOuterGen345
+                    && now - s.appsOuterAtMs < 800L) {
+                return;
+            }
+            s.appsOuterAtMs = now;
+            s.appsOuterGen345 = gen;
+            Method itemsFor = source.getClass()
+                    .getMethod("itemsFor", int.class);
+            Object items = itemsFor.invoke(source, 3);
+            if (items instanceof java.util.List) {
+                java.util.List<?> list =
+                        (java.util.List<?>) items;
+                StringBuilder sig =
+                        new StringBuilder();
+                for (Object o : list) {
+                    if (o instanceof RingItems.Item) {
+                        RingItems.Item it =
+                                (RingItems.Item) o;
+                        sig.append(it.label).append('|')
+                                .append(it.lockKey)
+                                .append('|')
+                                .append(it.closeTaskId)
+                                .append(';');
+                    }
+                }
+                String sigStr = sig.toString();
+                if (!sigStr.equals(s.appsOuterSig345)
+                        || s.preloadByParent[displayIdx]
+                                == null) {
+                    s.appsOuterSig345 = sigStr;
+                    s.preloadByParent[displayIdx] = list;
+                    s.appsOuterRecent = list;
+                    StartupGuard.breadcrumb(
+                            view.getContext(),
+                            OpenApps.MARKER345
+                                    + " open="
+                                    + Math.max(0,
+                                            list.size() - 2));
+                }
+            }
+            s.preloadDone[displayIdx] = true;
+            // Keep refreshing while Apps is the
+            // selected front icon even if no
+            // sensor frame arrives.
+            if (front == displayIdx) {
+                view.postDelayed(
+                        () -> view.invalidate(), 850L);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     private static void drawSubmenuOuterRing(
             View view, Canvas canvas, State s,
             float pScale) {
@@ -12331,6 +13462,29 @@ public final class RingZoom {
                                             .locationOnCached(),
                                     Modules
                                             .cameraOnCached());
+                    // 3.345 (Tim: recent icons
+                    // around Apps update with
+                    // open apps; closed apps
+                    // removed immediately): Apps
+                    // (internal 3) mini-ring is
+                    // NOT preload-once. Refresh
+                    // from the verified open-apps
+                    // list at most every 800ms
+                    // while the main ring draws,
+                    // and at once when a verified
+                    // close bumps the generation.
+                    // Signature compare keeps
+                    // icons/mini cache stable
+                    // when nothing changed; order
+                    // stays All apps, open apps
+                    // most-recent first, red
+                    // Close last so mini tap
+                    // indices match the submenu.
+                    if (internal287 == 3) {
+                        refreshAppsMini345(view, s,
+                                source, i, front);
+                        continue;
+                    }
                     if (s.preloadDone[i]
                             || internal287 == 9
                             || internal287 == 14) {
@@ -16170,9 +17324,12 @@ public final class RingZoom {
         // growing/clearing to full as
         // selection approaches; globe stays
         // on top, expanding/thinning.
+        // 3.372 (Tim: map should be
+        // bigger): map fills the whole
+        // disc at rest, full alpha.
         return new float[] {
-                0.82f + 0.18f * e,
-                0.55f + 0.45f * e,
+                1f,
+                0.92f + 0.08f * e,
                 1f - 0.35f * e,
                 1f + 0.10f * e};
     }
@@ -16192,6 +17349,38 @@ public final class RingZoom {
             float[] morph =
                     locationGlobeMorph330(
                             expand);
+            // 3.374 (Tim shot): puck transform
+            // is non-uniform (tilt scaleY), so
+            // the map disc rendered as a tall
+            // oval overlapping neighbours with
+            // no visible rim. Counter-scale
+            // around the disc centre so the
+            // map + rim + wireframe are
+            // circular on screen, inside puck.
+            int saveCirc374 = canvas.save();
+            try {
+                android.graphics.Matrix m374 =
+                        new android.graphics
+                                .Matrix();
+                canvas.getMatrix(m374);
+                float[] mv374 = new float[9];
+                m374.getValues(mv374);
+                float sx374 = Math.abs(mv374[
+                        android.graphics.Matrix
+                                .MSCALE_X]);
+                float sy374 = Math.abs(mv374[
+                        android.graphics.Matrix
+                                .MSCALE_Y]);
+                if (sx374 > 0.01f
+                        && sy374 > 0.01f
+                        && Math.abs(sx374 - sy374)
+                                > 0.01f) {
+                    canvas.scale(1f,
+                            sx374 / sy374, cx, cy);
+                }
+            } catch (Throwable ignored) {
+            }
+            try {
             Paint paint = s.holoPaint;
             float density = view
                     .getResources()
@@ -16223,6 +17412,23 @@ public final class RingZoom {
             // the map behind clean, no globe.
             if (!IconPacks.wireframeGlobeEnabled(
                     view.getContext())) {
+                // Rim always, wireframe optional.
+                paint.setStyle(
+                        Paint.Style.STROKE);
+                paint.setColorFilter(null);
+                paint.setStrokeWidth(Math.max(
+                        2f * density, r * 0.03f));
+                paint.setColor(spectrumColor(
+                        LocationPin287
+                                .DISPLAY_INDEX,
+                        Modules.mainCount294()));
+                paint.setAlpha(depthAlpha);
+                canvas.drawCircle(cx, cy,
+                        Math.max(1f, r
+                                - paint
+                                        .getStrokeWidth()
+                                        / 2f),
+                        paint);
                 paint.setAlpha(255);
                 return;
             }
@@ -16240,14 +17446,15 @@ public final class RingZoom {
                 paint.setStrokeCap(
                         Paint.Cap.ROUND);
                 paint.setStrokeWidth(Math.max(
-                        1f, density * 1.15f));
+                        1.6f * density, r * 0.016f));
                 paint.setColor(spectrumColor(
                         LocationPin287
                                 .DISPLAY_INDEX,
                         Modules
                                 .mainCount294()));
                 paint.setAlpha(Math.round(
-                        depthAlpha * morph[2]));
+                        depthAlpha * Math.max(
+                                0.85f, morph[2])));
                 float gr = r * morph[3];
                 // 3.337 (Tim): only the
                 // selected icon wiggles --
@@ -16290,19 +17497,25 @@ public final class RingZoom {
                         gx337, cy + gr, paint);
                 canvas.drawLine(gx337 - gr, cy,
                         gx337 + gr, cy, paint);
-                paint.setAlpha(Math.round(
-                        depthAlpha
-                                * Math.min(1f,
-                                        morph[2]
-                                                + 0.25f)));
+                // 3.374 outer rim: full-alpha
+                // spectrum ring at disc edge.
+                paint.setStrokeWidth(Math.max(
+                        2f * density, r * 0.03f));
+                paint.setAlpha(depthAlpha);
                 canvas.drawCircle(cx, cy,
-                        Math.max(1f,
-                                r - density),
+                        Math.max(1f, r
+                                - paint
+                                        .getStrokeWidth()
+                                        / 2f),
                         paint);
             } finally {
                 canvas.restoreToCount(save);
             }
             paint.setAlpha(255);
+            } finally {
+                canvas.restoreToCount(
+                        saveCirc374);
+            }
         } catch (Throwable ignored) {
         }
     }
@@ -19256,6 +20469,20 @@ public final class RingZoom {
         publishBandConfig305(bandRange305,
                 bandSens305, bandQuantum305,
                 bandSigma305);
+        // 3.367 pressure step setting load.
+        stepHpa367(c);
+        // 3.362 exact live-scale endpoints.
+        try {
+            SharedPreferences lp =
+                    c.getSharedPreferences(PREFS,
+                            Context.MODE_PRIVATE);
+            publishLiveScale362(
+                    lp.getFloat(KEY_CAL_GROUND_HPA,
+                            Float.NaN),
+                    lp.getFloat(KEY_CAL_HEAD_HPA,
+                            Float.NaN));
+        } catch (Throwable ignored) {
+        }
         s.depthStepper = new DepthStepper(
                 requiredDeltaHpa305(c),
                 pressureInverted(c));
@@ -19275,7 +20502,10 @@ public final class RingZoom {
                 + " requiredPct="
                 + s.depthStepper.enterPercent()
                 + " backSustain="
-                + DepthStepper.BACK_SUSTAIN_MS);
+                + DepthStepper.BACK_SUSTAIN_MS
+                + " " + liveScaleMarker362()
+                + " liveGround=" + liveGround362
+                + " liveHead=" + liveHead362);
         if (!calibrated(c) && s.gate != null) {
             // Uncalibrated: default arm range;
             // select/back beyond it (3.183).
@@ -20044,7 +21274,69 @@ public final class RingZoom {
                                             : ""))
                     + (calibrating || s.gate == null
                             || !s.gate.calibrated(now)
-                            ? ", calibrating" : "");
+                            ? ", calibrating" : "")
+                    + ", baseline "
+                    + (s.depthStepper == null ? 0
+                            : s.depthStepper
+                                    .positionPct305())
+                    + "% level " + s.submenuLevel
+                    + ", " + DepthSensors348
+                            .diagnostics(view.getContext())
+                    + " " + pressureStepMarker366()
+                    + " " + pressureStepMarker369()
+                    + " stepHpa=" + liveStep367
+                    + " median3 anchorPerLevel"
+                    + " median5 anchorRoad="
+                    + (s.depthStepper == null
+                            ? ""
+                            : s.depthStepper
+                                    .anchorRoad369)
+                    + " anchor="
+                    + (s.depthStepper == null
+                            ? Float.NaN
+                            : s.depthStepper
+                                    .anchor366())
+                    + " current="
+                    + (s.depthStepper == null
+                            ? Float.NaN
+                            : s.depthStepper
+                                    .current366())
+                    + " delta="
+                    + (s.depthStepper == null
+                            ? Float.NaN
+                            : s.depthStepper
+                                    .deltaHpa366())
+                    + " level="
+                    + (s.depthStepper == null
+                            ? -1
+                            : s.depthStepper
+                                    .level366())
+                    + " target="
+                    + (s.depthStepper == null
+                            ? -1
+                            : s.depthStepper
+                                    .target366())
+                    + " "
+                    + liveScaleMarker362()
+                    + " livePct="
+                    + (s.depthStepper == null
+                            ? Float.NaN
+                            : s.depthStepper
+                                    .livePercent362())
+                    + " nextEnter="
+                    + enterThreshold362(
+                            s.submenuLevel)
+                    + " " + directPressureMarker364()
+                    + " directPct="
+                    + (s.depthStepper == null
+                            ? Float.NaN
+                            : s.depthStepper
+                                    .directPct364())
+                    + " directTarget="
+                    + (s.depthStepper == null
+                            ? -1
+                            : s.depthStepper
+                                    .directTarget364());
             }
             // Sensor thread -> UI thread redraw, only
             // on material change (3.185 anti-bounce:
@@ -20099,12 +21391,45 @@ public final class RingZoom {
                         // 50% midpoint (3.193).
                         goBack(view);
                     } else {
-                        // Back at the top level: no
-                        // menu to leave, so re-centre
-                        // the 50% point here instead
-                        // of stranding the stepper
-                        // offset (3.193).
-                        recalibratePressure(view);
+                        // 3.374 (Tim): lowering in
+                        // the main ring returns
+                        // home -- close ring via
+                        // host closer (search/
+                        // keyboard gone), home
+                        // scene page in Main host.
+                        StartupGuard.breadcrumb(
+                                view.getContext(),
+                                "main-ring-lower-home"
+                                        + "-3.374");
+                        try {
+                            android.content.Context
+                                    ctx374 = view
+                                            .getContext();
+                            if (ctx374 instanceof
+                                    android.app
+                                            .Activity) {
+                                java.lang.reflect.Field
+                                        pf = ctx374
+                                                .getClass()
+                                                .getDeclaredField(
+                                                        "pager");
+                                pf.setAccessible(true);
+                                Object pager374 =
+                                        pf.get(ctx374);
+                                if (pager374 != null) {
+                                    pager374.getClass()
+                                            .getMethod(
+                                                    "goToPage",
+                                                    int.class,
+                                                    boolean.class)
+                                            .invoke(
+                                                    pager374,
+                                                    1, true);
+                                }
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                        closeRingHost290(view);
                     }
                 }
             });

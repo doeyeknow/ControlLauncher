@@ -106,7 +106,7 @@ public final class SceneStats {
     }
 
     public static String batteryGrass330Marker() {
-        return "battery-grass-live-3.330";
+        return "battery-grass-live-3.330 battery-grass-scale-3.348";
     }
 
     /** Pure 3.330: battery fraction.

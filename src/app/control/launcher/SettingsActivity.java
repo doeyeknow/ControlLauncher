@@ -761,12 +761,14 @@ public class SettingsActivity extends ThemedActivity {
                 SettingsActivity.this.lambda$onCreate$47();
             }
         });
-        this.homeSummary = navRow(groupCard(linearLayout), addGroup(linearLayout, "Default home app", 27), 0, "Make Control your home app", "default home app launcher role", new Runnable() { // from class: app.control.launcher.SettingsActivity$$ExternalSyntheticLambda61
-            @Override // java.lang.Runnable
-            public final void run() {
-                SettingsActivity.this.lambda$onCreate$48();
-            }
-        });
+        if (!HomeRole.isHeld(this)) {
+            this.homeSummary = navRow(groupCard(linearLayout), addGroup(linearLayout, "Default home app", 27), 0, "Make Control your home app", "default home app launcher role", new Runnable() { // from class: app.control.launcher.SettingsActivity$$ExternalSyntheticLambda61
+                @Override // java.lang.Runnable
+                public final void run() {
+                    SettingsActivity.this.lambda$onCreate$48();
+                }
+            });
+        }
         View viewAddGroup11 = addGroup(linearLayout, "Browser", 1);
         LinearLayout linearLayoutGroupCard12 = groupCard(linearLayout);
         this.jsSwitch = switchRow(linearLayoutGroupCard12, viewAddGroup11, 1, "JavaScript", "browser javascript webview", Prefs.jsOn(this), new Consumer() { // from class: app.control.launcher.SettingsActivity$$ExternalSyntheticLambda62
@@ -2241,7 +2243,7 @@ public class SettingsActivity extends ThemedActivity {
     }
 
     private String headerLine2(String str) {
-        return ((str == null || str.isEmpty()) ? "" : "ADB key " + str + " · ") + "Profile key " + Profile.relayShortFingerprint(this);
+        return ((str == null || str.isEmpty()) ? "" : "ADB key \u2022\u2022\u2022\u2022 · ") + "Profile key \u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022"; // 3.365 masked
     }
 
     /* JADX INFO: Access modifiers changed from: private */
