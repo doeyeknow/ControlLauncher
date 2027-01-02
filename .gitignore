@@ -8,3 +8,4 @@ keystore-credentials*.txt
 local.properties
 assets/personal-icons/
 personal-icons-325/
+assets/control-inject.dex

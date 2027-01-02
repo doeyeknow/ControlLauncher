@@ -176,6 +176,23 @@ public final class ControlCommandReceiver extends BroadcastReceiver {
                         .append('\n');
             return sb.toString();
         }
+        if ("discover".equals(cmd))
+            return RuntimeDiscovery.discover(ctx,
+                    str(intent, "class", ""));
+        if ("loaded_classes".equals(cmd))
+            return RuntimeDiscovery.discover(ctx, "");
+        if ("stacks".equals(cmd))
+            return RuntimeDiscovery.stacks();
+        if ("api_log_on".equals(cmd))
+            return RuntimeDiscovery.arm(ctx);
+        if ("api_log_off".equals(cmd))
+            return RuntimeDiscovery.disarm(ctx);
+        if ("api_log".equals(cmd))
+            return RuntimeDiscovery.status();
+        if ("reply_message".equals(cmd))
+            return replyMessage(ctx,
+                    str(intent, "address", ""),
+                    str(intent, "body", ""));
         if ("ads_scan".equals(cmd)) return AdBypass.scan(ctx);
         if ("ads_bypass".equals(cmd)) return AdBypass.enable(ctx);
         if ("ads_off".equals(cmd)) return AdBypass.disable(ctx);
@@ -183,7 +200,73 @@ public final class ControlCommandReceiver extends BroadcastReceiver {
         throw new IllegalArgumentException("unknown cmd: " + cmd
                 + " (ping|methods|fields|call|get_field|set_field|"
                 + "start_activity|start_service|send_broadcast|activities|"
-                + "ads_scan|ads_bypass|ads_off|ads_status)");
+                + "discover|loaded_classes|stacks|api_log_on|"
+                + "api_log_off|api_log|ads_scan|ads_bypass|"
+                + "ads_off|ads_status|reply_message)");
+    }
+
+    /**
+     * 3.348 injected reply handler: send a message from
+     * inside this (debuggable) app so Control's Messages
+     * view never has to leave. Roads: carrier SMS when
+     * this app holds SEND_SMS and the address is a number;
+     * else a static send/reply method on a loaded app
+     * class taking (String, String). No road found is an
+     * exact error, never a fake sent.
+     */
+    private String replyMessage(Context ctx, String address,
+                                String body) throws Exception {
+        if (body == null || body.trim().isEmpty())
+            throw new IllegalArgumentException("empty body");
+        String addr = address == null ? "" : address.trim();
+        boolean phoneLike = addr.matches("[+0-9][0-9 ()-]{4,}");
+        if (phoneLike && ctx.checkSelfPermission(
+                "android.permission.SEND_SMS")
+                == PackageManager.PERMISSION_GRANTED) {
+            android.telephony.SmsManager sms =
+                    android.telephony.SmsManager.getDefault();
+            sms.sendMultipartTextMessage(addr, null,
+                    sms.divideMessage(body), null, null);
+            return "sms sent as " + ctx.getPackageName()
+                    + " to " + addr;
+        }
+        String[] names = {"sendMessage", "sendReply",
+                "replyMessage", "reply", "sendText"};
+        for (String className : RuntimeDiscovery
+                .loadedClassNames(ctx)) {
+            if (!className.startsWith(ctx.getPackageName()))
+                continue;
+            Class<?> cls;
+            try {
+                cls = Class.forName(className, false,
+                        ctx.getClassLoader());
+            } catch (Throwable t) {
+                continue;
+            }
+            for (Method m : cls.getDeclaredMethods()) {
+                if (!Modifier.isStatic(m.getModifiers()))
+                    continue;
+                boolean nameOk = false;
+                for (String n : names)
+                    if (n.equals(m.getName())) nameOk = true;
+                if (!nameOk) continue;
+                Class<?>[] pt = m.getParameterTypes();
+                if (pt.length != 2 || pt[0] != String.class
+                        || pt[1] != String.class) continue;
+                m.setAccessible(true);
+                Object r = m.invoke(null, addr, body);
+                return "called " + className + "."
+                        + m.getName() + "(address, body)"
+                        + (r == null ? "" : " -> " + r);
+            }
+        }
+        throw new IllegalStateException(
+                "reply handler armed in "
+                + ctx.getPackageName()
+                + " but no send road: no SEND_SMS for a"
+                + " number address and no static"
+                + " sendMessage/sendReply/reply(String,"
+                + "String) in loaded app classes");
     }
 
     private void authorize(Context ctx, Intent intent) throws Exception {

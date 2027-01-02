@@ -962,19 +962,15 @@ public class ConnectionsPanel extends LinearLayout {
         String strMyNumber = CallManager.myNumber(this.host);
         String strAliasNumber = CallManager.aliasNumber(this.host);
         ThemedActivity themedActivity2 = this.host;
-        if (strMyNumber.isEmpty()) {
-            str2 = "Your Control number: not claimed yet.";
-        } else {
-            str2 = "Your Control number: " + strMyNumber + (strAliasNumber.isEmpty() ? "" : " (alias " + strAliasNumber + " also rings you)");
-        }
-        final TextView textViewBody = Ui.body(themedActivity2, str2 + "\n5-digit numbers are here: claim one and it becomes your main number; your 7-digit number keeps working as an alias. Nobody is renumbered automatically.");
+        str2 = "Your Control number: " + NumberMigration389.displayLine(this.host) + ".";
+        final TextView textViewBody = Ui.body(themedActivity2, str2 + "\n5-digit is the default everywhere: new accounts claim a 5-digit number automatically, and an older 7-digit (or other) number migrates automatically too — the old number keeps working as an alias on the same account, with your contacts, threads and history untouched.\n" + NumberMigration389.statusLine(this.host));
         textViewBody.setTextIsSelectable(true);
         linearLayout.addView(textViewBody, Ui.wrap(0, 14, 0, 0, this.host));
         ThemedActivity themedActivity3 = this.host;
         if (strMyNumber.length() == 5) {
             str3 = "Re-read my 5-digit number";
         } else {
-            str3 = "Claim a 5-digit number";
+            str3 = "Claim / migrate to my 5-digit number now";
         }
         final Button button4 = Ui.button(themedActivity3, str3, true);
         button4.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.ConnectionsPanel$$ExternalSyntheticLambda85
@@ -1062,7 +1058,7 @@ public class ConnectionsPanel extends LinearLayout {
             public void ok(String str) {
                 button.setEnabled(true);
                 String strAliasNumber = CallManager.aliasNumber(ConnectionsPanel.this.host);
-                textView.setText("Your Control number: " + str + (strAliasNumber.isEmpty() ? "" : " (alias " + strAliasNumber + " also rings you)"));
+                textView.setText("Your Control number: " + NumberMigration389.displayLine(ConnectionsPanel.this.host) + ".\n" + NumberMigration389.statusLine(ConnectionsPanel.this.host));
                 Toast.makeText(ConnectionsPanel.this.host, "Your number is now " + str + (strAliasNumber.isEmpty() ? "." : "; " + strAliasNumber + " still works."), 1).show();
                 ConnectionsPanel.this.refreshCalls();
             }
@@ -1851,6 +1847,7 @@ public class ConnectionsPanel extends LinearLayout {
                     str2 = "Make Control my SMS app";
                 }
                 button.setText(str2);
+                this.unifiedSmsBtn.setVisibility(zIsDefault ? 8 : 0);
                 this.unifiedSmsBtn.setEnabled(!zIsDefault);
                 if (zIsDefault) {
                     this.unifiedSmsBtn.setBackground(Ui.rounded(this.host, -13730510, 9.0f));
@@ -3527,7 +3524,7 @@ public class ConnectionsPanel extends LinearLayout {
             String strMyNumber = CallManager.myNumber(this.host);
             TextView textView = this.mmscRowStatus;
             if (strMyNumber.isEmpty()) {
-                str = "claim a Control number first";
+                str = "claim your 5-digit Control number first (Connections \u2192 Calls)";
             } else {
                 str = "sip:" + strMyNumber + "@relay.eyeknow.app";
             }

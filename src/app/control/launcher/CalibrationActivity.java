@@ -1172,6 +1172,8 @@ public final class CalibrationActivity extends Activity
                     RingZoom.pressureSensitivityPct305(
                             this),
                     quantum, sigma);
+            RingZoom.publishLiveScale362(
+                    groundHpa, headHpa);
             crumb("saved groundHpa=" + groundHpa
                     + " headHpa=" + headHpa
                     + " rangeHpa=" + range
@@ -1257,6 +1259,8 @@ public final class CalibrationActivity extends Activity
                     RingZoom.pressureSensitivityPct305(
                             this),
                     0f, 0f);
+            RingZoom.publishLiveScale362(
+                    Float.NaN, Float.NaN);
             setMessage("Saved calibration reset. "
                     + "Pressure falls back to the "
                     + "default range estimate until "
@@ -1580,12 +1584,13 @@ public final class CalibrationActivity extends Activity
                     "%s ground %.3f hPa, head "
                             + "%.3f hPa\n"
                             + "Range %.3f hPa, one "
-                            + "band (20%%) = %.3f "
-                            + "hPa, five bands\n"
-                            + "Sensitivity %d%%: move "
-                            + "in/out (+20/-20) needs "
-                            + "%.4f hPa (%.1f%% of "
-                            + "range)\n"
+                            + "band (25%%) = %.3f "
+                            + "hPa, levels "
+                            + "0/25/50/75/100\n"
+                            + "Sensitivity %d%% "
+                            + "smoothing only; one "
+                            + "step needs %.4f hPa "
+                            + "(%.1f%% of range)\n"
                             + "Live test position: %s",
                     savedThisVisit
                             || (g == groundHpa

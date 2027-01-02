@@ -84,6 +84,10 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
     private final HashMap<String, int[]> debugStateCache;
     private volatile List<SystemContacts.Contact> dialContacts;
     private boolean dialContactsLoading;
+    private boolean inCallView359;
+    private boolean addCall359;
+    private String inCallPhotoUri359;
+    private android.graphics.drawable.Drawable inCallPhoto359;
     private final StringBuilder dialNumber;
     private final List<Integer> dividerCache;
     private final List<Hit> dividerHitPoolList;
@@ -185,6 +189,10 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
     private final Handler volumeHandler;
     private final Runnable volumeRepeat;
     private WalkieHost walkieHost;
+    private boolean walkieSubmenu381;
+    private int walkieSubmenuEncoded381;
+    // 3.382 walkie channel lock swipe tracking.
+    private boolean lockCrossedFront382;
     private static final int[] GLYPHS = {0, 1, 2, 3, 5, 7, 24, 15, 6, 14, 17, 18, 19, 20};
     private static final String[] LABELS = {"Home", "Browser", "Walkie", "Apps", "Activity", "Connections", "Location", "Camera", "Settings", "Wallet", "Files", "Messages", "Contacts", "Dialer"};
     private static volatile String perfSnapshot = "no frames yet";
@@ -234,6 +242,8 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
         void setRingActive(boolean z);
 
         void showChannelSettings(int i);
+
+        java.util.List<RingItems.Item> channelSubmenuItems381(int i);
 
         void tune(int i);
     }
@@ -288,6 +298,20 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
     }
 
     private void tuneFrontChannel() {
+        // 3.382: locked channel cannot retune.
+        int locked382 = walkieLocked382();
+        if (locked382 != 0) {
+            int fi382 = frontIndex();
+            if (fi382 >= 0 && this.items != null
+                    && fi382 < this.items.size()
+                    && this.items.get(fi382).action != null
+                    && this.items.get(fi382)
+                            .action.number
+                            != locked382) {
+                snapToLocked382();
+                return;
+            }
+        }
         int iFrontIndex;
         if (this.items != null && (iFrontIndex = frontIndex()) >= 0 && iFrontIndex < this.items.size()) {
             RingItems.Action action = this.items.get(iFrontIndex).action;
@@ -918,6 +942,80 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
         return this.parent == 2 && this.walkieHost != null;
     }
 
+    /** 3.382: locked encoded channel in the
+     *  channel ring (not submenu), else 0. */
+    private int walkieLocked382() {
+        if (!walkieMode() || this.walkieSubmenu381) {
+            return 0;
+        }
+        return WalkieLock382.lockedEncoded(
+                getContext());
+    }
+
+    private int walkieIndexOfEncoded382(int enc) {
+        if (this.items == null) return -1;
+        for (int i = 0; i < this.items.size(); i++) {
+            RingItems.Item it = this.items.get(i);
+            if (it.action != null
+                    && it.action.number == enc) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** Snap front back to the locked channel. */
+    private void snapToLocked382() {
+        int enc = walkieLocked382();
+        int idx = walkieIndexOfEncoded382(enc);
+        if (idx >= 0) {
+            this.spin.setOffset(idx);
+        }
+        invalidate();
+    }
+
+    private boolean frontRect382(
+            android.graphics.RectF out) {
+        int fi = frontIndex();
+        if (fi < 0) return false;
+        for (Hit h : this.hits) {
+            if (h.index == fi) {
+                out.set(h.rect);
+                float pad = Ui.dp(getContext(), 18.0f);
+                out.inset(-pad, -pad);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void toggleWalkieLock382() {
+        int fi = frontIndex();
+        if (fi < 0 || this.items == null
+                || fi >= this.items.size()) {
+            return;
+        }
+        RingItems.Item item = this.items.get(fi);
+        if (item.divider || item.action == null
+                || item.action.number == 0) {
+            return;
+        }
+        int enc = item.action.number;
+        tuneFrontChannel();
+        int now = WalkieLock382.toggle(
+                getContext(), enc);
+        int slot = PrivateWalkie271.decodeSlot(enc);
+        Toast.makeText(getContext(),
+                now != 0
+                        ? "\uD83D\uDD12 Locked to channel "
+                                + slot
+                                + " — swipe number to unlock"
+                        : "Unlocked channel " + slot,
+                Toast.LENGTH_SHORT).show();
+        this.spin.setOffset(fi);
+        invalidate();
+    }
+
     private boolean dialerMode() {
         return this.parent == 11;
     }
@@ -944,6 +1042,12 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
     @Override // app.control.launcher.RingVolumeKeys.Handler
     public boolean handleVolumeKey(int i, int i2, int i3) {
         if (!this.open) {
+            return false;
+        }
+        // 3.382: locked walkie channel: volume
+        // keys adjust media volume, never tune.
+        // Submenu volume rotation still works.
+        if (walkieLocked382() != 0) {
             return false;
         }
         int i4 = i == 24 ? 1 : i == 25 ? -1 : 0;
@@ -1050,6 +1154,25 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
         showInternal(boundsWidth() / 2.0f, boundsHeight() * 0.42f, false);
     }
 
+    /** 3.374 (Tim): back from stack/messages
+     *  lands on main ring, Messages selected. */
+    public void showMainRingMessagesSelected374() {
+        showMainRing();
+        for (int i = 0; i < LABELS.length; i++) {
+            if ("Messages".equals(LABELS[i])) {
+                this.spin.setOffset(i);
+                break;
+            }
+        }
+        invalidate();
+        try {
+            StartupGuard.breadcrumb(getContext(),
+                    "messages-stack-ring-nobg-3.374"
+                            + " back-messages-selected");
+        } catch (Throwable ignored) {
+        }
+    }
+
     public void showAllAppsRing() {
         showInternal(boundsWidth() / 2.0f, boundsHeight() * 0.42f, false);
         openSubRing(3);
@@ -1061,9 +1184,16 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
             this.spin.setOffset(0.0d);
             invalidate();
         }
+        RingZoom.recalibrateRecents390(this,
+                "all-apps");
     }
 
     public void showOpenAppsRing() {
+        // 3.351 (Tim): leaving an app into
+        // Open apps -- baseline due exit+1s,
+        // position 20% (consumed by
+        // RingZoom.onOpenSubRing parent 3).
+        RingZoom.noteOpenAppsExit351();
         boolean z = false;
         showInternal(boundsWidth() / 2.0f, boundsHeight() * 0.42f, false);
         openSubRing(3);
@@ -1081,6 +1211,10 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
             this.spin.setOffset(this.items != null && this.items.size() > 2 ? 1.0d : 0.0d);
             invalidate();
         }
+        // 3.390: fresh pressure baseline every
+        // recents open, every road.
+        RingZoom.recalibrateRecents390(this,
+                "open-apps");
     }
 
     public void showSearchRing(List<RingItems.Item> list, String str) {
@@ -1264,7 +1398,7 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
         // speed smoothing, no jump/fight).
         // Camera/Walkie/Location volume roads
         // are handled before this hook.
-        if (!this.open || this.fingerDown || this.indexDragging || this.volumeDir != 0 || this.pttHeld || (iItemCount = itemCount()) <= 1 || this.itemsLoading) {
+        if (!this.open || this.fingerDown || this.indexDragging || this.volumeDir != 0 || this.pttHeld || walkieLocked382() != 0 || (iItemCount = itemCount()) <= 1 || this.itemsLoading) {
             this.tiltMoving = false;
             return;
         }
@@ -1336,6 +1470,7 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
         this.indexDragging = false;
         this.letterIndexVisible = false;
         this.parent = -1;
+        this.walkieSubmenu381 = false;
         this.optionsParent = -1;
         this.optionsChannelId = null;
         this.optionsContactKey = null;
@@ -1360,6 +1495,13 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
             fireOpenChange(false);
         }
         BackgroundView.notifyRingClosed();
+        if (z) {
+            // 3.362: ring closed back to
+            // homescreen after app return:
+            // replay lake splash visibly.
+            HomeScene280.noteRingClosedSplash362(
+                    getContext());
+        }
     }
 
     public boolean goBack() {
@@ -1405,6 +1547,18 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
             this.itemsLoading = this.items == null;
             rebuildLetterIndex();
             this.spin.setOffset(0.0d);
+            if (this.walkieSubmenu381 && this.items != null) {
+                for (int wi = 0; wi < this.items.size(); wi++) {
+                    RingItems.Item wItem = this.items.get(wi);
+                    if (wItem.action != null
+                            && wItem.action.number
+                                    == this.walkieSubmenuEncoded381) {
+                        this.spin.setOffset(wi);
+                        break;
+                    }
+                }
+                this.walkieSubmenu381 = false;
+            }
             this.gesture.begin();
             this.fingerDown = false;
             this.downOnWheel = false;
@@ -1522,6 +1676,15 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
         this.spin.setOffset(0.0d);
         if (walkieMode() && this.items != null && !this.items.isEmpty()) {
             this.spin.setOffset(Math.max(0, Math.min(this.items.size() - 1, this.walkieHost.currentChannel() - 1)));
+            // 3.382: locked channel is front and
+            // tuned on every walkie ring entry.
+            int locked382 = walkieLocked382();
+            int li382 = walkieIndexOfEncoded382(
+                    locked382);
+            if (li382 >= 0) {
+                this.spin.setOffset(li382);
+                tuneFrontChannel();
+            }
             this.walkieHost.setRingActive(true);
         }
         this.gesture.onMorph(this.lastX, this.lastY);
@@ -1709,7 +1872,7 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
 
     private int submenuIconCount() {
         if (dialerMode()) {
-            return 15;
+            return this.inCallView359 ? 11 : 15;
         }
         if (this.parent != 14) {
             return contextualStrip() ? this.stripCats.size() : GLYPHS.length;
@@ -1795,7 +1958,10 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
     }
 
     private float platformRx() {
-        return SearchRingFit.capRxPx(getContext(), Math.min(Ui.dp(getContext(), 66.0f) * wheelScale(), Math.max(Ui.dp(getContext(), 30.0f), ((boundsWidth() - puckSize()) / 2.0f) - Ui.dp(getContext(), 8.0f))), this.parent, puckSize(), boundsWidth());
+        // 3.392 icon spacing: radii multiplier
+        // after fit/oversize caps, live.
+        return SearchRingFit.capRxPx(getContext(), Math.min(Ui.dp(getContext(), 66.0f) * wheelScale(), Math.max(Ui.dp(getContext(), 30.0f), ((boundsWidth() - puckSize()) / 2.0f) - Ui.dp(getContext(), 8.0f))), this.parent, puckSize(), boundsWidth())
+                * RingScale.spacingFactor392(getContext());
     }
 
     private float platformRy() {
@@ -1805,7 +1971,9 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
             // of dock strip/search above/below.
             ry332 = Math.min(ry332, wheelAvailHeight() * 0.34f);
         }
-        return ry332;
+        // 3.392 icon spacing (see platformRx).
+        return ry332
+                * RingScale.spacingFactor392(getContext());
     }
 
     private float puckSize() {
@@ -1931,6 +2099,12 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
     }
 
     private void activateBottomSpin(float f, long j) {
+        // 3.382: slider cannot retune locked.
+        if (walkieLocked382() != 0) {
+            this.spinActive = false;
+            snapToLocked382();
+            return;
+        }
         this.spinActive = true;
         this.spin.beginDrag(j);
         this.spin.dragTo(absoluteSpinOffset(f), j);
@@ -2117,6 +2291,17 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
                 }
                 stopSpinTick();
                 this.fingerDown = true;
+                this.lockCrossedFront382 = false;
+                if (walkieMode()
+                        && !this.walkieSubmenu381) {
+                    android.graphics.RectF fr382 =
+                            new android.graphics.RectF();
+                    if (frontRect382(fr382)
+                            && fr382.contains(x, y)) {
+                        this.lockCrossedFront382 =
+                                true;
+                    }
+                }
                 this.downOnWheel = insideWheel(x, y);
                 this.downInSpinStrip = inBottomSpinStrip(x, y);
                 this.downInsideMenu = this.downOnWheel || this.downInSpinStrip;
@@ -2360,6 +2545,39 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
                     exitSearchBySwipeUp();
                     return true;
                 }
+                // 3.382 (Tim): swipe over the
+                // selected channel number locks /
+                // unlocks. Horizontal-dominant
+                // swipe whose path crosses the
+                // front number puck; vertical
+                // swipes keep submenu/choose.
+                if (!this.slideFired && walkieMode()
+                        && !this.walkieSubmenu381
+                        && WalkieLock382.moduleOn(
+                                getContext())
+                        && !this.pttHeld) {
+                    android.graphics.RectF fr382 =
+                            new android.graphics.RectF();
+                    if (frontRect382(fr382)
+                            && fr382.contains(x, y)) {
+                        this.lockCrossedFront382 =
+                                true;
+                    }
+                    float dx382 = x - this.downX;
+                    float dy382 = y - this.downY;
+                    if (this.lockCrossedFront382
+                            && Math.abs(dx382)
+                                    > Ui.dp(getContext(),
+                                            56.0f)
+                            && Math.abs(dx382)
+                                    > Math.abs(dy382)
+                                            * 1.5f) {
+                        this.slideFired = true;
+                        this.spinActive = false;
+                        toggleWalkieLock382();
+                        return true;
+                    }
+                }
                 if (!this.slideFired && this.downOnWheel && !this.spinActive) {
                     float f = y - this.downY;
                     float f2 = x - this.downX;
@@ -2401,7 +2619,7 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
                             if (iFrontIndex9 >= 0) {
                                 RingZoom.openMainSubRing287(this, iFrontIndex9);
                             }
-                        } else if (!walkieMode()) {
+                        } else {
                             openItemOptions();
                         }
                         return true;
@@ -2423,7 +2641,9 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
                 if (!this.slideFired && this.downInSpinStrip && this.parent >= 0 && y - this.downY > Ui.dp(getContext(), 56.0f)) {
                     this.slideFired = true;
                     this.spinActive = false;
-                    if (walkieMode()) {
+                    if (walkieMode()
+                            && !Modules.isEnabled(getContext(),
+                                    Modules.WALKIE_CHANNEL_SUBMENU)) {
                         this.slideFired = false;
                         this.spinActive = true;
                     } else {
@@ -2441,7 +2661,10 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
                 if (!this.spinActive && inBottomSpinStrip(x, y)) {
                     activateBottomSpin(x, jUptimeMillis);
                 }
-                if (this.spinActive) {
+                if (this.spinActive
+                        && walkieLocked382() != 0) {
+                    snapToLocked382();
+                } else if (this.spinActive) {
                     this.spin.dragTo(absoluteSpinOffset(x), jUptimeMillis);
                     if (this.letterIndexVisible && (iFrontIndex2 = frontIndex()) >= 0 && this.items != null && iFrontIndex2 < this.items.size() && (str = this.items.get(iFrontIndex2).label) != null && !str.isEmpty()) {
                         char upperCase = Character.toUpperCase(str.charAt(0));
@@ -2482,6 +2705,14 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
     }
 
     private void spinTo(int i, long j) {
+        // 3.382: no spin away from locked channel.
+        int locked382 = walkieLocked382();
+        if (locked382 != 0
+                && i != walkieIndexOfEncoded382(
+                        locked382)) {
+            snapToLocked382();
+            return;
+        }
         int iItemCount = itemCount();
         if (iItemCount <= 0) {
             return;
@@ -2497,7 +2728,60 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
         startSpinTick();
     }
 
+    // 3.381 (Tim): selecting a walkie channel
+    // enters its submenu. Spinning still tunes;
+    // back returns to the channel ring with the
+    // same channel front. Module off: prior
+    // tap-to-tune exactly.
+    private boolean openWalkieSubmenu381() {
+        if (!Modules.isEnabled(getContext(),
+                Modules.WALKIE_CHANNEL_SUBMENU)) {
+            return false;
+        }
+        int iFront = frontIndex();
+        if (iFront < 0 || this.items == null
+                || iFront >= this.items.size()) {
+            return false;
+        }
+        RingItems.Item item = this.items.get(iFront);
+        if (item.divider || item.action == null
+                || item.action.kind != 2
+                || item.action.number == 0) {
+            return false;
+        }
+        int encoded = item.action.number;
+        tuneFrontChannel();
+        java.util.List<RingItems.Item> sub =
+                this.walkieHost.channelSubmenuItems381(encoded);
+        if (sub == null || sub.isEmpty()) {
+            return false;
+        }
+        RingZoom.onOpenSubmenu(this);
+        this.optionsParent = 2;
+        this.walkieSubmenu381 = true;
+        this.walkieSubmenuEncoded381 = encoded;
+        this.items = sub;
+        rebuildLetterIndex();
+        this.spin.setOffset(0.0d);
+        this.gesture.onMorph(this.lastX, this.lastY);
+        this.dwell.reset();
+        stopDwellTick();
+        stopSpinTick();
+        invalidate();
+        try {
+            StartupGuard.breadcrumb(getContext(),
+                    WalkieChannel381.MARKER
+                            + " enter ch"
+                            + PrivateWalkie271.decodeSlot(encoded));
+        } catch (Throwable ignored) {}
+        return true;
+    }
+
     private boolean openItemOptions() {
+        if (walkieMode()) {
+            return this.walkieSubmenu381
+                    || openWalkieSubmenu381();
+        }
         if (dialerMode()) {
             if (frontIndex() == 0 && this.dialNumber.length() > 0) {
                 this.dialNumber.setLength(0);
@@ -2687,7 +2971,13 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
         Context context = getContext();
         ArrayList arrayList = new ArrayList();
         arrayList.add(RingItems.Item.glyph(InspectorGuard.isLockedSafe(context, this.inspectorLockKey != null ? this.inspectorLockKey : this.inspectorPkg) ? "Unlock app" : "Lock app", 11, RingItems.Action.toggleLockApp(this.inspectorLockKey != null ? this.inspectorLockKey : this.inspectorPkg)));
-        arrayList.add(RingItems.Item.glyph("Decompile", 33, RingItems.Action.openIntent(InspectorGuard.decompileIntent(context, this.inspectorPkg, this.inspectorLabel))));
+        arrayList.add(RingItems.Item.glyph("Decompile", 33, RingItems.Action.openIntent(InspectorGuard.finderWorkspaceIntent(context, this.inspectorPkg, this.inspectorLabel, "swipe-inspector"))));
+        // 3.352: swipe-down inspector menu gets Inject
+        // helper directly after Decompile.
+        Intent inject352 = new Intent(context, (Class<?>) InjectBridgeActivity.class);
+        inject352.putExtra("control.resedit_pkg", this.inspectorPkg);
+        inject352.putExtra("control.resedit_label", this.inspectorLabel);
+        arrayList.add(RingItems.Item.glyph("Inject helper", 33, RingItems.Action.openIntent(inject352)));
         Intent intent = new Intent(context, (Class<?>) AppActivitiesActivity.class);
         intent.putExtra(AppActivitiesActivity.EXTRA_PACKAGE, this.inspectorPkg);
         intent.putExtra(AppActivitiesActivity.EXTRA_LABEL, this.inspectorLabel);
@@ -2704,6 +2994,60 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
         return arrayList;
     }
 
+    // 3.359 in-call submenu: fixed center disc
+    // (photo/initials, name, number, state, timer)
+    // + ring actions. Indices stable.
+    private List<RingItems.Item> inCallItems359() {
+        ArrayList arrayList = new ArrayList();
+        boolean ringing = Dialer353.callState()
+                == android.telecom.Call.STATE_RINGING;
+        boolean holding = Dialer353.callState()
+                == android.telecom.Call.STATE_HOLDING;
+        String[][] rows = {
+            {ringing ? "Answer" : "End call",
+             ringing ? "Answer incoming"
+                     : "Hang up"},
+            {"Mute", Dialer353.muted()
+                    ? "Muted — tap to unmute"
+                    : "Mute microphone"},
+            {"Speaker", Dialer353.speakerOn()
+                    ? "Speaker on" : "Speaker off"},
+            {"Keypad", "DTMF keypad"},
+            {holding ? "Unhold" : "Hold",
+             holding ? "Resume call" : "Hold call"},
+            {"Add call", "Add another caller"},
+            {"Merge", "Merge into conference"},
+            {"Message", "Text this number"},
+            {"Record", CallRecord359.statusLine()},
+            {"Transcribe", CallRecord359.transcribing()
+                    ? "Stop + save transcript"
+                    : "Live transcription"},
+            {"Add contact",
+             "Save number + photo"},
+        };
+        int[] glyphs = {20, 18, 2, 14, 13, 35, 5,
+                12, 34, 25, 35};
+        for (int i = 0; i < rows.length; i++) {
+            RingItems.Item it = RingItems.Item.glyph(
+                    rows[i][0], glyphs[i], null);
+            it.detail = rows[i][1];
+            arrayList.add(it);
+        }
+        return arrayList;
+    }
+
+    private void refreshInCall359() {
+        if (Dialer353.inCall()) {
+            this.inCallView359 = true;
+            this.items = inCallItems359();
+        } else {
+            this.inCallView359 = false;
+            this.items = dialerItems();
+        }
+        rebuildLetterIndex();
+        invalidate();
+    }
+
     private List<RingItems.Item> dialerItems() {
         ArrayList arrayList = new ArrayList();
         RingItems.Item itemGlyph = RingItems.Item.glyph("Delete", 34, null);
@@ -2718,8 +3062,26 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
         itemGlyph2.detail = "Save the entered number";
         arrayList.add(itemGlyph2);
         RingItems.Item itemGlyph3 = RingItems.Item.glyph("Call", 20, null);
-        itemGlyph3.detail = "5/7 digits ring in Control";
+        itemGlyph3.detail = Dialer353.inCall()
+                ? "Answer / call state"
+                : "5/7 digits ring in Control";
         arrayList.add(itemGlyph3);
+        // 3.353 phone options in the existing
+        // dialer ring (indices 15/16/17).
+        RingItems.Item recents353 =
+                RingItems.Item.glyph("Recents", 13, null);
+        recents353.detail = "Call log";
+        arrayList.add(recents353);
+        RingItems.Item vm353 =
+                RingItems.Item.glyph("Voicemail", 18, null);
+        vm353.detail = "Carrier voicemail";
+        arrayList.add(vm353);
+        if (Dialer353.inCall()) {
+            RingItems.Item end353 =
+                    RingItems.Item.glyph("End call", 34, null);
+            end353.detail = Dialer353.callStateLine();
+            arrayList.add(end353);
+        }
         return arrayList;
     }
 
@@ -2733,10 +3095,12 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
         this.parent = 11;
         this.cx = RingMath.clampCenter(this.cx, reachX(), boundsWidth());
         this.cy = clampWheelY(this.cy);
-        this.items = dialerItems();
+        this.inCallView359 = Dialer353.inCall();
+        this.items = this.inCallView359
+                ? inCallItems359() : dialerItems();
         this.itemsLoading = false;
         rebuildLetterIndex();
-        this.spin.setOffset(5.0d);
+        this.spin.setOffset(this.inCallView359 ? 0.0d : 5.0d);
         this.gesture.onMorph(this.lastX, this.lastY);
         this.dwell.reset();
         stopDwellTick();
@@ -2746,8 +3110,91 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
     }
 
     public void showDialerRing() {
+        showDialerRing(null);
+    }
+
+    /** 3.353: prefilled from contact Call /
+     *  ACTION_DIAL / InCallService. Regular
+     *  keypad style shows the regular keypad
+     *  over the same dialer state. */
+    public void showDialerRing(String number) {
+        if (number != null && !number.isEmpty()) {
+            this.dialNumber.setLength(0);
+            this.dialNumber.append(number);
+        }
         showInternal(boundsWidth() / 2.0f, boundsHeight() * 0.42f, false);
         openDialerRing();
+        if (Dialer353.regularKeypad(getContext())) {
+            showRegularKeypad353();
+        }
+    }
+
+    private void showRegularKeypad353() {
+        Context ctx = getContext();
+        if (!(ctx instanceof Activity)) return;
+        final android.widget.TextView display =
+                new android.widget.TextView(ctx);
+        display.setTextSize(24f);
+        display.setText(this.dialNumber.length() == 0
+                ? "Dialer" : this.dialNumber.toString());
+        android.widget.GridLayout grid =
+                new android.widget.GridLayout(ctx);
+        grid.setColumnCount(3);
+        String[] keys = {"1","2","3","4","5","6",
+                "7","8","9","*","0","#"};
+        for (final String k : keys) {
+            android.widget.Button b =
+                    new android.widget.Button(ctx);
+            b.setText(k);
+            b.setOnClickListener(v -> {
+                if (Dialer353.inCall()) {
+                    Dialer353.dtmf(k.charAt(0));
+                }
+                if (this.dialNumber.length() < 24) {
+                    this.dialNumber.append(k);
+                }
+                display.setText(
+                        this.dialNumber.toString());
+                invalidate();
+            });
+            grid.addView(b);
+        }
+        android.widget.LinearLayout col =
+                new android.widget.LinearLayout(ctx);
+        col.setOrientation(
+                android.widget.LinearLayout.VERTICAL);
+        col.addView(display);
+        col.addView(grid);
+        new android.app.AlertDialog.Builder(ctx)
+                .setTitle(Dialer353.inCall()
+                        ? "Call keypad · "
+                          + Dialer353.callStateLine()
+                        : "Keypad")
+                .setView(col)
+                .setPositiveButton(
+                        Dialer353.inCall()
+                                ? "End call" : "Call",
+                        (d, w) -> {
+                            if (Dialer353.inCall()) {
+                                Dialer353.rejectOrEnd();
+                            } else {
+                                dialCall();
+                            }
+                        })
+                .setNeutralButton("Delete",
+                        (d, w) -> {
+                            if (this.dialNumber
+                                    .length() > 0) {
+                                this.dialNumber
+                                    .deleteCharAt(
+                                        this.dialNumber
+                                            .length() - 1);
+                            }
+                            showRegularKeypad353();
+                        })
+                .setNegativeButton("Ring keypad",
+                        (d, w) -> invalidate())
+                .show();
     }
 
     private void loadDialContacts() {
@@ -2781,6 +3228,10 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
     }
 
     private void dialerChoose(int i) {
+        if (this.inCallView359) {
+            inCallChoose359(i);
+            return;
+        }
         if (i == 0) {
             if (this.dialNumber.length() > 0) {
                 this.dialNumber.deleteCharAt(this.dialNumber.length() - 1);
@@ -2790,7 +3241,33 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
             return;
         }
         if (i == 14) {
-            dialCall();
+            if (Dialer353.inCall()) {
+                Dialer353.answer();
+                this.items = dialerItems();
+                invalidate();
+            } else {
+                dialCall();
+            }
+            return;
+        }
+        if (i == 15) {
+            if (getContext() instanceof Activity) {
+                Dialer353.showRecents(
+                        (Activity) getContext());
+            }
+            return;
+        }
+        if (i == 16) {
+            if (getContext() instanceof Activity) {
+                Dialer353.showVoicemail(
+                        (Activity) getContext());
+            }
+            return;
+        }
+        if (i == 17) {
+            Dialer353.rejectOrEnd();
+            this.items = dialerItems();
+            invalidate();
             return;
         }
         if (i == 13) {
@@ -2798,12 +3275,86 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
             return;
         }
         if (i >= 1 && i <= DIAL_KEYS.length) {
+            if (Dialer353.inCall()) {
+                Dialer353.dtmf(DIAL_KEYS[i - 1]);
+            }
             if (this.dialNumber.length() < 24) {
                 this.dialNumber.append(DIAL_KEYS[i - 1]);
                 detentTick();
             }
             invalidate();
         }
+    }
+
+    private void inCallChoose359(int i) {
+        Context ctx = getContext();
+        switch (i) {
+            case 0:
+                if (Dialer353.callState()
+                        == android.telecom.Call
+                                .STATE_RINGING) {
+                    Dialer353.answer();
+                } else {
+                    Dialer353.rejectOrEnd();
+                }
+                break;
+            case 1:
+                Dialer353.setMuted(
+                        !Dialer353.muted());
+                break;
+            case 2:
+                Dialer353.toggleSpeaker();
+                break;
+            case 3:
+                this.inCallView359 = false;
+                this.items = dialerItems();
+                rebuildLetterIndex();
+                this.spin.setOffset(5.0d);
+                invalidate();
+                return;
+            case 4:
+                Dialer353.toggleHold();
+                break;
+            case 5:
+                this.addCall359 = true;
+                this.inCallView359 = false;
+                this.dialNumber.setLength(0);
+                this.items = dialerItems();
+                rebuildLetterIndex();
+                this.spin.setOffset(5.0d);
+                Toast.makeText(ctx, "Dial the "
+                        + "second number, tap Call, "
+                        + "then Merge.", 1).show();
+                invalidate();
+                return;
+            case 6:
+                Toast.makeText(ctx,
+                        Dialer353.mergeCalls(),
+                        1).show();
+                break;
+            case 7:
+                Dialer353.messageCaller(ctx);
+                break;
+            case 8:
+                if (ctx instanceof Activity) {
+                    CallRecord359.toggleRecord(
+                            (Activity) ctx);
+                }
+                break;
+            case 9:
+                if (ctx instanceof Activity) {
+                    CallRecord359.toggleTranscribe(
+                            (Activity) ctx);
+                }
+                break;
+            case 10:
+                Dialer353.addContact(ctx);
+                break;
+            default:
+                break;
+        }
+        postDelayed(() -> refreshInCall359(), 350L);
+        invalidate();
     }
 
     private SystemContacts.Contact dialMatch(String str) {
@@ -2834,6 +3385,10 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
     }
 
     private String dialCenterSub() {
+        if (Dialer353.inCall()) {
+            return Dialer353.callStateLine()
+                    + " · Call answers · End call ends";
+        }
         String strReplaceAll = this.dialNumber.toString().replaceAll("\\D", "");
         if (this.dialNumber.length() == 0) {
             return "Spin to a digit · let go enters it";
@@ -2842,8 +3397,11 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
         if (contactDialMatch != null) {
             return contactDialMatch.name + " · " + contactDialMatch.phone;
         }
-        if (strReplaceAll.length() == 5 || strReplaceAll.length() == 7) {
-            return "Control number — Call rings in Control";
+        if (strReplaceAll.length() == 5) {
+            return "5-digit Control number — Call rings in Control";
+        }
+        if (strReplaceAll.length() == 7) {
+            return "Old 7-digit alias — still rings them in Control";
         }
         return strReplaceAll.length() + " digit" + (strReplaceAll.length() != 1 ? "s" : "") + " · tap center for back";
     }
@@ -2867,24 +3425,22 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
         }
         boolean z = string.matches("\\d{5}") || string.matches("\\d{7}");
         Context context = getContext();
-        close();
+        if (!this.addCall359) {
+            close();
+        }
         if (z && dialMatch(strReplaceAll) == null) {
             CallManager.dialNumber(context, strReplaceAll, false);
             return;
         }
-        try {
-            boolean z2 = context.checkSelfPermission("android.permission.CALL_PHONE") == 0;
-            Intent intent = new Intent(z2 ? "android.intent.action.CALL" : "android.intent.action.DIAL", Uri.parse("tel:" + Uri.encode(string)));
-            if (!(context instanceof Activity)) {
-                intent.addFlags(268435456);
-            }
-            context.startActivity(intent);
-            if (!z2) {
-                Toast.makeText(context, "Dialer opened — CALL_PHONE not granted yet", 1).show();
-            }
-        } catch (Throwable th) {
-            Toast.makeText(context, "Call failed: " + th.getMessage(), 1).show();
-        }
+        // 3.357 direct Telecom call, no chooser tray.
+        Toast.makeText(context,
+                this.addCall359
+                        ? Dialer353.addCall(context,
+                                string)
+                        : Dialer353.placeCallDirect(
+                                context, string),
+                1).show();
+        this.addCall359 = false;
     }
 
     private void dialAddContact() {
@@ -2971,6 +3527,32 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
             return;
         }
         if (walkieMode()) {
+            if (this.walkieSubmenu381) {
+                RingItems.Item subItem = this.items.get(i);
+                if (subItem.action != null
+                        && subItem.action.kind == 17
+                        && subItem.action.runnable != null) {
+                    subItem.action.runnable.run();
+                    // Refresh state labels (private/
+                    // public, listeners, subscribe,
+                    // mute) keeping selection.
+                    java.util.List<RingItems.Item> sub =
+                            this.walkieHost
+                                    .channelSubmenuItems381(
+                                            this.walkieSubmenuEncoded381);
+                    if (sub != null && !sub.isEmpty()) {
+                        this.items = sub;
+                        rebuildLetterIndex();
+                        this.spin.setOffset(Math.min(i,
+                                sub.size() - 1));
+                        invalidate();
+                    }
+                }
+                return;
+            }
+            if (openWalkieSubmenu381()) {
+                return;
+            }
             tuneFrontChannel();
             return;
         }
@@ -3167,7 +3749,9 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
         drawCenterLabel(canvas);
         RingZoom.afterDraw(this, canvas);
         if (walkieMode()) {
+            drawWalkieWave383(canvas);
             drawWalkieLcd(canvas);
+            drawWalkieLock382(canvas);
         }
         if (walkieMode()) {
             drawWalkiePtt(canvas);
@@ -3769,6 +4353,87 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
         }
     }
 
+    /** 3.383: live waveform inside the selected
+     *  channel puck, behind the number (number
+     *  redrawn over it). Redraws ~20fps only
+     *  while audio for this channel is live. */
+    private void drawWalkieWave383(Canvas canvas) {
+        if (this.walkieSubmenu381
+                || !WalkieWave383.moduleOn(
+                        getContext())) {
+            return;
+        }
+        int fi = frontIndex();
+        if (fi < 0 || this.items == null
+                || fi >= this.items.size()) {
+            return;
+        }
+        RingItems.Item item = this.items.get(fi);
+        if (item.divider || item.action == null
+                || item.action.number == 0) {
+            return;
+        }
+        int slot = PrivateWalkie271.decodeSlot(
+                item.action.number);
+        if (!WalkieWave383.active(slot, 900L)) {
+            return;
+        }
+        android.graphics.RectF r =
+                new android.graphics.RectF();
+        if (!frontRect382(r)) return;
+        float cx = r.centerX();
+        float cy = r.centerY();
+        float rad = Math.min(r.width(), r.height())
+                / 2.0f;
+        boolean priv = !PrivateWalkie271
+                .isPublicEncoded(item.action.number);
+        WalkieWave383.draw(canvas, cx, cy,
+                rad * 0.92f, this.stroke,
+                priv ? 0xFFB388FF : 0xFF4DD0E1,
+                215);
+        // Number back over the waveform.
+        this.centerLabel.setColor(0xFFFFFFFF);
+        this.centerLabel.setAlpha(255);
+        this.centerLabel.setTextAlign(
+                Paint.Align.CENTER);
+        this.centerLabel.setFakeBoldText(true);
+        this.centerLabel.setTextSize(rad * 0.78f);
+        Paint.FontMetrics fm =
+                this.centerLabel.getFontMetrics();
+        canvas.drawText(String.valueOf(slot), cx,
+                cy - (fm.ascent + fm.descent) / 2.0f,
+                this.centerLabel);
+        this.centerLabel.setFakeBoldText(false);
+        postInvalidateDelayed(50L);
+    }
+
+    /** 3.382: amber lock ring + padlock over
+     *  the selected channel number. */
+    private void drawWalkieLock382(Canvas canvas) {
+        int enc = walkieLocked382();
+        if (enc == 0) return;
+        android.graphics.RectF r =
+                new android.graphics.RectF();
+        if (!frontRect382(r)) return;
+        float cx = r.centerX();
+        float cy = r.centerY();
+        float rad = Math.max(r.width(), r.height())
+                / 2.0f;
+        this.stroke.setColor(0xFFFFB300);
+        this.stroke.setAlpha(255);
+        this.stroke.setStrokeWidth(
+                Ui.dp(getContext(), 3.5f));
+        canvas.drawCircle(cx, cy, rad, this.stroke);
+        this.centerLabel.setColor(0xFFFFB300);
+        this.centerLabel.setTextSize(
+                Ui.dp(getContext(), 20.0f));
+        this.centerLabel.setTextAlign(
+                Paint.Align.CENTER);
+        canvas.drawText("\uD83D\uDD12", cx,
+                cy - rad - Ui.dp(getContext(), 6.0f),
+                this.centerLabel);
+    }
+
     private void drawWalkiePtt(Canvas canvas) {
         boolean z = this.pttHeld || (this.walkieHost != null && this.walkieHost.isTalking());
         float fPttCenterX = pttCenterX();
@@ -3844,6 +4509,16 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
         String strLcdRoadLine = this.walkieHost.lcdRoadLine();
         String strLcdModeLine = this.walkieHost.lcdModeLine();
         String strLcdBadgeLine = this.walkieHost.lcdBadgeLine();
+        // 3.382 clear lock indicator on LCD.
+        if (WalkieLock382.isLocked(getContext(), i)
+                && !this.walkieSubmenu381) {
+            strLcdBadgeLine = "\uD83D\uDD12 LOCKED"
+                    + (strLcdBadgeLine == null
+                            || strLcdBadgeLine.isEmpty()
+                            ? ""
+                            : "  \u00B7  "
+                                    + strLcdBadgeLine);
+        }
         if (strLcdRoadLine != null && !strLcdRoadLine.isEmpty()) {
             sb.append(strLcdRoadLine);
         }
@@ -3889,11 +4564,215 @@ public class CircleMenuView extends View implements RingVolumeKeys.Handler {
         this.centerSub.setTextAlign(Paint.Align.CENTER);
         this.centerSub.setColor(Ui.DIM);
         this.centerSub.setTextSize(Ui.dp(getContext(), 10.0f));
-        canvas.drawText("Tap screen for settings · slide up for back", rectFLcdRect.centerX(), rectFLcdRect.bottom + Ui.dp(getContext(), 18.0f), this.centerSub);
+        canvas.drawText(WalkieLock382.isLocked(
+                        getContext(), i)
+                        && !this.walkieSubmenu381
+                        ? "Locked \u00B7 swipe number to unlock \u00B7 select for submenu"
+                        : "Swipe number to lock \u00B7 tap screen for settings",
+                rectFLcdRect.centerX(), rectFLcdRect.bottom + Ui.dp(getContext(), 18.0f), this.centerSub);
     }
 
     /* JADX WARN: Code duplicated, block: B:17:0x007e  */
+    // 3.359 large FIXED center icon: does not
+    // spin/zoom with ring items or slider.
+    private void drawInCallCenter359(Canvas canvas) {
+        float r = Ui.dp(getContext(), 84.0f);
+        float x = this.cx;
+        float y = this.cy;
+        String number = Dialer353.callNumber();
+        String digits = number.replaceAll("\\D", "");
+        SystemContacts.Contact contact =
+                dialMatch(digits);
+        String name = contact != null
+                ? contact.name : "";
+        // waveform running middle BEHIND center
+        // icon (live mic level, honest source)
+        Dialer353.startWave(getContext());
+        float[] levels = Dialer353.waveLevels();
+        float waveW = boundsWidth() * 0.92f;
+        float waveX0 = x - waveW / 2.0f;
+        this.stroke.setColor(Ui.ACCENT);
+        this.stroke.setAlpha(150);
+        this.stroke.setStrokeWidth(
+                Ui.dp(getContext(), 2.0f));
+        synchronized (levels) {
+            float step = waveW
+                    / Math.max(1, levels.length - 1);
+            for (int i = 1; i < levels.length;
+                    i++) {
+                float amp0 = levels[i - 1]
+                        * Ui.dp(getContext(), 46.0f);
+                float amp1 = levels[i]
+                        * Ui.dp(getContext(), 46.0f);
+                canvas.drawLine(
+                        waveX0 + step * (i - 1),
+                        y - amp0,
+                        waveX0 + step * i,
+                        y - amp1, this.stroke);
+                canvas.drawLine(
+                        waveX0 + step * (i - 1),
+                        y + amp0,
+                        waveX0 + step * i,
+                        y + amp1, this.stroke);
+            }
+        }
+        this.centerSub.setColor(Ui.DIM);
+        this.centerSub.setTextSize(
+                Ui.dp(getContext(), 9.0f));
+        this.centerSub.setTextAlign(
+                Paint.Align.CENTER);
+        canvas.drawText("waveform: "
+                + Dialer353.waveSource(),
+                x, y + r + Ui.dp(getContext(),
+                        14.0f), this.centerSub);
+        // scrolling transcript ABOVE center icon
+        if (CallRecord359.transcribing()
+                || CallRecord359.transcriptText()
+                        .length() > 0) {
+            String txt = CallRecord359
+                    .transcriptText()
+                    .replace("\n", " ");
+            if (txt.isEmpty()) {
+                txt = "Transcribing…";
+            }
+            this.centerSub.setColor(Ui.TEXT);
+            this.centerSub.setTextSize(
+                    Ui.dp(getContext(), 13.0f));
+            float tw = boundsWidth() * 0.86f;
+            float textW = this.centerSub
+                    .measureText(txt);
+            float scroll = textW > tw
+                    ? (SystemClock.uptimeMillis()
+                            / 28L)
+                            % (long) (textW + tw)
+                    : 0;
+            int saveT = canvas.save();
+            canvas.clipRect(x - tw / 2.0f,
+                    y - r - Ui.dp(getContext(),
+                            44.0f),
+                    x + tw / 2.0f,
+                    y - r - Ui.dp(getContext(),
+                            8.0f));
+            this.centerSub.setTextAlign(
+                    Paint.Align.LEFT);
+            canvas.drawText(txt,
+                    x - tw / 2.0f - scroll
+                            + (textW > tw ? tw : 0),
+                    y - r - Ui.dp(getContext(),
+                            18.0f),
+                    this.centerSub);
+            canvas.restoreToCount(saveT);
+            this.centerSub.setTextAlign(
+                    Paint.Align.CENTER);
+        }
+        // disc
+        this.fill.setColor(Ui.SURFACE);
+        this.fill.setAlpha(245);
+        canvas.drawCircle(x, y, r, this.fill);
+        this.stroke.setColor(
+                CallRecord359.recording()
+                        ? 0xFFFF3B30 : Ui.ACCENT);
+        this.stroke.setAlpha(220);
+        this.stroke.setStrokeWidth(
+                Ui.dp(getContext(), 2.5f));
+        canvas.drawCircle(x, y, r, this.stroke);
+        // photo or initials
+        String uri = contact != null
+                ? contact.photoUri : null;
+        if (uri != null && !uri.equals(
+                this.inCallPhotoUri359)) {
+            this.inCallPhotoUri359 = uri;
+            this.inCallPhoto359 =
+                    SystemContacts.photoDrawable(
+                            getContext(), uri);
+        }
+        float pr = Ui.dp(getContext(), 44.0f);
+        float py = y - Ui.dp(getContext(), 26.0f);
+        if (this.inCallPhoto359 != null) {
+            int save = canvas.save();
+            android.graphics.Path clip =
+                    new android.graphics.Path();
+            clip.addCircle(x, py, pr,
+                    android.graphics.Path
+                            .Direction.CW);
+            canvas.clipPath(clip);
+            this.inCallPhoto359.setBounds(
+                    (int) (x - pr), (int) (py - pr),
+                    (int) (x + pr), (int) (py + pr));
+            this.inCallPhoto359.draw(canvas);
+            canvas.restoreToCount(save);
+        } else {
+            this.fill.setColor(Ui.ACCENT);
+            this.fill.setAlpha(60);
+            canvas.drawCircle(x, py, pr, this.fill);
+            String initials = "?";
+            if (!name.isEmpty()) {
+                String[] parts = name.trim()
+                        .split("\\s+");
+                initials = parts[0].substring(0, 1);
+                if (parts.length > 1) {
+                    initials += parts[parts.length - 1]
+                            .substring(0, 1);
+                }
+                initials = initials.toUpperCase(
+                        Locale.US);
+            }
+            this.centerLabel.setColor(Ui.TEXT);
+            this.centerLabel.setTextSize(
+                    Ui.dp(getContext(), 34.0f));
+            this.centerLabel.setTextAlign(
+                    Paint.Align.CENTER);
+            canvas.drawText(initials, x,
+                    py + Ui.dp(getContext(), 12.0f),
+                    this.centerLabel);
+        }
+        // name / number / state+timer / record
+        this.centerLabel.setColor(Ui.TEXT);
+        this.centerLabel.setTextSize(
+                Ui.dp(getContext(), 17.0f));
+        canvas.drawText(ellipsize(
+                name.isEmpty() ? number : name,
+                this.centerLabel, r * 1.8f),
+                x, y + Ui.dp(getContext(), 38.0f),
+                this.centerLabel);
+        this.centerSub.setColor(Ui.DIM);
+        this.centerSub.setTextSize(
+                Ui.dp(getContext(), 13.0f));
+        this.centerSub.setTextAlign(
+                Paint.Align.CENTER);
+        long ms = Dialer353.callElapsedMs();
+        long sec = ms / 1000;
+        String line2 = (name.isEmpty() ? ""
+                : number + " · ")
+                + Dialer353.callStateWord()
+                + (ms > 0 ? " · " + (sec / 60)
+                        + ":" + String.format(
+                                Locale.US, "%02d",
+                                sec % 60) : "");
+        canvas.drawText(ellipsize(line2,
+                this.centerSub, r * 1.85f),
+                x, y + Ui.dp(getContext(), 58.0f),
+                this.centerSub);
+        if (CallRecord359.recording()
+                || CallRecord359.transcribing()) {
+            this.centerSub.setColor(0xFFFF3B30);
+            this.centerSub.setTextSize(
+                    Ui.dp(getContext(), 12.0f));
+            canvas.drawText(
+                    CallRecord359.statusLine(),
+                    x, y + Ui.dp(getContext(),
+                            76.0f),
+                    this.centerSub);
+        }
+        postInvalidateDelayed(1000L);
+    }
+
     private void drawCenterLabel(Canvas canvas) {
+        if (dialerMode() && this.inCallView359
+                && Dialer353.inCall()) {
+            drawInCallCenter359(canvas);
+            return;
+        }
         boolean z = false;
         String strDialCenterTitle;
         String strParentLabel;

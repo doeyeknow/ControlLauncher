@@ -41,6 +41,7 @@ public final class ContactCard {
         String strTrim4 = jSONObject.optString("enc", "").trim();
         String strTrim5 = jSONObject.optString("matrixId", "").trim();
         String strTrim6 = jSONObject.optString(SubscriptionService.EXTRA_NUMBER, "").trim();
+        String strAlias = jSONObject.optString("alias", "").trim();
         if (strTrim.isEmpty() && strTrim2.isEmpty()) {
             return "That contact card has no name or key on it.";
         }
@@ -81,8 +82,28 @@ public final class ContactCard {
             if (KeyInvite.isRelayPub(strTrim4)) {
                 jSONObject2.put("encKey", strTrim4);
             }
-            if (strTrim6.matches("[1-9][0-9]{4}([0-9]{2})?")) {
+            // 3.389 five-digit-default-3.389: a contact's
+            // 5-digit number is primary; an older 7-digit
+            // number (incl. the sound-card derived alias)
+            // is kept as callNumberAlias and never
+            // downgrades a stored 5-digit primary.
+            String existingNumber = jSONObject2.optString("callNumber", "");
+            if (NumberMigration389.isFiveDigit(strTrim6)) {
+                if (NumberMigration389.isControlNumber(existingNumber)
+                        && !existingNumber.equals(strTrim6)) {
+                    jSONObject2.put("callNumberAlias", existingNumber);
+                }
                 jSONObject2.put("callNumber", strTrim6);
+            } else if (NumberMigration389.isControlNumber(strTrim6)) {
+                if (NumberMigration389.isFiveDigit(existingNumber)) {
+                    jSONObject2.put("callNumberAlias", strTrim6);
+                } else {
+                    jSONObject2.put("callNumber", strTrim6);
+                }
+            }
+            if (NumberMigration389.isControlNumber(strAlias)
+                    && !strAlias.equals(jSONObject2.optString("callNumber", ""))) {
+                jSONObject2.put("callNumberAlias", strAlias);
             }
             if (!strTrim5.isEmpty() && jSONObject2.optString("matrixId", "").isEmpty()) {
                 jSONObject2.put("matrixId", strTrim5);
@@ -127,6 +148,10 @@ public final class ContactCard {
             String strMyNumber = CallManager.myNumber(context);
             if (!strMyNumber.isEmpty()) {
                 jSONObject.put(SubscriptionService.EXTRA_NUMBER, strMyNumber);
+            }
+            String strMyAlias = CallManager.aliasNumber(context);
+            if (!strMyAlias.isEmpty() && !strMyAlias.equals(strMyNumber)) {
+                jSONObject.put("alias", strMyAlias);
             }
             MeshHotspotGuard.addMeshToCard(context, jSONObject);
             Profile.cardDetails(context).putInto(jSONObject);

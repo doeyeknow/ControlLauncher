@@ -55,7 +55,8 @@ public final class AdminAccount {
 
     // ---- pure helpers (harness-tested) ----
 
-    /** Control numbers are 5 or 7 digits, no leading 0. */
+    /** 5-digit default; legacy 7-digit aliases still
+     *  validate so old admin/alias access is kept. */
     public static boolean validAccount(String value) {
         return value != null
                 && value.matches("[1-9][0-9]{4}([0-9]{2})?");
@@ -105,6 +106,29 @@ public final class AdminAccount {
         } catch (Throwable t) {
             return LEGACY_ADMIN;
         }
+    }
+
+    /**
+     * 3.389: the admin account follows its identity to
+     * the 5-digit default. Only fires on the phone whose
+     * own number migrated and only when the stored (or
+     * legacy-default) admin is that same old number, so
+     * no other phone's admin setting changes. Alias
+     * access in isAdminValue is kept regardless.
+     */
+    public static void onNumberMigrated(Context c,
+                                        String oldNumber,
+                                        String newNumber) {
+        try {
+            if (c == null || oldNumber == null
+                    || !validAccount(newNumber)
+                    || newNumber.length() != 5) return;
+            if (adminAccount(c).equals(oldNumber)) {
+                prefs(c).edit()
+                        .putString(KEY_ADMIN, newNumber)
+                        .apply();
+            }
+        } catch (Throwable t) {}
     }
 
     /** Explicit admin action only; validated. */
@@ -266,7 +290,7 @@ public final class AdminAccount {
             row.addView(summary);
 
             final EditText input = new EditText(activity);
-            input.setHint("Control number (5 or 7 digits)");
+            input.setHint("5-digit Control number (old 7-digit alias accepted)");
             input.setInputType(InputType.TYPE_CLASS_NUMBER);
             input.setSingleLine(true);
             row.addView(input);
@@ -349,7 +373,8 @@ public final class AdminAccount {
         if (!validAccount(value)) {
             Toast.makeText(activity,
                     "Enter a valid Control number "
-                            + "(5 or 7 digits, no leading 0)",
+                            + "(5 digits; old 7-digit alias "
+                            + "accepted, no leading 0)",
                     Toast.LENGTH_LONG).show();
             return;
         }

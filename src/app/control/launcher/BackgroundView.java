@@ -50,7 +50,7 @@ public class BackgroundView extends View {
         if (lastUnlockPollAtMs <= 0) {
             return "scene data poll: not yet this process";
         }
-        return "scene data poll: once per unlock, last " + Math.max(0L, (System.currentTimeMillis() - lastUnlockPollAtMs) / 1000) + "s ago (" + lastUnlockPollReason + "); no periodic polling; animation budget 10s default after unlock, then static";
+        return "scene data poll: once per unlock, last " + Math.max(0L, (System.currentTimeMillis() - lastUnlockPollAtMs) / 1000) + "s ago (" + lastUnlockPollReason + "); no periodic polling; animation budget 10s default after unlock, then static; anim-resume-3.377 tap/return-home/unlock";
     }
 
     public int budgetSeconds() {
@@ -96,9 +96,120 @@ public class BackgroundView extends View {
         return (whaleState == null || whaleState.mode == 0) ? false : true;
     }
 
-    public void noteInteraction() {
+    // 3.366 (Tim): scene animation not
+    // playing on unlock. Every wake road
+    // (screen on, user present, resume
+    // refresh, focus, visibility, attach)
+    // funnels here: clear stale covered/
+    // focus flags, restart budget, poll
+    // weather, restart loop, and retry
+    // after focus/visibility settle.
+    public void wake366(String reason) {
+        this.screenOn = true;
+        this.covered = false;
+        if (!isKeyguardLocked()) {
+            this.windowFocused = true;
+        }
+        startBudget();
+        if (!isKeyguardLocked()) {
+            if ("unlock".equals(reason)) {
+                this.polledThisUnlock = false;
+            }
+            pollOnce(reason);
+        }
+        updateAnimLoop();
+        invalidate();
+        postDelayed(new Runnable() {
+            @Override public void run() {
+                if (deviceInteractive()
+                        && !isKeyguardLocked()) {
+                    BackgroundView.this
+                            .windowFocused = true;
+                    BackgroundView.this
+                            .covered = false;
+                    BackgroundView.this
+                            .startBudget();
+                    BackgroundView.this
+                            .updateAnimLoop();
+                    BackgroundView.this
+                            .invalidate();
+                }
+            }
+        }, 350L);
+        postDelayed(new Runnable() {
+            @Override public void run() {
+                if (deviceInteractive()
+                        && !isKeyguardLocked()
+                        && !BackgroundView.this
+                                .animRunning) {
+                    BackgroundView.this
+                            .windowFocused = true;
+                    BackgroundView.this
+                            .covered = false;
+                    BackgroundView.this
+                            .startBudget();
+                    BackgroundView.this
+                            .updateAnimLoop();
+                    BackgroundView.this
+                            .invalidate();
+                }
+            }
+        }, 1200L);
+    }
+
+    // 3.377 (Tim): animations resume on
+    // homescreen tap, return home, and
+    // unlocking. One road clears stale
+    // covered/focus/screen flags, restarts
+    // the budget, restarts the loop, and
+    // retries after focus settles.
+    // Marker anim-resume-3.377.
+    public void resume377(String reason) {
+        this.screenOn = deviceInteractive();
+        this.covered = false;
+        if (!isKeyguardLocked()) {
+            this.windowFocused = true;
+        }
         startBudget();
         updateAnimLoop();
+        invalidate();
+        postDelayed(new Runnable() {
+            @Override public void run() {
+                if (deviceInteractive()
+                        && !isKeyguardLocked()) {
+                    BackgroundView.this
+                            .windowFocused = true;
+                    BackgroundView.this
+                            .covered = false;
+                    BackgroundView.this
+                            .startBudget();
+                    BackgroundView.this
+                            .updateAnimLoop();
+                    BackgroundView.this
+                            .invalidate();
+                }
+            }
+        }, 350L);
+    }
+
+    public static void notifyResumeHome377() {
+        final BackgroundView bv = liveInstance;
+        if (bv != null) {
+            bv.post(new Runnable() {
+                @Override public void run() {
+                    bv.sceneVisible = true;
+                    bv.resume377("return home");
+                }
+            });
+        }
+    }
+
+    public void sceneVisible377() {
+        this.sceneVisible = true;
+    }
+
+    public void noteInteraction() {
+        resume377("tap");
     }
 
     public static void notifyInteraction() {
@@ -299,21 +410,13 @@ public class BackgroundView extends View {
                     return;
                 }
                 if ("android.intent.action.SCREEN_ON".equals(action)) {
-                    BackgroundView.this.screenOn = true;
-                    BackgroundView.this.startBudget();
-                    if (!BackgroundView.this.isKeyguardLocked()) {
-                        BackgroundView.this.pollOnce("screen on, no lockscreen");
-                    }
-                    BackgroundView.this.updateAnimLoop();
-                    BackgroundView.this.invalidate();
+                    BackgroundView.this.wake366(
+                            "screen on");
                     return;
                 }
                 if ("android.intent.action.USER_PRESENT".equals(action)) {
-                    BackgroundView.this.screenOn = true;
-                    BackgroundView.this.startBudget();
-                    BackgroundView.this.pollOnce("unlock");
-                    BackgroundView.this.updateAnimLoop();
-                    BackgroundView.this.invalidate();
+                    BackgroundView.this.wake366(
+                            "unlock");
                 }
             }
         };
@@ -399,16 +502,13 @@ public class BackgroundView extends View {
             if (PowerSaver.isActive(getContext())) {
                 return false;
             }
-            Intent intentRegisterReceiver = getContext().registerReceiver(null, new IntentFilter("android.intent.action.BATTERY_CHANGED"));
-            if (intentRegisterReceiver != null) {
-                int intExtra = intentRegisterReceiver.getIntExtra("level", -1);
-                int intExtra2 = intentRegisterReceiver.getIntExtra("scale", 100);
-                int intExtra3 = intentRegisterReceiver.getIntExtra("status", -1);
-                if (!(intExtra3 == 2 || intExtra3 == 5) && intExtra >= 0 && intExtra2 > 0 && (intExtra * 100) / intExtra2 <= 20) {
-                    return false;
-                }
-            }
-            return Settings.Global.getFloat(getContext().getContentResolver(), "animator_duration_scale", 1.0f) > SkyCycle.ICE_SOLID_C;
+            // 3.377: low battery (Tim at 14%)
+            // and animator-duration scale no
+            // longer freeze the scene -- the
+            // frame clock is not a value
+            // animator. Power saver still
+            // stops it, as the settings say.
+            return true;
         } catch (Throwable th) {
             return true;
         }
@@ -432,16 +532,17 @@ public class BackgroundView extends View {
     }
 
     static /* synthetic */ void lambda$notifyRingClosed$12(BackgroundView backgroundView) {
-        backgroundView.startBudget();
-        backgroundView.updateAnimLoop();
-        backgroundView.invalidate();
+        backgroundView.sceneVisible = true;
+        backgroundView.resume377("ring closed");
     }
 
     public void setSceneVisible(boolean z) {
-        if (this.sceneVisible == z) {
+        boolean was377 = this.sceneVisible;
+        this.sceneVisible = z;
+        if (z && !was377) {
+            resume377("scene visible");
             return;
         }
-        this.sceneVisible = z;
         updateAnimLoop();
     }
 
@@ -490,9 +591,10 @@ public class BackgroundView extends View {
             }
         }
         if (this.screenOn && !isKeyguardLocked()) {
-            pollOnce("first show");
+            wake366("first show");
+        } else {
+            updateAnimLoop();
         }
-        updateAnimLoop();
     }
 
     @Override // android.view.View
@@ -522,8 +624,10 @@ public class BackgroundView extends View {
     @Override // android.view.View
     protected void onWindowVisibilityChanged(int i) {
         super.onWindowVisibilityChanged(i);
-        if (i == 0) {
-            invalidate();
+        if (i == 0 && deviceInteractive()
+                && !isKeyguardLocked()) {
+            wake366("window visible");
+            return;
         }
         updateAnimLoop();
     }
@@ -533,8 +637,8 @@ public class BackgroundView extends View {
         super.onWindowFocusChanged(z);
         this.windowFocused = z;
         if (z) {
-            noteInteraction();
-            invalidate();
+            wake366("window focus");
+            return;
         }
         updateAnimLoop();
     }
@@ -548,8 +652,7 @@ public class BackgroundView extends View {
     public void refresh() {
         if (isSky()) {
             if (deviceInteractive() && !isKeyguardLocked()) {
-                this.screenOn = true;
-                pollOnce("resume after unlock");
+                wake366("resume after unlock");
             }
             invalidate();
         }

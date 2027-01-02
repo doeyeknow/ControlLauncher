@@ -56,6 +56,9 @@ public class ClassEditorActivity extends Activity {
     private DexFile dex;
     private final List<String> patchLog = new ArrayList<>();
     private boolean destroyed;
+    private String apkPath344;
+    private String targetClass344;
+    private String targetMember344;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -111,7 +114,16 @@ public class ClassEditorActivity extends Activity {
         root.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
-        listDexes();
+        apkPath344 = getIntent().getStringExtra("classedit_apk");
+        targetClass344 = getIntent().getStringExtra("classedit_class");
+        targetMember344 = getIntent().getStringExtra("classedit_member");
+        String targetDex = getIntent().getStringExtra("classedit_dex");
+        if (targetDex != null && targetClass344 != null) {
+            // 3.344 unified search: open exact dex/class/member.
+            openDex(targetDex);
+        } else {
+            listDexes();
+        }
     }
 
     @Override
@@ -125,7 +137,8 @@ public class ClassEditorActivity extends Activity {
         try {
             ApplicationInfo info = getPackageManager()
                     .getApplicationInfo(pkg, 0);
-            ZipFile zip = new ZipFile(info.sourceDir);
+            ZipFile zip = new ZipFile(apkPath344 != null
+                    ? apkPath344 : info.sourceDir);
             Enumeration<? extends ZipEntry> entries =
                     zip.entries();
             while (entries.hasMoreElements()) {
@@ -169,7 +182,8 @@ public class ClassEditorActivity extends Activity {
                 try {
                     ApplicationInfo info = getPackageManager()
                             .getApplicationInfo(pkg, 0);
-                    ZipFile zip = new ZipFile(info.sourceDir);
+                    ZipFile zip = new ZipFile(apkPath344 != null
+                            ? apkPath344 : info.sourceDir);
                     InputStream in = zip.getInputStream(
                             zip.getEntry(entryName));
                     java.io.ByteArrayOutputStream out =
@@ -198,7 +212,11 @@ public class ClassEditorActivity extends Activity {
                                     + " methods, "
                                     + dex.stringCount
                                     + " strings. Search above.");
-                            renderClasses("");
+                            if (targetClass344 != null) {
+                                openTarget344();
+                            } else {
+                                renderClasses("");
+                            }
                         }
                     });
                 } catch (final Exception e) {
@@ -215,6 +233,43 @@ public class ClassEditorActivity extends Activity {
                 }
             }
         }, "control-classeditor-load").start();
+    }
+
+    private void openTarget344() {
+        try {
+            List<String> names = dex.classNames();
+            for (int i = 0; i < names.size(); i++) {
+                if (!names.get(i).equals(targetClass344)) {
+                    continue;
+                }
+                DexFile.ClassInfo info = dex.classInfo(i);
+                if (targetMember344 != null) {
+                    for (DexFile.MethodInfo method : info.methods) {
+                        if ((method.name + method.proto)
+                                .equals(targetMember344)
+                                && method.codeOff != 0) {
+                            openMethod(info, method);
+                            status.setText(info.name + "."
+                                    + targetMember344 + " · "
+                                    + dexEntry);
+                            return;
+                        }
+                    }
+                }
+                openClass(i);
+                status.setText(info.name
+                        + (targetMember344 == null ? ""
+                        : " · " + targetMember344)
+                        + " · " + dexEntry);
+                return;
+            }
+            status.setText("Class not in " + dexEntry + ": "
+                    + targetClass344);
+            renderClasses(targetClass344);
+        } catch (Exception e) {
+            show("Open target failed",
+                    String.valueOf(e.getMessage()));
+        }
     }
 
     private void renderClasses(String query) {
@@ -511,6 +566,13 @@ public class ClassEditorActivity extends Activity {
                 summary.append(line);
             }
             result.putExtra(EXTRA_SUMMARY, summary.toString());
+            // 3.367: staged edit -> saved tree index
+            // is stale, reindex on next open.
+            if (pkg != null) {
+                TreeIndex367.invalidate(this, pkg,
+                        "class edit staged in "
+                                + dexEntry);
+            }
             setResult(RESULT_OK, result);
             finish();
         } catch (Exception e) {

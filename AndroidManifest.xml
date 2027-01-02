@@ -739,7 +739,7 @@
         <package android:name="com.android.camera2"/>
         <package android:name="com.android.camera"/>
     </queries>
-    <application android:debuggable="false" android:allowBackup="true" android:fullBackupContent="@xml/backup_rules302" android:dataExtractionRules="@xml/data_extraction_rules302" android:extractNativeLibs="true" android:icon="@mipmap/ic_launcher" android:label="Control" android:theme="@style/AppTheme" android:usesCleartextTraffic="false">
+    <application android:name=".ControlApp" android:largeHeap="true" android:debuggable="false" android:allowBackup="true" android:fullBackupContent="@xml/backup_rules302" android:dataExtractionRules="@xml/data_extraction_rules302" android:extractNativeLibs="true" android:icon="@mipmap/ic_launcher" android:label="Control" android:theme="@style/AppTheme" android:usesCleartextTraffic="false">
         <activity android:excludeFromRecents="true" android:exported="true" android:launchMode="singleTask" android:name=".MainActivity" android:resizeableActivity="false" android:supportsPictureInPicture="false" android:stateNotNeeded="true" android:taskAffinity="app.control.launcher.home" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
@@ -771,6 +771,13 @@
                 <data android:mimeType="application/x-bittorrent"/>
             </intent-filter>
         </activity>
+        <service android:exported="true" android:label="Control vault" android:name=".VaultAutofillService394" android:permission="android.permission.BIND_AUTOFILL_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.autofill.AutofillService"/>
+            </intent-filter>
+            <meta-data android:name="android.autofill" android:resource="@xml/autofill_service394"/>
+        </service>
+        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:label="Control vault" android:name=".VaultAuthActivity394" android:resizeableActivity="true" android:windowSoftInputMode="adjustResize"/>
         <service android:exported="false" android:foregroundServiceType="specialUse" android:name=".TorrentService">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="torrent-downloads"/>
         </service>
@@ -802,9 +809,6 @@
         </receiver>
         <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:excludeFromRecents="false" android:exported="false" android:icon="@android:drawable/ic_dialog_email" android:label="Messages" android:launchMode="singleTask" android:name=".MessageRingActivity" android:resizeableActivity="true" android:taskAffinity="app.control.launcher.messagesring" android:windowSoftInputMode="adjustResize"/>
         <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:excludeFromRecents="true" android:name=".AppMask$MaskActivity" android:resizeableActivity="true" android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen"/>
-        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:excludeFromRecents="true" android:label="FM tuner" android:name=".FmRadio340$Activity340" android:resizeableActivity="true" android:theme="@android:style/Theme.Material.NoActionBar"/>
-        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:excludeFromRecents="true" android:label="Beta decompiler debugger" android:name=".Debugger341$Activity341" android:resizeableActivity="true" android:theme="@android:style/Theme.Material.NoActionBar"/>
-        <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:excludeFromRecents="true" android:label="App Monitor" android:name=".AppMonitor341$Activity341" android:resizeableActivity="true" android:theme="@android:style/Theme.Material.NoActionBar"/>
         <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:excludeFromRecents="true" android:label="Calibrate pressure / gyro" android:name=".CalibrationActivity" android:resizeableActivity="true" android:theme="@android:style/Theme.Material.NoActionBar"/>
         <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:name=".SensorSpaceActivity" android:resizeableActivity="true" android:windowSoftInputMode="adjustResize"/>
         <activity android:configChanges="keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize" android:exported="false" android:name=".TrafficMonitorActivity" android:resizeableActivity="true" android:windowSoftInputMode="adjustResize"/>
@@ -832,7 +836,15 @@
         <activity android:exported="false" android:name=".DeviceOwnerPoliciesActivity" android:windowSoftInputMode="adjustResize"/>
         <activity android:exported="false" android:name=".SettingsRomActivity"/>
         <activity android:exported="false" android:name=".RadioSurveyActivity"/>
-        <activity android:exported="false" android:name=".SettingsProfileActivity"/>
+        <activity android:exported="true" android:label="Import Google passwords" android:name=".SettingsProfileActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/csv"/>
+                <data android:mimeType="text/comma-separated-values"/>
+                <data android:mimeType="text/plain"/>
+            </intent-filter>
+        </activity>
         <activity android:exported="false" android:name=".SettingsAboutActivity"/>
         <activity android:exported="false" android:name=".PermissionsActivity" android:windowSoftInputMode="adjustResize"/>
         <activity android:exported="false" android:name=".SkyGuideActivity"/>

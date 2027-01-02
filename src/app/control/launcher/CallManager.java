@@ -49,7 +49,8 @@ public final class CallManager {
     }
 
     public static void claimNumber(Context context, Cb<String> cb) {
-        claimNumber(context, 7, cb);
+        // 3.389: default claim is always 5-digit.
+        claimNumber(context, 5, cb);
     }
 
     public static void claimNumber(final Context context, final int i, final Cb<String> cb) {
@@ -64,22 +65,31 @@ public final class CallManager {
     static /* synthetic */ void lambda$claimNumber$2(Context context, int i, final Cb cb) {
         try {
             RelayClient.core(context).register();
-            Map<String, Object> mapClaimNumber = RelayClient.core(context).claimNumber(i);
+            // 3.389 five-digit-default-3.389: i is legacy;
+            // claims always request the 5-digit default.
+            Map<String, Object> mapClaimNumber = RelayClient.core(context).claimNumber(5);
             final String str = RelayJson.str(mapClaimNumber, SubscriptionService.EXTRA_NUMBER);
-            String str2 = "";
+            List<String> numbers = new ArrayList<>();
             Object obj = mapClaimNumber.get("numbers");
             if (obj instanceof List) {
                 Iterator it = ((List) obj).iterator();
                 while (it.hasNext()) {
-                    String strValueOf = String.valueOf(it.next());
-                    if (!strValueOf.equals(str)) {
-                        str2 = strValueOf;
-                    }
+                    numbers.add(String.valueOf(it.next()));
                 }
             }
-            if (str != null && str.matches("[1-9][0-9]{4}([0-9]{2})?")) {
-                Prefs.get(context).edit().putString(Prefs.KEY_CALL_NUMBER, str).putString(Prefs.KEY_CALL_NUMBER_ALIAS, str2).apply();
+            if (!NumberMigration389.isFiveDigit(str)) {
+                // Relay did not return a 5-digit number:
+                // keep the current primary/alias exactly
+                // as they are and say so, never demote.
+                MAIN.post(new Runnable() {
+                    @Override // java.lang.Runnable
+                    public final void run() {
+                        cb.err("The relay did not return a 5-digit number yet — your current number is kept and migration retries automatically.");
+                    }
+                });
+                return;
             }
+            NumberMigration389.applyClaimed(context, str, numbers);
             MAIN.post(new Runnable() { // from class: app.control.launcher.CallManager$$ExternalSyntheticLambda1
                 @Override // java.lang.Runnable
                 public final void run() {

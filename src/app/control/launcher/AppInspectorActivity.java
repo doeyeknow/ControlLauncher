@@ -152,6 +152,29 @@ public class AppInspectorActivity extends ThemedActivity {
         linearLayoutRow.addView(linearLayoutColumn2, new LinearLayout.LayoutParams(0, -2, 1.0f));
         linearLayoutRow.setGravity(16);
         linearLayoutColumn.addView(linearLayoutRow);
+        // 3.352: Inject helper first under the app
+        // header, before mode rows, live status.
+        LinearLayout linearLayoutRow5 = Ui.row(this);
+        Button buttonInject350 = Ui.smallButton(this, "Inject helper");
+        buttonInject350.setOnClickListener(
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View view) {
+                        Intent intent = new Intent(
+                                AppInspectorActivity.this,
+                                InjectBridgeActivity.class);
+                        intent.putExtra("control.resedit_pkg",
+                                AppInspectorActivity.this.pkg);
+                        intent.putExtra("control.resedit_label",
+                                AppInspectorActivity.this.label);
+                        startActivity(intent);
+                    }
+                });
+        linearLayoutRow5.addView(buttonInject350);
+        linearLayoutColumn.addView(linearLayoutRow5, Ui.wrap(0, 12, 0, 0, this));
+        linearLayoutColumn.addView(Ui.body(this,
+                InjectedBridge.statusLine(this, this.pkg)),
+                Ui.wrap(0, 6, 0, 0, this));
         LinearLayout linearLayoutRow2 = Ui.row(this);
         Button buttonSmallButton = Ui.smallButton(this, "Decompile");
         buttonSmallButton.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.AppInspectorActivity$$ExternalSyntheticLambda3
@@ -206,7 +229,7 @@ public class AppInspectorActivity extends ThemedActivity {
 
     /* JADX INFO: Access modifiers changed from: private */
     public /* synthetic */ void lambda$onCreate$0(View view) {
-        startActivity(ResourceEditorActivity.autoConvertIntent(this, this.pkg, this.label));
+        startActivity(InspectorGuard.finderWorkspaceIntent(this, this.pkg, this.label, "app-inspector"));
     }
 
     /* JADX INFO: Access modifiers changed from: private */

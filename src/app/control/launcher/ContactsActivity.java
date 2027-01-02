@@ -68,29 +68,28 @@ public class ContactsActivity extends ThemedActivity {
         linearLayoutColumn.addView(button3, Ui.wrap(0, 8, 0, 0, this));
         this.nfcStatus = Ui.text(this, "", 13.0f, Ui.DIM);
         linearLayoutColumn.addView(this.nfcStatus, Ui.wrap(0, 8, 0, 0, this));
-        if (CallManager.myNumber(this).isEmpty()) {
-            str = "Your calling number: not claimed yet (Profile & backup)";
-        } else {
-            str = "Your calling number: " + CallManager.myNumber(this);
-        }
+        str = "Your calling number: " + NumberMigration389.displayLine(this);
         final TextView textViewText = Ui.text(this, str, 14.0f, Ui.ACCENT);
         linearLayoutColumn.addView(textViewText, Ui.wrap(0, 8, 0, 0, this));
-        CallManager.claimNumber(this, new CallManager.Cb<String>() { // from class: app.control.launcher.ContactsActivity.1
-            @Override // app.control.launcher.CallManager.Cb
-            public void ok(String str2) {
-                if (!str2.isEmpty()) {
-                    textViewText.setText("Your calling number: " + str2);
+        // 3.389: opening Contacts claims/migrates to the
+        // 5-digit default; already-5-digit accounts are
+        // not re-claimed on every open.
+        if (!NumberMigration389.isFiveDigit(CallManager.myNumber(this))) {
+            CallManager.claimNumber(this, new CallManager.Cb<String>() { // from class: app.control.launcher.ContactsActivity.1
+                @Override // app.control.launcher.CallManager.Cb
+                public void ok(String str2) {
+                    textViewText.setText("Your calling number: " + NumberMigration389.displayLine(ContactsActivity.this));
                 }
-            }
 
-            @Override // app.control.launcher.CallManager.Cb
-            public void err(String str2) {
-            }
-        });
+                @Override // app.control.launcher.CallManager.Cb
+                public void err(String str2) {
+                }
+            });
+        }
         LinearLayout linearLayout2 = new LinearLayout(this);
         linearLayout2.setOrientation(0);
         final EditText editText = new EditText(this);
-        editText.setHint("Dial a 5- or 7-digit number");
+        editText.setHint("Dial a 5-digit Control number");
         editText.setInputType(2);
         editText.setTextColor(Ui.TEXT);
         editText.setHintTextColor(Ui.DIM);
@@ -164,7 +163,7 @@ public class ContactsActivity extends ThemedActivity {
         if (strTrim.matches("[1-9][0-9]{4}([0-9]{2})?")) {
             CallManager.dialNumber(this, strTrim, false);
         } else {
-            Toast.makeText(this, "Enter a 5- or 7-digit number.", 0).show();
+            Toast.makeText(this, "Enter a 5-digit Control number (old 7-digit aliases still work).", 0).show();
         }
     }
 
@@ -174,7 +173,7 @@ public class ContactsActivity extends ThemedActivity {
         if (strTrim.matches("[1-9][0-9]{4}([0-9]{2})?")) {
             CallManager.dialNumber(this, strTrim, true);
         } else {
-            Toast.makeText(this, "Enter a 5- or 7-digit number.", 0).show();
+            Toast.makeText(this, "Enter a 5-digit Control number (old 7-digit aliases still work).", 0).show();
         }
     }
 

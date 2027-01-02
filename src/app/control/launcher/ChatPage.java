@@ -231,12 +231,13 @@ public class ChatPage extends FrameLayout implements PagerLayout.PagerPage {
     public void setTransparentBackground(boolean z) {
         this.transparentBackground = z;
         setBackgroundColor(z ? 0 : Ui.BG);
-        int iArgb = Color.argb(105, Color.red(Ui.BG), Color.green(Ui.BG), Color.blue(Ui.BG));
+        // 3.374 (Tim): transparent means no
+        // background/panel at all in ring host.
         if (this.listRoot != null) {
-            this.listRoot.setBackgroundColor(z ? iArgb : 0);
+            this.listRoot.setBackgroundColor(0);
         }
         if (this.threadView != null) {
-            this.threadView.setBackgroundColor(z ? iArgb : 0);
+            this.threadView.setBackgroundColor(0);
         }
     }
 

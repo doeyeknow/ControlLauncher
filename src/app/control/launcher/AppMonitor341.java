@@ -48,7 +48,7 @@ import java.util.List;
 public final class AppMonitor341 {
 
     public static final String MARKER =
-            "beta-app-monitor-overlay-3.341";
+            "beta-app-monitor-overlay-3.344";
 
     private AppMonitor341() {
     }
@@ -116,7 +116,9 @@ public final class AppMonitor341 {
             AccessibilityNodeInfo root) {
         List<Element> out = new ArrayList<>();
         walk(root, 0, out);
-        return out;
+        // 3.346 CME audit: callers iterate an immutable snapshot.
+        return java.util.Collections.unmodifiableList(
+                new ArrayList<>(out));
     }
 
     private static void walk(AccessibilityNodeInfo node,
@@ -150,6 +152,11 @@ public final class AppMonitor341 {
         private LinearLayout box;
         private String filter = "";
         private static View overlayView;
+        private static View overlayButton;
+        private static String overlayTarget;
+        private static String overlayBase;
+        private static String overlayLabel;
+        private String basePkg;
 
         @Override
         protected void onCreate(Bundle saved) {
@@ -159,7 +166,20 @@ public final class AppMonitor341 {
             label = getIntent().getStringExtra(
                     "control.resedit_label");
             if (label == null) label = pkg;
+            basePkg = pkg;
+            pkg = resolveTarget(pkg);
             render();
+        }
+
+        private String resolveTarget(String base) {
+            if (base == null) return base;
+            if (base.equals(getPackageName())) return base;
+            InstalledAppTruth clone =
+                    InstalledAppTruth.of(this, base + ".clone");
+            if (clone.installed && clone.debuggable) {
+                return base + ".clone";
+            }
+            return base;
         }
 
         private void render() {
@@ -178,8 +198,11 @@ public final class AppMonitor341 {
                     InstalledAppTruth.of(this, pkg);
             RecentsKeyService svc =
                     RecentsKeyService.instance();
-            box.addView(Ui.body(this, pkg + "\n"
-                    + truth.line(pkg)
+            box.addView(Ui.body(this, "Target debuggable app: "
+                    + pkg + (pkg.equals(basePkg) ? ""
+                    : " (clone of " + basePkg + ")")
+                    + "\nControl/debugger excluded from "
+                    + "monitoring.\n" + truth.line(pkg)
                     + "\nAccessibility road: "
                     + (svc == null
                     ? "service OFF — enable Control "
@@ -228,9 +251,9 @@ public final class AppMonitor341 {
             box.addView(row3, Ui.wrap(0, 6, 0, 0, this));
 
             Button overlay = Ui.button(this,
-                    overlayView == null
-                            ? "Overlay mode over app"
-                            : "Hide overlay", true);
+                    overlayButton == null
+                            ? "Floating overlay button in app"
+                            : "Stop floating overlay", true);
             overlay.setOnClickListener(v -> toggleOverlay());
             box.addView(overlay, Ui.wrap(0, 12, 0, 0, this));
             Button refresh = Ui.button(this,
@@ -618,6 +641,14 @@ public final class AppMonitor341 {
                 AccessibilityNodeInfo root =
                         svc.getRootInActiveWindow();
                 if (root == null) return new ArrayList<>();
+                CharSequence rootPkg = root.getPackageName();
+                if (rootPkg == null
+                        || !rootPkg.toString().equals(pkg)
+                        || rootPkg.toString().equals(
+                                getPackageName())) {
+                    root.recycle();
+                    return new ArrayList<>();
+                }
                 List<Element> out = snapshot(root);
                 root.recycle();
                 return out;
@@ -640,30 +671,185 @@ public final class AppMonitor341 {
             }
         }
 
+        /** 3.348 arm App Monitor overlay on the
+         *  verified debuggable target (idempotent:
+         *  same target already armed = no duplicate
+         *  button/panel). Returns status line. */
+        public static String arm348(Context ctx,
+                                    String targetPkg,
+                                    String targetLabel) {
+            try {
+                if (targetPkg == null
+                        || targetPkg.equals(
+                                ctx.getPackageName())) {
+                    return "refused: never targets "
+                            + "Control/debugger";
+                }
+                if (overlayButton != null
+                        && targetPkg.equals(overlayTarget)) {
+                    return "already armed on " + targetPkg;
+                }
+                InstalledAppTruth truth =
+                        InstalledAppTruth.of(ctx, targetPkg);
+                if (!truth.installed || !truth.debuggable) {
+                    return "not armed: " + targetPkg
+                            + " installed=" + truth.installed
+                            + " debuggable="
+                            + truth.debuggable;
+                }
+                RecentsKeyService svc =
+                        RecentsKeyService.instance();
+                Context host = svc != null ? svc : ctx;
+                WindowManager wm = (WindowManager) host
+                        .getSystemService(
+                                Context.WINDOW_SERVICE);
+                if (overlayButton != null) {
+                    // Different target: replace, never stack.
+                    try {
+                        wm.removeView(overlayButton);
+                    } catch (Throwable ignored) {
+                    }
+                    overlayButton = null;
+                    overlayView = null;
+                }
+                if (svc == null && !Settings
+                        .canDrawOverlays(ctx)) {
+                    return "not armed: needs Control "
+                            + "accessibility ON or "
+                            + "draw-over-apps permission";
+                }
+                overlayTarget = targetPkg;
+                overlayBase = targetPkg;
+                overlayLabel = targetLabel == null
+                        ? targetPkg : targetLabel;
+                Button button = new Button(host);
+                button.setText("Monitor");
+                button.setTextSize(12);
+                final Context hostF = host;
+                final WindowManager wmF = wm;
+                button.setOnClickListener(v ->
+                        togglePanelStatic348(hostF, wmF));
+                button.setOnLongClickListener(v -> {
+                    try {
+                        wmF.removeView(button);
+                    } catch (Throwable ignored) {
+                    }
+                    if (overlayButton == button) {
+                        overlayButton = null;
+                        overlayTarget = null;
+                    }
+                    return true;
+                });
+                int type = svc != null
+                        ? WindowManager.LayoutParams
+                                .TYPE_ACCESSIBILITY_OVERLAY
+                        : WindowManager.LayoutParams
+                                .TYPE_APPLICATION_OVERLAY;
+                WindowManager.LayoutParams params =
+                        new WindowManager.LayoutParams(
+                                WindowManager.LayoutParams
+                                        .WRAP_CONTENT,
+                                WindowManager.LayoutParams
+                                        .WRAP_CONTENT,
+                                type,
+                                WindowManager.LayoutParams
+                                        .FLAG_NOT_FOCUSABLE,
+                                PixelFormat.TRANSLUCENT);
+                params.gravity = Gravity.TOP | Gravity.END;
+                params.x = 12;
+                params.y = 160;
+                wm.addView(button, params);
+                overlayButton = button;
+                return "armed on " + targetPkg
+                        + " (Monitor button in app)";
+            } catch (Throwable t) {
+                return "arm failed: " + t;
+            }
+        }
+
+        /** 3.348 disarm on cancel/restore. */
+        public static void disarm348(Context ctx) {
+            try {
+                RecentsKeyService svc =
+                        RecentsKeyService.instance();
+                Context host = svc != null ? svc : ctx;
+                WindowManager wm = (WindowManager) host
+                        .getSystemService(
+                                Context.WINDOW_SERVICE);
+                if (overlayView != null) {
+                    try { wm.removeView(overlayView); }
+                    catch (Throwable ignored) {}
+                    overlayView = null;
+                }
+                if (overlayButton != null) {
+                    try { wm.removeView(overlayButton); }
+                    catch (Throwable ignored) {}
+                    overlayButton = null;
+                }
+                overlayTarget = null;
+            } catch (Throwable ignored) {
+            }
+        }
+
+        private static void togglePanelStatic348(
+                Context host, WindowManager wm) {
+            // Panel road lives on the activity
+            // instance; from the auto-armed button
+            // open App Monitor for the target.
+            try {
+                Intent i = AppMonitor341.intent(host,
+                        overlayTarget, overlayLabel);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                host.startActivity(i);
+            } catch (Throwable ignored) {
+            }
+        }
+
         private void toggleOverlay() {
             RecentsKeyService svc =
                     RecentsKeyService.instance();
             Context host = svc != null ? svc : this;
             WindowManager wm = (WindowManager) host
                     .getSystemService(WINDOW_SERVICE);
-            if (overlayView != null) {
-                try {
-                    wm.removeView(overlayView);
-                } catch (Throwable ignored) {
-                }
-                overlayView = null;
+            if (overlayButton != null) {
+                removeOverlay(wm);
                 render();
+                return;
+            }
+            if (pkg == null || pkg.equals(getPackageName())) {
+                toast("App Monitor never targets Control/"
+                        + "debugger itself.");
+                return;
+            }
+            InstalledAppTruth truth =
+                    InstalledAppTruth.of(this, pkg);
+            if (!truth.installed || !truth.debuggable) {
+                Ui.dialogBuilder(this)
+                        .setTitle("Debuggable target required")
+                        .setMessage(pkg + " is "
+                                + (truth.installed
+                                ? "installed but not debuggable"
+                                : "not installed")
+                                + ". Install the debuggable "
+                                + "copy/clone first; overlay "
+                                + "monitoring targets only that "
+                                + "app, never Control/debugger.")
+                        .setPositiveButton("Open debugger",
+                                (d, w) -> startActivity(
+                                        Debugger341.intent(this,
+                                                basePkg, label)))
+                        .setNegativeButton("Cancel", null)
+                        .show();
                 return;
             }
             if (svc == null && !Settings
                     .canDrawOverlays(this)) {
                 Ui.dialogBuilder(this)
                         .setTitle("Overlay permission")
-                        .setMessage("Overlay needs Control "
-                                + "accessibility ON (preferred, "
-                                + "no extra permission) or "
-                                + "draw-over-apps permission. "
-                                + "Open accessibility settings?")
+                        .setMessage("Floating button needs "
+                                + "Control accessibility ON "
+                                + "(preferred) or draw-over-apps "
+                                + "permission.")
                         .setPositiveButton("Accessibility",
                                 (d, w) -> startActivity(
                                         new Intent(Settings
@@ -676,6 +862,102 @@ public final class AppMonitor341 {
                         .show();
                 return;
             }
+            overlayTarget = pkg;
+            overlayBase = basePkg;
+            overlayLabel = label;
+            Button button = new Button(host);
+            button.setText("Monitor");
+            button.setTextSize(12);
+            button.setOnClickListener(v ->
+                    togglePanel(host, wm));
+            button.setOnLongClickListener(v -> {
+                removeOverlay(wm);
+                Toast.makeText(host,
+                        "App Monitor overlay stopped",
+                        Toast.LENGTH_SHORT).show();
+                return true;
+            });
+            int type = svc != null
+                    ? WindowManager.LayoutParams
+                    .TYPE_ACCESSIBILITY_OVERLAY
+                    : WindowManager.LayoutParams
+                    .TYPE_APPLICATION_OVERLAY;
+            WindowManager.LayoutParams params =
+                    new WindowManager.LayoutParams(
+                            WindowManager.LayoutParams
+                                    .WRAP_CONTENT,
+                            WindowManager.LayoutParams
+                                    .WRAP_CONTENT,
+                            type,
+                            WindowManager.LayoutParams
+                                    .FLAG_NOT_FOCUSABLE,
+                            PixelFormat.TRANSLUCENT);
+            params.gravity = Gravity.TOP | Gravity.END;
+            params.x = 12;
+            params.y = 160;
+            try {
+                wm.addView(button, params);
+                overlayButton = button;
+            } catch (Throwable t) {
+                toast("Overlay button failed: " + t);
+                return;
+            }
+            Intent launch = getPackageManager()
+                    .getLaunchIntentForPackage(pkg);
+            if (launch != null) {
+                launch.addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(launch);
+                toast("Monitor button is in " + label
+                        + " — tap it to show/hide panel, "
+                        + "long-press to stop");
+            } else {
+                toast("Monitor button on — open " + label
+                        + " and tap Monitor");
+            }
+            render();
+        }
+
+        private void removeOverlay(WindowManager wm) {
+            if (overlayView != null) {
+                try {
+                    wm.removeView(overlayView);
+                } catch (Throwable ignored) {
+                }
+                overlayView = null;
+            }
+            if (overlayButton != null) {
+                try {
+                    wm.removeView(overlayButton);
+                } catch (Throwable ignored) {
+                }
+                overlayButton = null;
+            }
+            overlayTarget = null;
+        }
+
+        private void togglePanel(Context host,
+                                 WindowManager wm) {
+            if (overlayView != null) {
+                try {
+                    wm.removeView(overlayView);
+                } catch (Throwable ignored) {
+                }
+                overlayView = null;
+                return;
+            }
+            showPanel(host, wm, null, null);
+        }
+
+        private void showPanel(Context host, WindowManager wm,
+                               String heading, String body) {
+            if (overlayView != null) {
+                try {
+                    wm.removeView(overlayView);
+                } catch (Throwable ignored) {
+                }
+                overlayView = null;
+            }
             LinearLayout panel = new LinearLayout(host);
             panel.setOrientation(LinearLayout.VERTICAL);
             panel.setBackgroundColor(0xE6111111);
@@ -683,38 +965,83 @@ public final class AppMonitor341 {
                     .getDisplayMetrics().density);
             panel.setPadding(pad, pad, pad, pad);
             TextView head = new TextView(host);
-            head.setText("App Monitor · " + label
-                    + "\n" + InstalledAppTruth.of(this, pkg)
-                    .line(pkg));
+            head.setText("App Monitor · " + overlayLabel
+                    + "\nTarget: " + overlayTarget
+                    + " (debuggable only; Control excluded)"
+                    + (heading == null ? ""
+                    : "\n" + heading));
             head.setTextColor(Color.WHITE);
             panel.addView(head);
-            List<Element> elements = liveElements();
-            int shown = 0;
-            for (Element e : elements) {
-                if (!e.clickable && !e.editable) continue;
-                TextView row = new TextView(host);
-                row.setText(e.line());
-                row.setTextColor(Color.WHITE);
-                row.setOnClickListener(v ->
-                        Toast.makeText(host, e.inspect(pkg),
-                                Toast.LENGTH_LONG).show());
-                panel.addView(row);
-                if (++shown >= 24) break;
+            LinearLayout actions = new LinearLayout(host);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            actions.addView(panelButton(host, "Inspect", v ->
+                    showPanel(host, wm, "Inspect", null)));
+            actions.addView(panelButton(host, "Log", v ->
+                    showPanel(host, wm, "Event log",
+                            MonitorLog341.log(this,
+                                    overlayBase))));
+            actions.addView(panelButton(host, "API", v ->
+                    helperCommand(host, wm, "api_log", "")));
+            actions.addView(panelButton(host, "DB", v -> {
+                Intent i = DecompilerSearch344.intent(
+                        this, overlayBase, overlayLabel);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            }));
+            panel.addView(actions);
+            LinearLayout actions2 = new LinearLayout(host);
+            actions2.setOrientation(LinearLayout.HORIZONTAL);
+            actions2.addView(panelButton(host, "Classes", v ->
+                    helperCommand(host, wm, "discover", "")));
+            actions2.addView(panelButton(host, "Stacks", v ->
+                    helperCommand(host, wm, "stacks", "")));
+            actions2.addView(panelButton(host, "Search", v -> {
+                Intent i = DecompilerSearch344.intent(
+                        this, overlayBase, overlayLabel);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            }));
+            actions2.addView(panelButton(host, "Hide", v ->
+                    togglePanel(host, wm)));
+            panel.addView(actions2);
+            if (body != null) {
+                TextView text = new TextView(host);
+                text.setText(body.isEmpty()
+                        ? "No data yet." : body);
+                text.setTextColor(Color.WHITE);
+                text.setTextIsSelectable(true);
+                panel.addView(text);
+            } else {
+                List<Element> elements = liveElements();
+                int shown = 0;
+                for (Element e : elements) {
+                    if (!e.clickable && !e.editable) {
+                        continue;
+                    }
+                    TextView row = new TextView(host);
+                    row.setText(e.line());
+                    row.setTextColor(Color.WHITE);
+                    row.setOnClickListener(v ->
+                            showPanel(host, wm,
+                                    "Inspect element",
+                                    e.inspect(overlayTarget)));
+                    panel.addView(row);
+                    if (++shown >= 24) break;
+                }
+                if (shown == 0) {
+                    TextView none = new TextView(host);
+                    none.setText("No target hierarchy — "
+                            + overlayTarget + " must be "
+                            + "foreground. Control/debugger "
+                            + "windows are excluded.");
+                    none.setTextColor(Color.WHITE);
+                    panel.addView(none);
+                }
             }
-            if (shown == 0) {
-                TextView none = new TextView(host);
-                none.setText("No buttons/text fields in live "
-                        + "hierarchy yet — open the app and "
-                        + "reopen overlay.");
-                none.setTextColor(Color.WHITE);
-                panel.addView(none);
-            }
-            Button close = new Button(host);
-            close.setText("Close overlay");
-            close.setOnClickListener(v -> toggleOverlay());
-            panel.addView(close);
             ScrollView scroll = new ScrollView(host);
             scroll.addView(panel);
+            RecentsKeyService svc =
+                    RecentsKeyService.instance();
             int type = svc != null
                     ? WindowManager.LayoutParams
                     .TYPE_ACCESSIBILITY_OVERLAY
@@ -734,11 +1061,62 @@ public final class AppMonitor341 {
             try {
                 wm.addView(scroll, params);
                 overlayView = scroll;
-                toast("Overlay on — open " + label);
             } catch (Throwable t) {
-                toast("Overlay failed: " + t);
+                Toast.makeText(host, "Panel failed: " + t,
+                        Toast.LENGTH_LONG).show();
             }
-            render();
+        }
+
+        private Button panelButton(Context host, String text,
+                                   View.OnClickListener click) {
+            Button b = new Button(host);
+            b.setText(text);
+            b.setTextSize(12);
+            b.setOnClickListener(click);
+            return b;
+        }
+
+        /** Token-local ordered broadcast to injected helper. */
+        private void helperCommand(Context host,
+                                   WindowManager wm,
+                                   String cmd, String query) {
+            showPanel(host, wm, "Inject helper · " + cmd,
+                    "Sending to " + overlayTarget + "…");
+            Intent i = new Intent(InjectedBridge.ACTION);
+            i.setComponent(new android.content.ComponentName(
+                    overlayTarget,
+                    InjectedBridge.RECEIVER_CLASS));
+            i.putExtra("token",
+                    InjectedBridge.token(this, overlayBase));
+            i.putExtra("cmd", cmd);
+            i.putExtra("class", query);
+            i.putExtra("method", "");
+            i.putExtra("field", "");
+            i.putExtra("instance", "static");
+            i.putExtra("args", new String[0]);
+            sendOrderedBroadcast(i, null,
+                    new android.content.BroadcastReceiver() {
+                @Override public void onReceive(
+                        Context context, Intent received) {
+                    String data = getResultData();
+                    String result = data == null
+                            ? "No result — injected helper "
+                            + "not running in "
+                            + overlayTarget
+                            + ". Repackage with inject "
+                            + "helper and launch the "
+                            + "debuggable copy."
+                            : data;
+                    MonitorLog341.add(
+                            Activity341.this, overlayBase,
+                            "inject " + cmd,
+                            result.length() > 2000
+                                    ? result.substring(0, 2000)
+                                    : result);
+                    showPanel(host, wm,
+                            "Inject helper · " + cmd, result);
+                }
+            }, null, 0, null, null);
         }
 
         private void toast(String text) {

@@ -61,6 +61,16 @@ public final class CodeEditor {
         } else {
             strSubstring = lowerCase.substring(iLastIndexOf + 1);
         }
+        // 3.354 syntax for css/html/yaml/sql/sh/ini/csv/log family
+        if (strSubstring.equals("css") || strSubstring.equals("scss") || strSubstring.equals("less")
+                || strSubstring.equals("sql") || strSubstring.equals("sh") || strSubstring.equals("bash")
+                || strSubstring.equals("yaml") || strSubstring.equals("yml") || strSubstring.equals("toml")
+                || strSubstring.equals("ini") || strSubstring.equals("csv") || strSubstring.equals("log")
+                || strSubstring.equals("java") || strSubstring.equals("kt") || strSubstring.equals("kts")
+                || strSubstring.equals("js") || strSubstring.equals("ts") || strSubstring.equals("tsx")
+                || strSubstring.equals("jsx")) return Lang.CODE;
+        if (strSubstring.equals("html") || strSubstring.equals("htm")) return Lang.XML;
+        if (strSubstring.equals("py") || strSubstring.equals("rb")) return Lang.PYTHON;
         switch (strSubstring.hashCode()) {
             case -1237894073:
                 if (!strSubstring.equals("gradle")) {

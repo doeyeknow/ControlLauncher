@@ -5,13 +5,16 @@
 # (different/no signer). Release signing (3.152 signer) is an M3 step
 # and is deliberately not wired here. No keystore is read by this script.
 set -uo pipefail
+# INSTALL-PARSE INVARIANT (3.342): post-processing must preserve entry compression;
+# resources.arsc stays STORED (method 0) and aligned, signing is v2+v3 only (no v1 META-INF).
+# Recompressing resources.arsc caused Android "app not installed" on 3.341.
 cd "$(dirname "$0")"
 source ./env.sh
 BT="$ANDROID_HOME/build-tools/34.0.0"
 ANDROID_JAR="$ANDROID_HOME/platforms/android-34/android.jar"
 R8JAR="$ANDROID_HOME/cmdline-tools/latest/lib/r8.jar"
-VERSION_CODE=546
-VERSION_NAME="3.341"
+VERSION_CODE=601
+VERSION_NAME="3.396"
 B="build/manual"
 MODE="${1:-full}"
 rm -rf "$B/classes" "$B/dex" "$B/gen" "$B/nativelibs"
@@ -44,7 +47,7 @@ echo "== package + align (unsigned)"
 mkdir -p "$B/nativelibs/lib"
 cp -r native-libs/arm64-v8a native-libs/armeabi-v7a "$B/nativelibs/lib/"
 (cd "$B/nativelibs" && zip -9 -q "../control-unsigned.apk" -r lib)
-"$BT/zipalign" -f -p 4 "$B/control-unsigned.apk" "$B/control-3.341-source-unsigned.apk" || exit 1
-"$BT/aapt2" dump badging "$B/control-3.341-source-unsigned.apk" | head -3
-ls -lh "$B/control-3.341-source-unsigned.apk"
+"$BT/zipalign" -f -p 4 "$B/control-unsigned.apk" "$B/control-3.396-source-unsigned.apk" || exit 1
+"$BT/aapt2" dump badging "$B/control-3.396-source-unsigned.apk" | head -3
+ls -lh "$B/control-3.396-source-unsigned.apk"
 echo "BUILD-OK unsigned (NOT installable over 3.294/3.295; release signing is post-M2, on Tim go)"

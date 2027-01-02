@@ -183,7 +183,16 @@ public final class ContactSubmenu {
     }
 
     private static Intent dialIntent(String str) {
-        return new Intent("android.intent.action.DIAL", Uri.parse("tel:" + Uri.encode(str)));
+        // 3.353: contact Call opens the existing
+        // ring dialer prefilled (module OFF falls
+        // back to the system dialer in
+        // MainActivity).
+        Intent intent = new Intent();
+        intent.setClassName(ProtectedOverride.OWN_PACKAGE,
+                "app.control.launcher.MainActivity");
+        // 3.357 direct Telecom call, no chooser.
+        intent.putExtra(Dialer353.EXTRA_CALL_NUMBER, str);
+        return intent;
     }
 
     private static Intent composeIntent(String str, String str2) {

@@ -1,0 +1,742 @@
+{
+ "schema": 1,
+ "pack": "control-homescreen-themes",
+ "version": "2026.12.31",
+ "themes": [
+  {
+   "id": "biome_desert",
+   "label": "Desert mesa & saguaro",
+   "kind": "saguaro",
+   "seed": 34667,
+   "accent": "#4caf50",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "biome_coast",
+   "label": "Coastal lighthouse",
+   "kind": "lighthouse",
+   "seed": 85480,
+   "accent": "#ff9800",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "biome_city",
+   "label": "City skyline",
+   "kind": "skyline",
+   "seed": 82514,
+   "accent": "#ffc107",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": true,
+    "landmark": true
+   }
+  },
+  {
+   "id": "biome_forest",
+   "label": "Forest",
+   "kind": "forest",
+   "seed": 53080,
+   "accent": "#ff9800",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "biome_plains",
+   "label": "Plains barn & windmill",
+   "kind": "plains",
+   "seed": 98280,
+   "accent": "#ff9800",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "biome_mountains",
+   "label": "Mountain peaks",
+   "kind": "peaks",
+   "seed": 94776,
+   "accent": "#ff9800",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "biome_palms",
+   "label": "Palm coast",
+   "kind": "palm",
+   "seed": 91385,
+   "accent": "#00bcd4",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": true,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "biome_adobe",
+   "label": "Adobe village",
+   "kind": "adobe",
+   "seed": 24920,
+   "accent": "#ff9800",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "biome_arches",
+   "label": "Arches desert",
+   "kind": "arches",
+   "seed": 98632,
+   "accent": "#ff5722",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "biome_gorge",
+   "label": "Gorge bridge & river",
+   "kind": "gorge",
+   "seed": 75252,
+   "accent": "#2196f3",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": true,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "taos_pueblo",
+   "label": "Taos Pueblo adobe",
+   "kind": "adobe",
+   "seed": 54400,
+   "accent": "#ff9800",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "rio_grande_gorge",
+   "label": "Rio Grande Gorge Bridge",
+   "kind": "gorge",
+   "seed": 38879,
+   "accent": "#2196f3",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": true,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "santa_fe",
+   "label": "Santa Fe adobe & Sangre de Cristo",
+   "kind": "adobe",
+   "seed": 38979,
+   "accent": "#ff9800",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "albuquerque",
+   "label": "Sandia Mountains",
+   "kind": "peaks",
+   "seed": 81956,
+   "accent": "#ff9800",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "monument_valley",
+   "label": "Monument Valley mesas",
+   "kind": "mesa",
+   "seed": 52765,
+   "accent": "#ff9800",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "grand_canyon",
+   "label": "Grand Canyon",
+   "kind": "canyon",
+   "seed": 70310,
+   "accent": "#ff9800",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "sedona",
+   "label": "Sedona red rocks",
+   "kind": "mesa",
+   "seed": 25950,
+   "accent": "#ff9800",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "phoenix",
+   "label": "Phoenix Sonoran saguaros",
+   "kind": "saguaro",
+   "seed": 60349,
+   "accent": "#4caf50",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "tucson",
+   "label": "Tucson Sonoran saguaros",
+   "kind": "saguaro",
+   "seed": 87328,
+   "accent": "#4caf50",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "las_vegas",
+   "label": "Las Vegas skyline",
+   "kind": "skyline",
+   "seed": 8891,
+   "accent": "#ffc107",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": true,
+    "landmark": true
+   }
+  },
+  {
+   "id": "denver",
+   "label": "Denver & the Front Range",
+   "kind": "peaks",
+   "seed": 39963,
+   "accent": "#ff9800",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "salt_lake",
+   "label": "Wasatch peaks",
+   "kind": "peaks",
+   "seed": 84875,
+   "accent": "#ff9800",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "yellowstone",
+   "label": "Yellowstone geyser",
+   "kind": "geyser",
+   "seed": 33428,
+   "accent": "#ff9800",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "yosemite",
+   "label": "Yosemite Half Dome",
+   "kind": "halfdome",
+   "seed": 30066,
+   "accent": "#ff9800",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "zion",
+   "label": "Zion cliffs",
+   "kind": "canyon",
+   "seed": 94524,
+   "accent": "#ff9800",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "arches",
+   "label": "Delicate Arch \u2014 Arches desert",
+   "kind": "arches",
+   "seed": 64781,
+   "accent": "#ff5722",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "san_francisco",
+   "label": "Golden Gate Bridge",
+   "kind": "golden",
+   "seed": 76270,
+   "accent": "#ff9800",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "seattle",
+   "label": "Seattle Space Needle",
+   "kind": "needle",
+   "seed": 20515,
+   "accent": "#ff9800",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": true,
+    "landmark": true
+   }
+  },
+  {
+   "id": "portland",
+   "label": "Cascade peaks & pines",
+   "kind": "peaks",
+   "seed": 44964,
+   "accent": "#ff9800",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "los_angeles",
+   "label": "Los Angeles palms & skyline",
+   "kind": "palm",
+   "seed": 18723,
+   "accent": "#00bcd4",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": true,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "san_diego",
+   "label": "San Diego coast palms",
+   "kind": "palm",
+   "seed": 42129,
+   "accent": "#00bcd4",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": true,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "honolulu",
+   "label": "Hawai'i palms & volcano",
+   "kind": "volcano",
+   "seed": 27330,
+   "accent": "#ff9800",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "anchorage",
+   "label": "Denali & Alaska peaks",
+   "kind": "peaks",
+   "seed": 11546,
+   "accent": "#ff9800",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "new_york",
+   "label": "Statue of Liberty",
+   "kind": "statue",
+   "seed": 11437,
+   "accent": "#ff9800",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "washington_dc",
+   "label": "Washington Monument",
+   "kind": "monument",
+   "seed": 54214,
+   "accent": "#ff9800",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "chicago",
+   "label": "Chicago skyline",
+   "kind": "skyline",
+   "seed": 8188,
+   "accent": "#ffc107",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": true,
+    "landmark": true
+   }
+  },
+  {
+   "id": "st_louis",
+   "label": "Gateway Arch",
+   "kind": "arch",
+   "seed": 71861,
+   "accent": "#ff9800",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "nashville",
+   "label": "Nashville skyline",
+   "kind": "skyline",
+   "seed": 26464,
+   "accent": "#ffc107",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": true,
+    "landmark": true
+   }
+  },
+  {
+   "id": "new_orleans",
+   "label": "Bayou oaks",
+   "kind": "bayou",
+   "seed": 30454,
+   "accent": "#ff9800",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "miami",
+   "label": "Miami palms & skyline",
+   "kind": "palm",
+   "seed": 79233,
+   "accent": "#00bcd4",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": true,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "austin",
+   "label": "Austin skyline",
+   "kind": "skyline",
+   "seed": 75190,
+   "accent": "#ffc107",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": true,
+    "landmark": true
+   }
+  },
+  {
+   "id": "dallas",
+   "label": "Dallas skyline",
+   "kind": "skyline",
+   "seed": 58543,
+   "accent": "#ffc107",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": true,
+    "landmark": true
+   }
+  },
+  {
+   "id": "houston",
+   "label": "Houston skyline",
+   "kind": "skyline",
+   "seed": 75100,
+   "accent": "#ffc107",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": true,
+    "landmark": true
+   }
+  },
+  {
+   "id": "atlanta",
+   "label": "Atlanta skyline & pines",
+   "kind": "skyline",
+   "seed": 20954,
+   "accent": "#ffc107",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": true,
+    "landmark": true
+   }
+  },
+  {
+   "id": "boston",
+   "label": "Boston harbor skyline",
+   "kind": "skyline",
+   "seed": 23935,
+   "accent": "#ffc107",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": true,
+    "landmark": true
+   }
+  },
+  {
+   "id": "maine_coast",
+   "label": "Maine lighthouse",
+   "kind": "lighthouse",
+   "seed": 22621,
+   "accent": "#ff9800",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "outer_banks",
+   "label": "Outer Banks lighthouse",
+   "kind": "lighthouse",
+   "seed": 34531,
+   "accent": "#ff9800",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "great_lakes",
+   "label": "Great Lakes lighthouse",
+   "kind": "lighthouse",
+   "seed": 53140,
+   "accent": "#ff9800",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": false,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  },
+  {
+   "id": "key_west",
+   "label": "Keys palms",
+   "kind": "palm",
+   "seed": 89067,
+   "accent": "#00bcd4",
+   "detail": {
+    "foreground": true,
+    "birds": true,
+    "waves": true,
+    "river": false,
+    "traffic": false,
+    "landmark": true
+   }
+  }
+ ]
+}

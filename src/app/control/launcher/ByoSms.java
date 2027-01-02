@@ -202,6 +202,16 @@ public final class ByoSms {
         }
     }
 
+    /** 3.390: clear stored BYO mail. */
+    public static synchronized int clearEntries390(
+            Context context) {
+        int n = entries(context).size();
+        prefs(context).edit()
+                .putString("messages", "[]")
+                .commit();
+        return n;
+    }
+
     public static void syncQuiet(Context context) {
         if (configured(context)) {
             final Context applicationContext = context.getApplicationContext();

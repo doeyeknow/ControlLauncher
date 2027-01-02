@@ -132,8 +132,353 @@ public final class AppMask {
     public static void noteHomePress286() {
         openRingGen286++;
     }
-    /** Ignore launch-motion sensors for this long. */
-    static final long WATCH_ARM_DELAY_MS = 2000L;
+    /** 3.351 (Tim): entering an app, wait
+     *  1 second to set the baseline pressure
+     *  (position 80%) before the
+     *  lower-minimize watcher baseline/arm.
+     *  Was 2000ms arm delay + 1000ms gate
+     *  calibration (baseline ~3s). Now the
+     *  capture candidate is the smoothed
+     *  pressure ending at entry+1s, seeded
+     *  as the gate baseline then; neutral
+     *  rearm (2.5s in band) still gates any
+     *  exit, so no immediate exit. */
+    static final long WATCH_ARM_DELAY_MS = 0L; // 3.365 Tim: no 1s wait, baseline on first sample
+    /** 3.351: app-entry baseline position. */
+    // 3.362 live scale: app sits at the 50
+    // threshold (main 0, submenu 25, app 50).
+    public static final int
+            APP_BASELINE_PCT_351 = 50;
+    /** 3.351: leaving app -> Open apps
+     *  baseline position (preserved 20%,
+     *  not 80-20=60: Open apps is the
+     *  level-1 ring; named in diagnostics). */
+    public static final int
+            OPEN_APPS_BASELINE_PCT_351 = 25;
+    public static final String MARKER_351 =
+            "baseline-back-1s-3.351"
+            + " app-baseline-80-1s-3.351";
+    /** 3.353 (Tim: app keeps closing; only
+     *  close if pressure drops by 30%): app
+     *  baseline position 80% (entry+1s);
+     *  sensor minimize fires ONLY when depth
+     *  position has dropped >=30 percentage
+     *  points to <=50% (barometer hPa rising
+     *  as the phone lowers). Smaller drift,
+     *  tilt-back and extreme-left alone never
+     *  close; fused road (barometer toggle
+     *  off) uses the same 80->50 position
+     *  rule. Explicit power/recents/system
+     *  back/Home roads are user/system
+     *  actions, unchanged. */
+    public static final String MARKER_353 =
+            "app-close-drop30-3.353";
+    public static final float
+            APP_CLOSE_DROP_PCT_353 = 30f;
+    public static final float
+            APP_CLOSE_POSITION_PCT_353 =
+            APP_BASELINE_PCT_351
+                    - APP_CLOSE_DROP_PCT_353;
+    /** Neutral rearm band: within 10 points
+     *  of the 80% baseline (position >70). */
+    public static final float
+            APP_NEUTRAL_DROP_PCT_353 = 10f;
+    /** 3.360 (Tim: app keeps closing,
+     *  repeat): 3.353 math was right but
+     *  the road fired on ordinary relax:
+     *  calibrated range can be ~0.03 hPa
+     *  so 30 points was ~7cm; arming was
+     *  a single sample anywhere above 70
+     *  (raised pose included); close was
+     *  a single sample at <=50 with 90ms
+     *  smoothing and zero sustain. Now:
+     *  app-close range floored at the
+     *  default arm range, neutral is
+     *  70-90 held a continuous 2.5s and
+     *  re-anchors baseline 80% at that
+     *  neutral hold, close needs <=50
+     *  held a continuous 700ms, smoothing
+     *  tau 240ms, in-call pauses watcher. */
+    public static final String MARKER_360 =
+            "app-close-deliberate30-3.360";
+    public static final long
+            APP_CLOSE_SUSTAIN_MS_360 = 700L;
+    public static final long
+            APP_NEUTRAL_SUSTAIN_MS_360 = 2500L;
+    /** Pure: neutral band around 80. */
+    public static boolean appNeutral360(
+            float positionPct) {
+        return Float.isFinite(positionPct)
+                && Math.abs(APP_BASELINE_PCT_351
+                        - positionPct)
+                        < APP_NEUTRAL_DROP_PCT_353;
+    }
+    /** Pure: app-close range floor. */
+    public static float appCloseRange360(
+            float rangeHpa) {
+        return Float.isFinite(rangeHpa)
+                ? Math.max(rangeHpa,
+                        RingZoom.DEFAULT_ARM_RANGE_HPA)
+                : RingZoom.DEFAULT_ARM_RANGE_HPA;
+    }
+
+    /** Pure: hPa rise that is a 30-point
+     *  drop on the calibrated range. */
+    public static float appCloseStepHpa353(
+            float rangeHpa) {
+        float range = Float.isFinite(rangeHpa)
+                && rangeHpa > 0f ? rangeHpa
+                : RingZoom.DEFAULT_ARM_RANGE_HPA;
+        return range * APP_CLOSE_DROP_PCT_353
+                / 100f;
+    }
+
+    /** Pure: depth position % from the 80%
+     *  app baseline; deltaHpa positive =
+     *  pressure risen = phone lowered. */
+    public static float appPositionPct353(
+            float deltaHpa, float rangeHpa) {
+        float range = Float.isFinite(rangeHpa)
+                && rangeHpa > 0f ? rangeHpa
+                : RingZoom.DEFAULT_ARM_RANGE_HPA;
+        if (!Float.isFinite(deltaHpa)) {
+            return Float.NaN;
+        }
+        return APP_BASELINE_PCT_351
+                - deltaHpa / range * 100f;
+    }
+
+    /** Pure: fused depth position % from the
+     *  80% anchor; heightM positive = raised. */
+    public static float fusedPositionPct353(
+            float heightM, float armRangeM) {
+        if (!Float.isFinite(heightM)
+                || !Float.isFinite(armRangeM)
+                || armRangeM <= 0f) {
+            return Float.NaN;
+        }
+        return APP_BASELINE_PCT_351
+                + heightM / armRangeM * 100f;
+    }
+
+    /** Pure: the only sensor-close rule. */
+    public static boolean appShouldClose353(
+            float positionPct) {
+        return Float.isFinite(positionPct)
+                && positionPct
+                        <= APP_CLOSE_POSITION_PCT_353
+                                + 0.0001f;
+    }
+
+    // Live app-close diagnostics snapshot
+    // (Rescue statusLine): current position,
+    // drop from 80, threshold, road, armed.
+    private static volatile float
+            diagPosition353 = Float.NaN;
+    private static volatile float
+            diagDrop353 = Float.NaN;
+    private static volatile String
+            diagRoad353 = "none";
+    private static volatile boolean
+            diagArmed353;
+    static void noteDiag353(float positionPct,
+            String road, boolean armed) {
+        diagPosition353 = positionPct;
+        diagDrop353 = Float.isFinite(positionPct)
+                ? APP_BASELINE_PCT_351 - positionPct
+                : Float.NaN;
+        diagRoad353 = road == null ? "none" : road;
+        diagArmed353 = armed;
+    }
+    public static final String MARKER_370 =
+            "app-lower-step-return-3.370";
+    /** 3.372 (Tim): app entry/reset
+     *  resets pressure reading; lower
+     *  step opens recents/Open apps. */
+    public static final String MARKER_372 =
+            "app-reset-pressure-recents-3.372";
+    public static String marker372() {
+        return MARKER_372;
+    }
+    public static String appCloseDiag353() {
+        return MARKER_372 + " " + MARKER_370
+                + " " + MARKER_353
+                + " live-scale-0-25-50-75-100-3.362"
+                + " appCloseBaseline="
+                + APP_BASELINE_PCT_351
+                + " appClosePosition="
+                + diagPosition353
+                + " appCloseDrop=" + diagDrop353
+                + " appCloseDropRequired="
+                + APP_CLOSE_DROP_PCT_353
+                + " appCloseThresholdPosition="
+                + APP_CLOSE_POSITION_PCT_353
+                + " appCloseRoad=" + diagRoad353
+                + " appCloseArmed=" + diagArmed353;
+    }
+
+    /** 3.358 (Tim: baseline for the app
+     *  needs to reset when I stand up):
+     *  sitting baseline (80%) goes stale on
+     *  standing -- phone rises ~0.3-0.5m, so
+     *  a normal standing lower could cross
+     *  the 30-point close drop measured from
+     *  the sitting anchor. Detect sit->stand
+     *  (sustained height rise >=40 position
+     *  points + whole-body accel motion,
+     *  then 1s settle) and reset the app
+     *  baseline to 80% at standing height.
+     *  No close during the stand; after the
+     *  reset the same threshold-30 rule and
+     *  neutral rearm apply from standing. */
+    public static final String MARKER_358 =
+            "stand-baseline-reset-3.358";
+    public static final float
+            STAND_RISE_PTS_358 = 40f;
+    public static final float
+            STAND_CANCEL_PTS_358 = 25f;
+    public static final long
+            STAND_SUSTAIN_MS_358 = 2000L;
+    public static final long
+            STAND_SETTLE_MS_358 = 0L; // 3.365 no settle wait
+    public static final long
+            STAND_COOLDOWN_MS_358 = 8000L;
+
+    /** Pure sit->stand detector. Feed accel
+     *  magnitude (m/s^2) and depth position %
+     *  (80 = baseline anchor, higher =
+     *  raised). Returns true once when a
+     *  stand is confirmed and the baseline
+     *  should reset to 80% at the current
+     *  height. A brief raise-to-face fails
+     *  the sustain; a slow lift with no
+     *  whole-body motion fails the motion
+     *  gate; walking after standing keeps
+     *  motion high so settle never starts
+     *  until he stops. */
+    public static final class StandGate358 {
+        float motionEma = Float.NaN;
+        long lastMotionMs = -1;
+        long candidateSince = -1;
+        long settleSince = -1;
+        long cooldownUntil = -1;
+        float lastPosition = Float.NaN;
+        int resets;
+        String state = "idle";
+
+        public void onAccelMag(float mag,
+                long nowMs) {
+            if (!Float.isFinite(mag)) return;
+            float dev = Math.abs(mag - 9.81f);
+            motionEma = Float.isNaN(motionEma)
+                    ? dev
+                    : motionEma
+                            + (dev - motionEma)
+                                    * 0.15f;
+            if (dev > 1.0f) {
+                lastMotionMs = nowMs;
+            }
+        }
+
+        public boolean settled() {
+            return !Float.isNaN(motionEma)
+                    && motionEma < 0.4f;
+        }
+
+        /** Suppress sensor close while a stand
+         *  is in progress: candidate active,
+         *  or strong motion with the phone
+         *  already risen above baseline. */
+        public boolean suppressClose(long nowMs) {
+            if (candidateSince >= 0) return true;
+            return !Float.isNaN(motionEma)
+                    && motionEma > 1.5f
+                    && Float.isFinite(lastPosition)
+                    && lastPosition
+                            > APP_BASELINE_PCT_351
+                                    + 15f
+                    && lastMotionMs >= 0
+                    && nowMs - lastMotionMs < 3000L;
+        }
+
+        public boolean onPosition(
+                float positionPct, long nowMs) {
+            if (!Float.isFinite(positionPct)) {
+                return false;
+            }
+            lastPosition = positionPct;
+            float rise = positionPct
+                    - APP_BASELINE_PCT_351;
+            if (nowMs < cooldownUntil) {
+                candidateSince = -1;
+                settleSince = -1;
+                state = "cooldown";
+                return false;
+            }
+            if (candidateSince < 0) {
+                boolean motionRecent =
+                        lastMotionMs >= 0
+                        && nowMs - lastMotionMs
+                                < 3000L;
+                if (rise >= STAND_RISE_PTS_358
+                        && motionRecent) {
+                    candidateSince = nowMs;
+                    settleSince = -1;
+                    state = "candidate";
+                } else {
+                    state = "idle";
+                }
+                return false;
+            }
+            if (rise < STAND_CANCEL_PTS_358) {
+                candidateSince = -1;
+                settleSince = -1;
+                state = "idle";
+                return false;
+            }
+            if (settled()) {
+                if (settleSince < 0) {
+                    settleSince = nowMs;
+                }
+            } else {
+                settleSince = -1;
+            }
+            state = settleSince >= 0
+                    ? "settling" : "candidate";
+            if (nowMs - candidateSince
+                            >= STAND_SUSTAIN_MS_358
+                    && settleSince >= 0
+                    && nowMs - settleSince
+                            >= STAND_SETTLE_MS_358) {
+                candidateSince = -1;
+                settleSince = -1;
+                cooldownUntil = nowMs
+                        + STAND_COOLDOWN_MS_358;
+                resets++;
+                state = "reset";
+                return true;
+            }
+            return false;
+        }
+
+        public String diag358() {
+            return MARKER_358
+                    + " standState=" + state
+                    + " standPosition=" + lastPosition
+                    + " standMotionEma=" + motionEma
+                    + " standResets=" + resets;
+        }
+    }
+
+    private static volatile String
+            diagStand358 = MARKER_358
+                    + " standState=none";
+    static void noteStandDiag358(String diag) {
+        if (diag != null) diagStand358 = diag;
+    }
+    public static String standDiag358() {
+        return diagStand358;
+    }
 
     public static final int SHAPE_CIRCLE = 0;
     public static final int SHAPE_ROUNDED = 1;
@@ -193,6 +538,7 @@ public final class AppMask {
         switch (reason) {
             case "pressure":
             case "pressure-back":
+            case "fused-lower":
                 return "pressure-back";
             case "left-tilt":
             case "extreme-left":
@@ -265,6 +611,15 @@ public final class AppMask {
                     .putString("last_exit_from_284",
                             fromState == null
                                     ? "app" : fromState)
+                    .putFloat("last_exit_pos_360",
+                            diagPosition353)
+                    .putFloat("last_exit_drop_360",
+                            diagDrop353)
+                    .putBoolean(
+                            "last_exit_armed_360",
+                            diagArmed353)
+                    .putString("last_exit_road_360",
+                            diagRoad353)
                     .apply();
             crumb(c, "last-exit-3.284 "
                     + formatLastExit284(reason, pkg,
@@ -289,7 +644,20 @@ public final class AppMask {
                             "last_exit_touch_284",
                             false),
                     p.getString("last_exit_from_284",
-                            "app"));
+                            "app"))
+                    + " " + MARKER_360
+                    + " exitPosition=" + p.getFloat(
+                            "last_exit_pos_360",
+                            Float.NaN)
+                    + " exitDrop=" + p.getFloat(
+                            "last_exit_drop_360",
+                            Float.NaN)
+                    + " exitArmed=" + p.getBoolean(
+                            "last_exit_armed_360",
+                            false)
+                    + " exitRoad=" + p.getString(
+                            "last_exit_road_360",
+                            "none");
         } catch (Throwable t) {
             return "lastExit=unknown";
         }
@@ -310,6 +678,14 @@ public final class AppMask {
                     + RingZoom.pressureSensitivityX(c)
                     + " effectiveStepHpa="
                     + RingZoom.effectiveDepthStepHpa(c)
+                    + " " + MARKER_349
+                    + " lowerSustainMs="
+                    + lowerMinimizeSustainMs349()
+                    + " depthSensors=["
+                    + DepthSensors348.diagnostics(c)
+                    + "] " + MARKER_360 + " "
+                    + appCloseDiag353()
+                    + " " + standDiag358()
                     + " " + lastExitLine282(c);
         } catch (Throwable t) {
             return "App mask: status failed " + t;
@@ -332,6 +708,46 @@ public final class AppMask {
     // Only timestamps are recorded, never text.
     public static final String MARKER_284 =
             "typing-return-pause-3.284";
+
+    /** 3.349 (Tim): in an app, lowering the
+     *  phone minimizes the app (task kept, not
+     *  killed) into the Open apps ring with
+     *  the minimized app selected, baseline
+     *  20%. No delay: the 2s lower-point
+     *  sustain is removed, threshold crossing
+     *  fires immediately once armed. Typing/
+     *  keyboard pause + neutral rearm kept
+     *  (safety, not a delay on the gesture).
+     *  Marker: lower-minimize-3.349 */
+    public static final String MARKER_382 =
+            "app-close-audit-3.382";
+    public static final String MARKER_349 =
+            "lower-minimize-3.349 tilt-first-open-3.349";
+
+    /** Pure: lower-minimize sustain (Tim: no delay). */
+    public static long lowerMinimizeSustainMs349() {
+        // 3.370: lower one step returns, no hold.
+        return 0L;
+    }
+
+    /** Pure: may the lower-minimize watcher arm
+     *  for this foreground package? Real apps
+     *  only -- never Control itself, SystemUI,
+     *  the HOME launcher, or the android
+     *  system package. */
+    public static boolean foregroundArmable349(
+            String pkg, String ownPkg,
+            String homePkg) {
+        if (pkg == null || pkg.isEmpty()) {
+            return false;
+        }
+        if (pkg.equals(ownPkg)
+                || pkg.equals(homePkg)) {
+            return false;
+        }
+        return !"com.android.systemui".equals(pkg)
+                && !"android".equals(pkg);
+    }
     private static volatile long lastInputMs284 = -1;
     private static volatile boolean imeVisibleCache284;
     private static volatile long imeCheckedMs284 = -1;
@@ -346,6 +762,15 @@ public final class AppMask {
             if (event == null) return;
             int t = event.getEventType();
             if (t == android.view.accessibility
+                            .AccessibilityEvent
+                            .TYPE_TOUCH_INTERACTION_START
+                    || t == android.view.accessibility
+                            .AccessibilityEvent
+                            .TYPE_TOUCH_INTERACTION_END
+                    || t == android.view.accessibility
+                            .AccessibilityEvent
+                            .TYPE_VIEW_LONG_CLICKED
+                    || t == android.view.accessibility
                             .AccessibilityEvent
                             .TYPE_VIEW_CLICKED
                     || t == android.view
@@ -448,6 +873,10 @@ public final class AppMask {
 
     private static boolean watcherPaused284(Watcher w,
             long now) {
+        try {
+            if (Dialer353.inCall()) return true;
+        } catch (Throwable ignored) {
+        }
         long sinceInput = lastInputMs284 > 0
                 ? now - lastInputMs284 : -1L;
         return returnPaused284(imeVisible284(),
@@ -707,7 +1136,15 @@ public final class AppMask {
          *  in the non-risen branch. Typing
          *  pause samples never accumulate it. */
         public static final long SUSTAIN_MS = 2000L;
+        /** 3.349: live sustain; app lower-
+         *  minimize uses 0 (Tim: no delay). */
+        public final long sustainMs;
         public final float stepHpa;
+        /** 3.353 calibrated range the 30-point
+         *  drop is measured on. */
+        public final float rangeHpa353;
+        float positionPct353 = Float.NaN;
+        float dropPct353 = Float.NaN;
         long firstMs = -1;
         long captureStartMs = -1;
         float basePressure = Float.NaN;
@@ -715,15 +1152,81 @@ public final class AppMask {
         float captureMin = Float.NaN;
         float captureMax = Float.NaN;
         long risenSince = -1;
+        long neutralSince360 = -1;
         long lastMs = -1;
+        // 3.382 diagnostics / confirm state.
+        long winSpanMs382;
+        long confirmMs382;
+        int gapClears382;
         boolean armed;
         boolean fired;
         long calibratedAtMs = -1;
+        float deltaHpa370;
+        final float[] raw370 = new float[3];
+        int rawN370;
+        // 3.371 rolling 1s window: lower by
+        // one step inside 1 second returns;
+        // slower drift remeasures.
+        final long[] winT371 = new long[64];
+        final float[] winH371 = new float[64];
+        int winHead371;
+        int winCount371;
+        void winClear371() {
+            winHead371 = 0;
+            winCount371 = 0;
+        }
+        void winPush371(long nowMs, float hpa) {
+            while (winCount371 > 0
+                    && nowMs - winT371[winHead371]
+                            > 1000L) {
+                winHead371 = (winHead371 + 1) % 64;
+                winCount371--;
+            }
+            if (winCount371 == 64) {
+                winHead371 = (winHead371 + 1) % 64;
+                winCount371--;
+            }
+            int idx = (winHead371 + winCount371)
+                    % 64;
+            winT371[idx] = nowMs;
+            winH371[idx] = hpa;
+            winCount371++;
+        }
 
         public PressureReturnGate(float stepHpa) {
+            this(stepHpa, SUSTAIN_MS);
+        }
+
+        public PressureReturnGate(float stepHpa,
+                long sustainMs) {
+            this(stepHpa, sustainMs,
+                    Float.isFinite(stepHpa)
+                            && stepHpa > 0f
+                            ? stepHpa * 100f
+                                    / APP_CLOSE_DROP_PCT_353
+                            : RingZoom
+                                    .DEFAULT_ARM_RANGE_HPA);
+        }
+
+        public PressureReturnGate(float stepHpa,
+                long sustainMs, float rangeHpa) {
             this.stepHpa = Float.isFinite(stepHpa)
                     && stepHpa > 0f ? stepHpa
                     : RETURN_STEP_HPA;
+            this.sustainMs = Math.max(0L, sustainMs);
+            this.rangeHpa353 =
+                    Float.isFinite(rangeHpa)
+                            && rangeHpa > 0f
+                            ? rangeHpa
+                            : RingZoom
+                                    .DEFAULT_ARM_RANGE_HPA;
+        }
+
+        public float positionPct353() {
+            return positionPct353;
+        }
+        public float dropPct353() {
+            return dropPct353;
         }
 
         public boolean calibrated(long nowMs) {
@@ -732,208 +1235,87 @@ public final class AppMask {
                     && !Float.isNaN(basePressure);
         }
 
+        /** 3.353: risen = position dropped
+         *  the full 30 points to <=50%. */
         public boolean risen() {
-            return !Float.isNaN(basePressure)
-                    && !Float.isNaN(smoothPressure)
-                    && smoothPressure - basePressure
-                            >= stepHpa;
+            // 3.370: lowered one live step
+            // (default 0.015 hPa) from the
+            // app-entry reading.
+            return deltaHpa370 >= stepHpa
+                    - 0.00001f;
         }
 
         public boolean onSample(float hpa, long nowMs) {
             if (fired) return false;
+            if (!Float.isFinite(hpa) || hpa <= 300f
+                    || hpa >= 1200f) {
+                return false;
+            }
             if (firstMs < 0) {
                 firstMs = nowMs;
                 captureStartMs = nowMs;
             }
-            // Time-based smoothing (3.199): pressure
-            // now arrives at the sensor's fastest
-            // rate, so per-sample factors would
-            // change meaning with sample rate.
-            long dt = lastMs < 0 ? 20L
-                    : Math.max(1L, Math.min(250L,
-                            nowMs - lastMs));
-            lastMs = nowMs;
-            if (Float.isFinite(hpa) && hpa > 300f
-                    && hpa < 1200f) {
-                smoothPressure = Float.isNaN(smoothPressure)
-                        ? hpa
-                        : smoothPressure
-                                + (hpa - smoothPressure)
-                                        * RingZoom
-                                                .smoothFactor(
-                                                        dt,
-                                                        240f);
-            }
-            if (!calibrated(nowMs)) {
-                if (!Float.isNaN(smoothPressure)) {
-                    basePressure = Float.isNaN(basePressure)
-                            ? smoothPressure
-                            : basePressure
-                                    + (smoothPressure
-                                            - basePressure)
-                                            * 0.2f;
-                    captureMin = Float.isNaN(captureMin)
-                            ? smoothPressure
-                            : Math.min(captureMin,
-                                    smoothPressure);
-                    captureMax = Float.isNaN(captureMax)
-                            ? smoothPressure
-                            : Math.max(captureMax,
-                                    smoothPressure);
-                }
+            // 3.382: a sample gap (stall/GC/OOM/
+            // sensor pause) clears the rolling
+            // window: slow drift across the gap
+            // must never compress into a fake
+            // 1-second lower. Remeasure fresh.
+            if (lastMs > 0 && nowMs - lastMs > 350L
+                    && winCount371 > 0) {
+                winClear371();
+                rawN370 = 0;
                 risenSince = -1;
+                gapClears382++;
+            }
+            lastMs = nowMs;
+            // Median-of-3 raw decision: single
+            // spikes cannot fire, no smoothing lag.
+            raw370[2] = raw370[1];
+            raw370[1] = raw370[0];
+            raw370[0] = hpa;
+            if (rawN370 < 3) rawN370++;
+            float med = rawN370 < 3 ? hpa
+                    : Math.max(Math.min(raw370[0],
+                            raw370[1]),
+                            Math.min(Math.max(raw370[0],
+                                    raw370[1]),
+                                    raw370[2]));
+            smoothPressure = med;
+            if (Float.isNaN(basePressure)) {
+                // App-entry new reading anchors.
+                basePressure = med;
+                captureMin = med;
+                captureMax = med;
+                calibratedAtMs = nowMs;
+                armed = true;
+                deltaHpa370 = 0f;
+                positionPct353 = APP_BASELINE_PCT_351;
+                dropPct353 = 0f;
                 return false;
             }
             if (calibratedAtMs < 0) {
                 calibratedAtMs = nowMs;
             }
-            // 3.258 (Tim: apps keep closing
-            // automatically): baseline captured
-            // while the phone was still settling
-            // (lowering after opening the app)
-            // baked in a low baseline, so normal
-            // height read as a deliberate lower
-            // and the app closed itself. If the
-            // capture window ranged over half a
-            // step, restart it (4s hard cap).
-            if (!armed && risenSince < 0
-                    && !Float.isNaN(captureMin)
-                    && captureMax - captureMin
-                            > 0.5f * stepHpa
-                    && nowMs - captureStartMs
-                            < 4000L) {
-                firstMs = nowMs;
-                calibratedAtMs = -1;
-                basePressure = smoothPressure;
-                captureMin = smoothPressure;
-                captureMax = smoothPressure;
-                return false;
-            }
-            float delta = Float.isNaN(smoothPressure)
-                    || Float.isNaN(basePressure)
-                    ? 0f
-                    : smoothPressure - basePressure;
-            boolean settling = calibratedAtMs >= 0
-                    && nowMs - calibratedAtMs < 6000L;
-            if (!risen()) {
-                // 3.282 (Tim: app closes to ring):
-                // rearm only in the neutral band
-                // (<0.4 step above baseline, or
-                // raised above it). Relaxing from
-                // the raised open-app pose to a
-                // natural hold lands 0.4-1.0 step
-                // above a raised baseline; arming
-                // there (old behaviour) meant one
-                // more grip/settle nudge crossed
-                // the step and closed the app.
-                // While settling, the baseline
-                // chases the natural hold (tau
-                // 1.5s) so relaxing becomes
-                // neutral; after the settle window
-                // a sub-step hold arms normally.
-                // 3.282: arming also needs 2.5s of
-                // neutral after calibration. The
-                // calibration-completing sample is
-                // neutral by construction, so arming
-                // there (old) let the relax that
-                // followed read as deliberate lower.
-                // A deliberate push inside that
-                // window is absorbed as settling;
-                // return to neutral and push again.
-                if (delta < 0.4f * stepHpa
-                        && nowMs - calibratedAtMs
-                                >= 2500L) {
-                    armed = true;
-                } else if (!armed && settling
-                        && !Float.isNaN(
-                                smoothPressure)) {
-                    basePressure += (smoothPressure
-                            - basePressure)
-                            * RingZoom.smoothFactor(dt,
-                                    1500f);
-                    if (smoothPressure - basePressure
-                            < 0.4f * stepHpa
-                            && nowMs - calibratedAtMs
-                                    >= 2500L) {
-                        armed = true;
-                    }
-                } else if (!armed
-                        && !Float.isNaN(
-                                smoothPressure)) {
-                    // 3.284 (Tim typing close): the
-                    // old else armed unconditionally
-                    // once settling ended, even at
-                    // delta just under the step --
-                    // then typing drift crossed the
-                    // step and exited the app. Arm
-                    // ONLY from the neutral band;
-                    // a sub-step typing/relax hold
-                    // chases the baseline (tau 4s)
-                    // until it IS neutral.
-                    basePressure += (smoothPressure
-                            - basePressure)
-                            * RingZoom.smoothFactor(dt,
-                                    4000f);
-                    if (smoothPressure - basePressure
-                            < 0.4f * stepHpa
-                            && nowMs - calibratedAtMs
-                                    >= 2500L) {
-                        armed = true;
-                    }
-                } else if (armed
-                        && delta > 0.4f * stepHpa
-                        && !Float.isNaN(
-                                smoothPressure)) {
-                    // 3.284: armed but holding in
-                    // the 0.4-1.0 step band (typing
-                    // hold lowered): slow chase
-                    // (tau 6s) so drift cannot
-                    // creep over the step. A
-                    // deliberate push crosses the
-                    // full step in well under the
-                    // chase time and still fires.
-                    basePressure += (smoothPressure
-                            - basePressure)
-                            * RingZoom.smoothFactor(dt,
-                                    6000f);
-                }
-                risenSince = -1;
-                // Weather drift only while below
-                // 0.4 step, tau 8s time-based: slow
-                // drift can never return the app when
-                // the phone has not been lowered.
-                if (!Float.isNaN(smoothPressure)
-                        && Math.abs(smoothPressure
-                                - basePressure)
-                                < 0.4f * stepHpa) {
-                    basePressure += (smoothPressure
-                            - basePressure)
-                            * RingZoom.smoothFactor(dt,
-                                    8000f);
-                }
-                return false;
-            }
-            if (!armed) {
-                // Risen past the step without ever
-                // seeing neutral: relaxing straight
-                // from raised capture to natural
-                // hold. Never fire; chase the
-                // baseline to the natural hold
-                // (3.284: not only while settling
-                // -- a typing pose held past the
-                // settle window must also become
-                // neutral, never an exit) so a
-                // later deliberate push from the
-                // neutral band (armed + sustain)
-                // exits.
-                if (delta < 2f * stepHpa
-                        && !Float.isNaN(
-                                smoothPressure)) {
-                    basePressure += (smoothPressure
-                            - basePressure)
-                            * RingZoom.smoothFactor(dt,
-                                    1500f);
-                }
+            winPush371(nowMs, med);
+            float winAnchor371 = winCount371 == 0
+                    ? basePressure
+                    : winH371[winHead371];
+            winSpanMs382 = winCount371 == 0 ? 0L
+                    : nowMs - winT371[winHead371];
+            basePressure = winAnchor371;
+            deltaHpa370 = med - winAnchor371;
+            dropPct353 = deltaHpa370 / stepHpa * 25f;
+            positionPct353 = APP_BASELINE_PCT_351
+                    - dropPct353;
+            // 3.382: require a real time span
+            // (>=250ms of samples) and a short
+            // confirm (>=70ms still risen) so a
+            // burst/noise spike cannot close the
+            // app. Deliberate lower still feels
+            // instant; slow drift never fires.
+            if (!armed || rawN370 < 3
+                    || winSpanMs382 < 250L
+                    || !risen()) {
                 risenSince = -1;
                 return false;
             }
@@ -941,7 +1323,8 @@ public final class AppMask {
                 risenSince = nowMs;
                 return false;
             }
-            if (nowMs - risenSince < SUSTAIN_MS) {
+            confirmMs382 = nowMs - risenSince;
+            if (confirmMs382 < 70L) {
                 return false;
             }
             fired = true;
@@ -965,14 +1348,59 @@ public final class AppMask {
             captureMin = smoothPressure;
             captureMax = smoothPressure;
             calibratedAtMs = nowMs;
-            armed = false;
+            // 3.370: pause (keyboard/call/input)
+            // re-anchors at that pose; lowering
+            // one step after it returns.
+            armed = true;
+            deltaHpa370 = 0f;
+            rawN370 = 0;
+            winClear371();
             risenSince = -1;
+            neutralSince360 = -1;
             lastMs = nowMs;
+            // 3.353: typing pose re-anchors
+            // as the 80% baseline; a fresh
+            // 30-point drop from neutral is
+            // required after the pause.
+            positionPct353 = APP_BASELINE_PCT_351;
+            dropPct353 = 0f;
             return false;
         }
 
         public boolean armed284() {
             return armed;
+        }
+
+        /** 3.351: seed the baseline captured
+         *  over the entry+1s window (smoothed
+         *  candidate ending at due). Calibrated
+         *  at once, armed=false: neutral
+         *  rearm still required, no immediate
+         *  exit on the settling pose. */
+        public void seedBaseline351(float hpa,
+                long nowMs) {
+            if (!Float.isFinite(hpa)
+                    || hpa <= 300f
+                    || hpa >= 1200f) {
+                return;
+            }
+            firstMs = nowMs - CALIBRATE_MS;
+            captureStartMs = firstMs;
+            basePressure = hpa;
+            smoothPressure = hpa;
+            captureMin = hpa;
+            captureMax = hpa;
+            calibratedAtMs = nowMs;
+            // 3.370: entry reading armed at once.
+            armed = true;
+            deltaHpa370 = 0f;
+            rawN370 = 0;
+            winClear371();
+            risenSince = -1;
+            neutralSince360 = -1;
+            lastMs = nowMs;
+            positionPct353 = APP_BASELINE_PCT_351;
+            dropPct353 = 0f;
         }
     }
 
@@ -990,21 +1418,114 @@ public final class AppMask {
      */
     public static final class FusedReturnGate {
         public static final long SUSTAIN_MS = 500L;
+        public final long sustainMs;
         long droppedSince = -1;
+        boolean armed349;
         boolean fired;
+        // 3.353 position-rule state.
+        float positionPct353 = Float.NaN;
+        long armReadyAt353 = -1;
+        long neutralSince360 = -1;
+        public FusedReturnGate() {
+            this(SUSTAIN_MS);
+        }
+        public FusedReturnGate(long sustainMs) {
+            this.sustainMs = Math.max(0L, sustainMs);
+        }
+        /** 3.349 typing pause: disarm, neutral
+         *  rearm required before firing. */
+        public void onPaused349() {
+            // 3.382: was armed=true, making the
+            // neutral rearm unreachable and any
+            // fused drop after pause fire.
+            armed349 = false;
+            droppedSince = -1;
+            neutralSince360 = -1;
+        }
+        /** 3.353: anchor/pause neutral clock;
+         *  arming needs neutral after this. */
+        public void noteAnchor353(long nowMs) {
+            armed349 = false;
+            droppedSince = -1;
+            neutralSince360 = -1;
+            armed349 = false;
+            armReadyAt353 = nowMs + 2500L;
+            positionPct353 = APP_BASELINE_PCT_351;
+        }
+        public float positionPct353() {
+            return positionPct353;
+        }
+        public boolean armed353() {
+            return armed349;
+        }
+        /** 3.353 fused road, same rule as
+         *  pressure: baseline 80, neutral
+         *  >70 arms (after anchor/pause
+         *  clock), close only at <=50
+         *  (drop >=30 points). The old
+         *  -0.75-step gate fired on a few
+         *  centimetres of fused drift. */
+        public boolean onPositionSample353(
+                float positionPct, long nowMs) {
+            if (fired) return false;
+            if (!Float.isFinite(positionPct)) {
+                droppedSince = -1;
+                return false;
+            }
+            positionPct353 = positionPct;
+            if (positionPct > APP_BASELINE_PCT_351 - 25f) {
+                droppedSince = -1;
+                if (appNeutral360(positionPct)
+                        && nowMs >= armReadyAt353) {
+                    if (neutralSince360 < 0) {
+                        neutralSince360 = nowMs;
+                    }
+                    if (nowMs - neutralSince360
+                            >= APP_NEUTRAL_SUSTAIN_MS_360) {
+                        armed349 = true;
+                    }
+                } else {
+                    neutralSince360 = -1;
+                }
+                return false;
+            }
+            if (!armed349) return false;
+            if (droppedSince < 0) {
+                droppedSince = nowMs;
+                if (sustainMs > 0L) {
+                    return false;
+                }
+            }
+            if (nowMs - droppedSince
+                    < Math.max(sustainMs, 150L)) {
+                return false;
+            }
+            fired = true;
+            return true;
+        }
         public boolean onSample(float depthSteps,
                 long nowMs) {
             if (fired) return false;
             if (!Float.isFinite(depthSteps)
                     || depthSteps > -0.75f) {
+                // Neutral band rearm: relaxing
+                // straight into the drop zone
+                // never fires.
+                if (Float.isFinite(depthSteps)
+                        && depthSteps > -0.4f) {
+                    armed349 = true;
+                }
                 droppedSince = -1;
                 return false;
             }
+            if (!armed349) return false;
             if (droppedSince < 0) {
                 droppedSince = nowMs;
-                return false;
+                if (sustainMs > 0L) {
+                    return false;
+                }
             }
-            if (nowMs - droppedSince < SUSTAIN_MS) {
+            if (nowMs - droppedSince < sustainMs) {
                 return false;
             }
             fired = true;
@@ -1136,13 +1657,15 @@ public final class AppMask {
 
     static PressureReturnGate pressureReturnGate(
             Context app) {
-        return new PressureReturnGate(
-                returnStepHpa258(
-                        RingZoom.armRangeHpa(app),
-                        MotionDebug.get(
-                                "enterPercent"),
-                        MotionDebug.get(
-                                "sensitivityPct")));
+        // 3.370 (Tim: app not returning when
+        // lowered): app-entry new reading,
+        // lower by the live pressure step
+        // (default 0.015 hPa) returns to
+        // Open apps. No neutral hold, no
+        // sustain, no 30-point rule.
+        float step370 = RingZoom.stepHpa367(app);
+        return new PressureReturnGate(step370, 0L,
+                step370 * 4f);
     }
 
     // ---- icon bitmap / shape ----
@@ -1371,6 +1894,7 @@ public final class AppMask {
     public static boolean launchWithMask(Context context,
             String pkg, Drawable icon, float puckCx,
             float puckCy, float puckRadius) {
+        HomeScene280.clearPendingSplash362();
         return launchWithMask(context, pkg,
                 bitmapOf(icon), puckCx, puckCy, puckRadius);
     }
@@ -1379,6 +1903,7 @@ public final class AppMask {
     public static boolean launchWithMask(Context context,
             String pkg, Bitmap icon, float puckCx,
             float puckCy, float puckRadius) {
+        HomeScene280.clearPendingSplash362();
         try {
             if (context == null || pkg == null) return false;
             Intent target = context.getPackageManager()
@@ -1463,6 +1988,7 @@ public final class AppMask {
     public static boolean launchWithMask(Context context,
             Intent target, String pkg, Bitmap icon,
             float puckCx, float puckCy, float puckRadius) {
+        HomeScene280.clearPendingSplash362();
         // 3.188: overlay removed; launch normally and
         // arm the lower-phone return watcher.
         try {
@@ -2107,6 +2633,18 @@ public final class AppMask {
         return i;
     }
 
+    /** 3.374: main ring, Messages selected. */
+    public static final String
+            EXTRA_SELECT_MESSAGES_374 =
+            "select_messages_374";
+
+    public static Intent mainRingMessagesIntent374(
+            Context c) {
+        Intent i = mainRingIntent(c);
+        i.putExtra(EXTRA_SELECT_MESSAGES_374, true);
+        return i;
+    }
+
     /** True when the open_ring target is the main
      *  ring (pure, harness-tested). */
     public static boolean isMainRingTarget(String t) {
@@ -2161,17 +2699,19 @@ public final class AppMask {
     /** Select the exiting app in the open
      *  Open apps ring (spin offset = its
      *  index; showOpenAppsRing zeroes it). */
-    static void selectExitApp(Object menu,
+    static boolean selectExitApp(Object menu,
             String pkg) {
         try {
-            if (menu == null || pkg == null) return;
+            if (menu == null || pkg == null) {
+                return false;
+            }
             java.lang.reflect.Field itemsF =
                     menu.getClass()
                             .getDeclaredField("items");
             itemsF.setAccessible(true);
             Object items = itemsF.get(menu);
             if (!(items instanceof java.util.List)) {
-                return;
+                return false;
             }
             java.util.List<?> list =
                     (java.util.List<?>) items;
@@ -2204,7 +2744,7 @@ public final class AppMask {
                         : t.toString();
             }
             int idx = exitAppIndex(texts, kinds, pkg);
-            if (idx < 0) return;
+            if (idx < 0) return false;
             java.lang.reflect.Field spinF =
                     menu.getClass()
                             .getDeclaredField("spin");
@@ -2215,7 +2755,9 @@ public final class AppMask {
                     .invoke(spin, (double) idx);
             menu.getClass().getMethod("invalidate")
                     .invoke(menu);
+            return true;
         } catch (Throwable ignored) {
+            return false;
         }
     }
 
@@ -2257,6 +2799,36 @@ public final class AppMask {
                 .invoke(menu);
     }
 
+    /** 3.374: main ring, Messages selected. */
+    static void openMainRingMessages374(
+            android.app.Activity a) throws Exception {
+        java.lang.reflect.Method attach = a.getClass()
+                .getDeclaredMethod("attachRingToStage");
+        attach.setAccessible(true);
+        attach.invoke(a);
+        java.lang.reflect.Field pagerF = a.getClass()
+                .getDeclaredField("pager");
+        pagerF.setAccessible(true);
+        Object pager = pagerF.get(a);
+        if (pager != null) {
+            pager.getClass()
+                    .getMethod("setMenuOpen",
+                            boolean.class)
+                    .invoke(pager, true);
+        }
+        java.lang.reflect.Field menuF = a.getClass()
+                .getDeclaredField("circleMenu");
+        menuF.setAccessible(true);
+        Object menu = menuF.get(a);
+        if (menu == null) {
+            throw new IllegalStateException(
+                    "circleMenu null");
+        }
+        menu.getClass().getMethod(
+                "showMainRingMessagesSelected374")
+                .invoke(menu);
+    }
+
     /** Same staging, OPEN APPS ring (3.235). */
     static void openOpenAppsRing(
             android.app.Activity a) throws Exception {
@@ -2266,6 +2838,14 @@ public final class AppMask {
     static void openOpenAppsRing(
             android.app.Activity a, String exitPkg)
             throws Exception {
+        // 3.349: no search leak over the Open
+        // apps ring (hide field/keyboard only;
+        // closeSearchOverlay would close ring).
+        try {
+            a.getClass().getMethod("hideRingSearch")
+                    .invoke(a);
+        } catch (Throwable ignored) {
+        }
         java.lang.reflect.Method attach = a.getClass()
                 .getDeclaredMethod("attachRingToStage");
         attach.setAccessible(true);
@@ -2291,8 +2871,43 @@ public final class AppMask {
         menu.getClass()
                 .getMethod("showOpenAppsRing")
                 .invoke(menu);
-        // 3.263: exiting app selected.
-        selectExitApp(menu, exitPkg);
+        // 3.263/3.349: minimized/exiting app
+        // selected centre/slider/mini; retry
+        // once after items refresh if the
+        // first list was stale/missing it.
+        boolean selected349 =
+                selectExitApp(menu, exitPkg);
+        crumb(a, MARKER_349 + " " + MARKER_351
+                + " open-apps pkg=" + exitPkg
+                + " selected=" + selected349
+                + " baseline="
+                + OPEN_APPS_BASELINE_PCT_351
+                + " delayMs=1000"
+                + " fromAppBaseline="
+                + APP_BASELINE_PCT_351);
+        if (!selected349 && exitPkg != null) {
+            final Object menuF349 = menu;
+            final String pkgF349 = exitPkg;
+            new Handler(Looper.getMainLooper())
+                    .postDelayed(() -> {
+                        try {
+                            menuF349.getClass()
+                                    .getMethod(
+                                            "refreshSubRing")
+                                    .invoke(menuF349);
+                            boolean ok349 =
+                                    selectExitApp(
+                                            menuF349,
+                                            pkgF349);
+                            crumb(a, MARKER_349
+                                    + " reselect pkg="
+                                    + pkgF349
+                                    + " selected="
+                                    + ok349);
+                        } catch (Throwable ignored) {
+                        }
+                    }, 450L);
+        }
     }
 
     // ---- return watcher ----
@@ -2309,7 +2924,8 @@ public final class AppMask {
         PressureReturnGate gate;
         HeightFusion height;
         FusedReturnGate fusedGate =
-                new FusedReturnGate();
+                new FusedReturnGate(
+                        lowerMinimizeSustainMs349());
         TiltReturnGate tiltGate =
                 new TiltReturnGate();
         // 3.235 extreme-left return gate.
@@ -2317,12 +2933,170 @@ public final class AppMask {
                 new RingZoom.ExtremeLeftTiltGate();
         boolean returnToOpenApps;
         String returnReason = "unknown";
+        // 3.349 depth toggles for this watcher.
+        boolean useBaro349 = true;
+        boolean useFused349;
+        boolean fusedAnchored349;
+        boolean leftAloneNoted353;
+        // 3.358 sit->stand baseline reset.
+        StandGate358 standGate358 =
+                new StandGate358();
+        // 3.358 entry audit: screen went off
+        // while watching; same-app return is
+        // a fresh entry (baseline 80% +1s).
+        boolean screenOffSeen358;
+        // 3.372: last pressure sample;
+        // stale same-app foreground =
+        // app reset/re-entry, reset gate.
+        long lastSampleMs372;
+        // 3.382: fixed entry anchor for stand
+        // position (gate.basePressure is the
+        // rolling 1s anchor since 3.371, so
+        // stand position read ~baseline always
+        // and stand/suppress never engaged).
+        float entryAnchor382 = Float.NaN;
         Runnable shotTick;
         boolean heightAnchored;
         float lastPressure = Float.NaN;
+        // 3.351 entry+1s baseline candidate
+        // (smoothed, tau 90ms) + seeded latch.
+        float baselineCandidate351 = Float.NaN;
+        long baselineCandidateMs351 = -1;
+        boolean baselineSeeded351;
         long armAtMs;
         Handler handler;
         Runnable timeout;
+
+        /** 3.358: stand confirmed -- reset
+         *  the app baseline to 80% at the
+         *  standing height on both roads.
+         *  Neutral rearm (2.5s) still gates
+         *  any close, so lowering straight
+         *  back down cannot fire; threshold
+         *  30 then applies from standing. */
+        void resetStandBaseline358(long now) {
+            try {
+                float seed = gate != null
+                        && Float.isFinite(
+                                gate.smoothPressure)
+                        ? gate.smoothPressure
+                        : lastPressure;
+                if (gate != null
+                        && Float.isFinite(seed)) {
+                    gate.seedBaseline351(seed, now);
+                    entryAnchor382 = seed;
+                    baselineSeeded351 = true;
+                    baselineCandidate351 = seed;
+                    baselineCandidateMs351 = now;
+                }
+                if (height != null) {
+                    height.resetMidpoint();
+                    if (Float.isFinite(lastPressure)) {
+                        height.setMidpointPressure(
+                                lastPressure);
+                    }
+                    heightAnchored = true;
+                }
+                fusedAnchored349 = true;
+                fusedGate.noteAnchor353(now);
+                noteDiag353(APP_BASELINE_PCT_351,
+                        "stand-reset", false);
+                noteStandDiag358(
+                        standGate358.diag358());
+                crumb(app, MARKER_358
+                        + " app-baseline-reset pkg="
+                        + pkg + " pct="
+                        + APP_BASELINE_PCT_351
+                        + " reason=stand-up"
+                        + " settleMs="
+                        + STAND_SETTLE_MS_358
+                        + " closeDropRequired="
+                        + APP_CLOSE_DROP_PCT_353
+                        + " armed=false"
+                        + " neutral-rearm=2500ms");
+            } catch (Throwable ignored) {
+            }
+        }
+
+        /** 3.358: feed depth position to the
+         *  stand detector; reset on confirm. */
+        void feedStand358(float positionPct,
+                long now) {
+            try {
+                boolean due = standGate358
+                        .onPosition(positionPct, now);
+                noteStandDiag358(
+                        standGate358.diag358());
+                if (due) {
+                    resetStandBaseline358(now);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
+        /** 3.349 fused lower-minimize road,
+         *  only when barometer depth toggle
+         *  is off and another depth sensor
+         *  is on. Immediate threshold,
+         *  neutral rearm, typing pause
+         *  disarms. Anchor midpoint once
+         *  after arm delay. */
+        void checkFused349(long now) {
+            try {
+                if (useBaro349 || !useFused349
+                        || height == null
+                        || now < armAtMs) {
+                    return;
+                }
+                if (watcherPaused284(this, now)) {
+                    fusedGate.onPaused349();
+                    fusedAnchored349 = false;
+                    noteDiag353(
+                            fusedGate.positionPct353(),
+                            "fused-paused", false);
+                    return;
+                }
+                if (!fusedAnchored349) {
+                    // 3.351: fused midpoint anchored
+                    // at entry+1s, position 80%;
+                    // neutral rearm in the gate
+                    // still prevents immediate exit.
+                    height.resetMidpoint();
+                    fusedAnchored349 = true;
+                    fusedGate.noteAnchor353(now);
+                    crumb(app, MARKER_351
+                            + " app-baseline-set pkg="
+                            + pkg + " pct="
+                            + APP_BASELINE_PCT_351
+                            + " road=fused delayMs="
+                            + WATCH_ARM_DELAY_MS);
+                    return;
+                }
+                // 3.353: same 80->50 position
+                // rule on fused height; no
+                // small-step fused bypass.
+                float fusedPos353 =
+                        fusedPositionPct353(
+                                height.heightM(),
+                                height.armRangeM);
+                // 3.358 stand reset (fused road);
+                // no close during the stand.
+                feedStand358(fusedPos353, now);
+                boolean fusedFire353 =
+                        !standGate358
+                                .suppressClose(now)
+                        && fusedGate
+                        .onPositionSample353(
+                                fusedPos353, now);
+                noteDiag353(fusedPos353, "fused",
+                        fusedGate.armed353());
+                if (fusedFire353) {
+                    returnReason = "fused-lower";
+                    onReturnGesture(this);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
 
         @Override
         public void onSensorChanged(SensorEvent event) {
@@ -2340,12 +3114,14 @@ public final class AppMask {
                                 event.values[0],
                                 event.values[1],
                                 event.values[2], now);
+                        checkFused349(now);
                         return;
                     }
                     if (type == Sensor.TYPE_GYROSCOPE) {
                         height.onGyro(event.values[0],
                                 event.values[1],
                                 event.values[2], now);
+                        checkFused349(now);
                         return;
                     }
                     if (type
@@ -2353,6 +3129,16 @@ public final class AppMask {
                         height.onAccel(event.values[0],
                                 event.values[1],
                                 event.values[2], now);
+                        // 3.358 stand motion feed.
+                        standGate358.onAccelMag(
+                                (float) Math.sqrt(
+                                        event.values[0]
+                                                * event.values[0]
+                                        + event.values[1]
+                                                * event.values[1]
+                                        + event.values[2]
+                                                * event.values[2]),
+                                now);
                         // Tilt-gesture hide/back
                         // (3.212, more sensitive):
                         // tilt back hides the app
@@ -2370,21 +3156,42 @@ public final class AppMask {
                             tiltGate =
                                     new TiltReturnGate();
                             leftGate.reset();
+                            fusedGate.onPaused349();
                         } else if (leftGate.onSample(
                                 RingZoom.rollDeg(
                                         event.values[0],
                                         event.values[1],
                                         event.values[2]),
                                 now)) {
-                            // 3.235 (Tim): tilt all
-                            // way left in app ->
-                            // open apps ring.
-                            returnToOpenApps = true;
-                            returnReason = "left-tilt";
-                            crumb(app,
-                                    "return-left-tilt-3.235"
-                                            + " pkg=" + pkg);
-                            onReturnGesture(this);
+                            // 3.353 (Tim: only close
+                            // if pressure drops by
+                            // 30%): extreme-left tilt
+                            // alone no longer closes
+                            // the app -- it was a
+                            // tilt bypass around the
+                            // pressure rule. Noted
+                            // once per watcher with
+                            // the live position; the
+                            // app closes only on the
+                            // 80->50 depth drop (or
+                            // explicit power/recents/
+                            // system back).
+                            if (!leftAloneNoted353) {
+                                leftAloneNoted353 =
+                                        true;
+                                crumb(app, MARKER_353
+                                        + " extreme-left-alone-no-close"
+                                        + " pkg=" + pkg
+                                        + " position="
+                                        + diagPosition353
+                                        + " drop="
+                                        + diagDrop353
+                                        + " thresholdPosition="
+                                        + APP_CLOSE_POSITION_PCT_353
+                                        + " road=tilt");
+                            }
+                            leftGate.reset();
+                            checkFused349(now);
                         } else {
                             // 3.282 (Tim: something is
                             // triggering the app to
@@ -2411,6 +3218,7 @@ public final class AppMask {
                                             event.values[1],
                                             event.values[2]),
                                     now);
+                            checkFused349(now);
                         }
                         return;
                     }
@@ -2418,18 +3226,79 @@ public final class AppMask {
                 if (type != Sensor.TYPE_PRESSURE) {
                     return;
                 }
+                // 3.382: gate on sensor event time,
+                // not delivery time. A stall/GC/OOM
+                // burst delivered late otherwise
+                // compresses slow drift into the
+                // 1s window and closes the app.
+                long evMs382 = event.timestamp
+                        / 1000000L;
+                if (evMs382 > 0
+                        && evMs382 <= now + 1000L
+                        && now - evMs382 < 10000L) {
+                    now = evMs382;
+                }
                 lastPressure = event.values[0];
+                lastSampleMs372 = now;
                 if (now < armAtMs) {
-                    // Still in launch motion: keep the
-                    // gate uncalibrated until arming, so
-                    // pressure zeroes at app-open height.
-                    gate = pressureReturnGate(app);
-                    fusedGate = new FusedReturnGate();
-                    heightAnchored = false;
-                    if (height != null) {
-                        height.resetMidpoint();
-                    }
+                    // 3.351: collect the baseline
+                    // candidate over the entry+1s
+                    // window (smoothed ending at
+                    // due, like the ring capture
+                    // window); no exit can fire.
+                    long dt351 =
+                            baselineCandidateMs351 < 0
+                            ? 16L : Math.max(1L,
+                                    Math.min(250L,
+                                            now
+                                            - baselineCandidateMs351));
+                    baselineCandidateMs351 = now;
+                    baselineCandidate351 =
+                            Float.isNaN(
+                                    baselineCandidate351)
+                            ? lastPressure
+                            : baselineCandidate351
+                                    + (lastPressure
+                                            - baselineCandidate351)
+                                            * RingZoom
+                                                    .smoothFactor(
+                                                            dt351,
+                                                            90f);
                     return;
+                }
+                if (!baselineSeeded351) {
+                    // Baseline set at entry+1s,
+                    // position 80%. Candidate may
+                    // be absent if no sample landed
+                    // in the window: seed from the
+                    // first sample at/after due
+                    // (late, never early).
+                    float seed351 = Float.isNaN(
+                            baselineCandidate351)
+                            ? lastPressure
+                            : baselineCandidate351;
+                    gate.seedBaseline351(seed351,
+                            now);
+                    entryAnchor382 = seed351;
+                    baselineSeeded351 = true;
+                    crumb(app, MARKER_351
+                            + " app-baseline-set pkg="
+                            + pkg
+                            + " pct="
+                            + APP_BASELINE_PCT_351
+                            + " delayMs="
+                            + WATCH_ARM_DELAY_MS
+                            + " armed=false"
+                            + " neutral-rearm=2500ms"
+                            + " " + MARKER_353
+                            + " closeDropRequired="
+                            + APP_CLOSE_DROP_PCT_353
+                            + " closeThresholdPosition="
+                            + APP_CLOSE_POSITION_PCT_353
+                            + " rangeHpa="
+                            + gate.rangeHpa353
+                            + " stepHpa="
+                            + gate.stepHpa);
                 }
                 if (watcherPaused284(this, now)) {
                     // 3.284 typing pause: re-zero
@@ -2439,15 +3308,55 @@ public final class AppMask {
                     // 2.5s before any exit.
                     gate.onPausedSample(
                             lastPressure, now);
+                    entryAnchor382 = lastPressure;
                     leftGate.reset();
+                    fusedGate.onPaused349();
                     return;
                 }
                 if (height != null) {
                     height.onPressure(lastPressure,
                             now);
                 }
-                boolean pressureFire =
-                        gate.onSample(lastPressure, now);
+                // 3.358 stand reset (barometer
+                // road): feed position from the
+                // current anchor before the close
+                // gate samples, so a confirmed
+                // stand reseeds 80% at standing
+                // height and no close can fire
+                // during the stand motion.
+                if (useBaro349 && baselineSeeded351
+                        && Float.isFinite(
+                                entryAnchor382)) {
+                    feedStand358(appPositionPct353(
+                            lastPressure
+                                    - entryAnchor382,
+                            gate.rangeHpa353), now);
+                    if (standGate358
+                            .suppressClose(now)) {
+                        noteDiag353(
+                                gate.positionPct353(),
+                                "stand-suppress",
+                                false);
+                        return;
+                    }
+                }
+                // 3.349: depth toggles decide.
+                // Barometer off = pressure never
+                // fires lower-minimize; enabled
+                // gravity/gyro/accel/pitch decide
+                // via fused height instead.
+                boolean pressureFire = useBaro349
+                        && gate.onSample(
+                                lastPressure, now);
+                if (useBaro349) {
+                    noteDiag353(
+                            gate.positionPct353(),
+                            "barometer",
+                            gate.armed284());
+                }
+                if (!useBaro349) {
+                    checkFused349(now);
+                }
                 if (gate.calibrated(now)
                         && !heightAnchored
                         && height != null) {
@@ -2476,6 +3385,163 @@ public final class AppMask {
         @Override
         public void onAccuracyChanged(Sensor sensor,
                                       int accuracy) {}
+    }
+
+    private static volatile String homePkg349;
+    private static volatile long homePkgAt349;
+
+    private static String homePackage349(Context c) {
+        long now = SystemClock.uptimeMillis();
+        if (homePkg349 != null
+                && now - homePkgAt349 < 60000L) {
+            return homePkg349;
+        }
+        try {
+            Intent home = new Intent(
+                    Intent.ACTION_MAIN);
+            home.addCategory(
+                    Intent.CATEGORY_HOME);
+            android.content.pm.ResolveInfo ri =
+                    c.getPackageManager()
+                            .resolveActivity(home, 0);
+            if (ri != null
+                    && ri.activityInfo != null) {
+                homePkg349 =
+                        ri.activityInfo.packageName;
+                homePkgAt349 = now;
+            }
+        } catch (Throwable ignored) {
+        }
+        return homePkg349;
+    }
+
+    /** 3.349: accessibility foreground road.
+     *  Apps opened outside Control (notification,
+     *  recents, other launcher) never armed the
+     *  lower-minimize watcher, so lowering did
+     *  nothing there. Arm/re-arm on a real app
+     *  foreground change; same package is a
+     *  no-op so gate/baseline never reset by
+     *  window events. Control/SystemUI/HOME
+     *  foreground stops the watcher.
+     *  3.358 entry audit (Tim: reset app
+     *  baseline 80% after 1s every enter):
+     *  ring/recents/favorites/contact/call
+     *  launches arm a fresh watcher in
+     *  maybeLaunchMasked/launchWithMask;
+     *  external/notification/recents/other-
+     *  launcher entries arm here on pkg
+     *  change; leaving to Control/HOME or
+     *  another app stops/replaces it, so
+     *  re-entry is fresh. Remaining gap was
+     *  screen-off -> same app (no pkg
+     *  change): now a fresh entry too.
+     *  Ceiling: accessibility off = no
+     *  external-entry watcher. */
+    // 3.371: last external app seen in the
+    // foreground, so a return to Control
+    // arms the home ripple even when the
+    // return watcher was never armed
+    // (recents pick, app finish, gesture).
+    private static volatile String
+            lastExternalPkg371;
+
+    public static void noteForegroundApp349(
+            Context context, String pkg) {
+        try {
+            if (context == null || pkg == null) {
+                return;
+            }
+            Context app =
+                    context.getApplicationContext();
+            if (!foregroundArmable349(pkg,
+                    app.getPackageName(),
+                    homePackage349(app))) {
+                // 3.371: external app -> Control /
+                // HOME foreground = returning
+                // home from an app: arm ripple
+                // (plays when home scene front).
+                // SystemUI/android (recents,
+                // shade) neither arm nor clear.
+                if ((pkg.equals(
+                                app.getPackageName())
+                        || pkg.equals(
+                                homePackage349(app)))
+                        && lastExternalPkg371
+                                != null) {
+                    lastExternalPkg371 = null;
+                    HomeScene280
+                            .armReturnSplash371(
+                                    app,
+                                    "foreground-home");
+                }
+                if (watchingPackage() != null
+                        && !pkg.equals(
+                                watchingPackage())) {
+                    stopWatcherOnly();
+                }
+                return;
+            }
+            // 3.371: in an external app now;
+            // any armed return ripple is stale.
+            lastExternalPkg371 = pkg;
+            HomeScene280.clearPendingSplash362();
+            if (pkg.equals(watchingPackage())) {
+                // 3.358: same app after screen
+                // off = fresh entry, reset
+                // baseline 80% after 1s. Plain
+                // window events stay no-op.
+                Watcher cur358;
+                synchronized (AppMask.class) {
+                    cur358 = watcher;
+                }
+                // 3.372 (Tim: app reset
+                // pressure open recents):
+                // same app foreground after
+                // screen-off OR stale watcher
+                // (app reset/relaunch, no
+                // samples >5s) resets the
+                // pressure reading with a
+                // fresh watcher; lower step
+                // then opens recents/Open
+                // apps. Live window events
+                // (fresh samples) stay no-op.
+                boolean stale372 = cur358 != null
+                        && cur358.lastSampleMs372 > 0
+                        && SystemClock
+                                .uptimeMillis()
+                                - cur358
+                                        .lastSampleMs372
+                                > 5000L;
+                if (cur358 == null
+                        || (!cur358
+                                        .screenOffSeen358
+                                && !stale372)) {
+                    return;
+                }
+                crumb(app, MARKER_372
+                        + " app-reset pkg=" + pkg
+                        + " stale=" + stale372);
+                crumb(app, MARKER_358
+                        + " entry-reset pkg=" + pkg
+                        + " road=screen-off-return"
+                        + " baselinePct="
+                        + APP_BASELINE_PCT_351
+                        + " delayMs="
+                        + WATCH_ARM_DELAY_MS);
+            }
+            float cx = app.getResources()
+                    .getDisplayMetrics()
+                    .widthPixels / 2f;
+            float cy = app.getResources()
+                    .getDisplayMetrics()
+                    .heightPixels / 2f;
+            crumb(app, MARKER_349
+                    + " foreground-arm pkg=" + pkg);
+            startReturnWatcher(app, pkg, null,
+                    cx, cy, 48f);
+        } catch (Throwable ignored) {
+        }
     }
 
     /**
@@ -2521,31 +3587,58 @@ public final class AppMask {
             w.cy = puckCy;
             w.radius = puckRadius > 0f ? puckRadius : 48f;
             w.manager = manager;
+            // 3.349 depth toggles gate the
+            // lower-minimize decision sensors.
+            w.useBaro349 =
+                    DepthSensors348.barometer(app);
+            w.useFused349 =
+                    DepthSensors348.gravity(app)
+                    || DepthSensors348
+                            .gyroscope(app)
+                    || DepthSensors348
+                            .accelerometer(app)
+                    || DepthSensors348
+                            .pitchProxy(app);
             w.gate = pressureReturnGate(app);
             // 3.258: pitch proxy OFF in the
             // watcher -- tilt must not read as
             // height drop and close the app.
             w.height = RingZoom.heightFusion(app,
                     w.gate.stepHpa,
-                    RingZoom.armRangeHpa(app),
+                    // 3.353: fused position % on
+                    // the same calibrated range
+                    // as the pressure rule.
+                    appCloseRange360(RingZoom
+                            .effectiveRangeHpa305(
+                                    app)),
                     false);
+            if (w.useBaro349 && w.height != null) {
+                // 3.258 kept on barometer road:
+                // pitch never reads as lowering.
+                w.height.usePitchProxy = false;
+            }
             w.armAtMs = SystemClock.uptimeMillis()
                     + WATCH_ARM_DELAY_MS;
-            boolean ok = pressure == null
+            // 3.349: barometer-only registers
+            // no gravity/gyro for depth; accel
+            // stays for extreme-left tilt.
+            boolean ok = !w.useBaro349
+                    || pressure == null
                     || PressureResolution
                     .registerFastest(manager, w,
                             pressure) >= 0;
-            // Gravity/gyro/accel for fused height
-            // (3.194); any missing = pressure fallback.
             Sensor gravity = manager.getDefaultSensor(
                     Sensor.TYPE_GRAVITY);
-            if (gravity != null) {
+            if (gravity != null
+                    && DepthSensors348.gravity(app)) {
                 manager.registerListener(w, gravity,
                         SensorManager.SENSOR_DELAY_GAME);
             }
             Sensor gyro = manager.getDefaultSensor(
                     Sensor.TYPE_GYROSCOPE);
-            if (gyro != null) {
+            if (gyro != null
+                    && DepthSensors348
+                            .gyroscope(app)) {
                 manager.registerListener(w, gyro,
                         SensorManager.SENSOR_DELAY_GAME);
             }
@@ -2609,6 +3702,23 @@ public final class AppMask {
                     synchronized (AppMask.class) {
                         if (watcher != wf) return;
                     }
+                    // 3.358 entry audit: note a
+                    // screen-off while watching so
+                    // same-app return re-enters
+                    // with a fresh 80%/+1s baseline.
+                    try {
+                        android.os.PowerManager pm358 =
+                                (android.os.PowerManager)
+                                wf.app.getSystemService(
+                                        Context
+                                                .POWER_SERVICE);
+                        if (pm358 != null
+                                && !pm358
+                                        .isInteractive()) {
+                            wf.screenOffSeen358 = true;
+                        }
+                    } catch (Throwable ignored) {
+                    }
                     TaskShots.captureAsync(
                             wf.app, wf.pkg, null);
                     if (wf.handler != null) {
@@ -2621,7 +3731,31 @@ public final class AppMask {
                     1200L);
             crumb(app, "return-watcher-armed-3.212 pkg="
                     + pkg + " pressureStepHpa="
-                    + w.gate.stepHpa);
+                    + w.gate.stepHpa + " "
+                    + MARKER_349 + " " + MARKER_351
+                    + " baselinePct="
+                    + APP_BASELINE_PCT_351
+                    + " baselineDelayMs="
+                    + WATCH_ARM_DELAY_MS
+                    + " exitOpenAppsPct="
+                    + OPEN_APPS_BASELINE_PCT_351
+                    + " exitBaselineDelayMs=1000"
+                    + " road=" + (w.useBaro349
+                            ? "barometer"
+                            : w.useFused349
+                                    ? "fused"
+                                    : "depth-off")
+                    + " sustainMs="
+                    + lowerMinimizeSustainMs349()
+                    + " " + MARKER_353
+                    + " baselinePosition="
+                    + APP_BASELINE_PCT_351
+                    + " closeDropRequired="
+                    + APP_CLOSE_DROP_PCT_353
+                    + " closeThresholdPosition="
+                    + APP_CLOSE_POSITION_PCT_353
+                    + " rangeHpa="
+                    + w.gate.rangeHpa353);
         } catch (Throwable ignored) {
         }
     }
@@ -2693,6 +3827,13 @@ public final class AppMask {
                     recordLastExit284(a,
                             "home-button", watcherPkg,
                             "app");
+                    // 3.371: Home from an app
+                    // never armed the ripple;
+                    // onHomeResume plays it on
+                    // the home scene.
+                    HomeScene280
+                            .armReturnSplash371(a,
+                                    "home-button");
                 }
                 RingZoom.onHomeResume283(a);
                 crumb(a, "home-button-3.283"
@@ -2719,16 +3860,37 @@ public final class AppMask {
                             EXTRA_EXIT_PKG)
                     : watcherPkg;
             if (exitPkg == null) exitPkg = watcherPkg;
+            final boolean selectMessages374 =
+                    hasExtra && a.getIntent()
+                            .getBooleanExtra(
+                                    EXTRA_SELECT_MESSAGES_374,
+                                    false);
             if (hasExtra) {
                 a.getIntent().removeExtra(EXTRA_OPEN_RING);
                 a.getIntent().removeExtra(
                         EXTRA_OPEN_RING_TARGET);
                 a.getIntent().removeExtra(EXTRA_EXIT_PKG);
+                a.getIntent().removeExtra(
+                        EXTRA_SELECT_MESSAGES_374);
             }
             // 3.203 (Tim): back from messages
             // ring -> MAIN ring. Every app exit
             // (3.263) -> Open apps, exiting app
             // selected. Post after resume settles.
+            // 3.371: Back / lower / recents /
+            // explicit ring return from an app
+            // arms the ripple now; it plays
+            // once when the ring closes to the
+            // home scene (no expiry, no
+            // duplicate immediate push under
+            // the black ring).
+            if (watcherPkg != null
+                    || exitPkg != null) {
+                HomeScene280.armReturnSplash371(
+                        a, hasExtra
+                                ? "ring-return"
+                                : "system-back");
+            }
             final int gen286 = openRingGen286;
             final boolean main =
                     isMainRingTarget(target);
@@ -2744,7 +3906,11 @@ public final class AppMask {
                                     != openRingGen286) {
                                 return;
                             }
-                            if (main) {
+                            if (main
+                                    && selectMessages374) {
+                                openMainRingMessages374(
+                                        a);
+                            } else if (main) {
                                 openMainRing(a);
                             } else {
                                 openOpenAppsRing(a,
@@ -2813,7 +3979,41 @@ public final class AppMask {
         stopReturnWatcher();
         crumb(app, "return-gesture-fired app-return-3.258"
                 + " reason=" + w.returnReason
-                + " pkg=" + pkg);
+                + " pkg=" + pkg + " " + MARKER_349
+                + " " + MARKER_353
+                + " position=" + diagPosition353
+                + " drop=" + diagDrop353
+                + " dropRequired="
+                + APP_CLOSE_DROP_PCT_353
+                + " thresholdPosition="
+                + APP_CLOSE_POSITION_PCT_353
+                + " road=" + diagRoad353
+                + " " + MARKER_382
+                + " gateDelta="
+                + (w.gate == null ? -1f
+                        : w.gate.deltaHpa370)
+                + " gateStep="
+                + (w.gate == null ? -1f
+                        : w.gate.stepHpa)
+                + " winSpanMs="
+                + (w.gate == null ? -1L
+                        : w.gate.winSpanMs382)
+                + " confirmMs="
+                + (w.gate == null ? -1L
+                        : w.gate.confirmMs382)
+                + " gapClears="
+                + (w.gate == null ? -1
+                        : w.gate.gapClears382)
+                + " ime=" + imeVisible284()
+                + " msSinceInput="
+                + (lastInputMs284 > 0
+                        ? SystemClock.uptimeMillis()
+                                - lastInputMs284
+                        : -1L)
+                + " stand=" + standDiag358()
+                + " " + HeapGuard347.breadcrumb()
+                + " minimize-not-kill"
+                + " open-apps selected baseline=20");
         // 3.213: capture task screenshot while
         // the app is still foreground, store for
         // decompiler menu + recents, then return.
