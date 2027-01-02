@@ -73,9 +73,13 @@ public final class DecompilerExtras implements View.OnClickListener {
             // Inject receiver, then the rest in original order.
             // 3.220 cleanup (nothing removed): grouped order --
             // convert, inspect, edit, run, monitor, then search.
-            String[] front = {"Make debuggable", "Functions", "Receivers",
+            // 3.350: Inject helper second, right after
+            // Make debuggable — Tim could not find the
+            // option mid-toolbar as "Inject receiver".
+            String[] front = {"Inject helper", "Make debuggable",
+                    "Functions", "Receivers",
                     "Classes", "Make exported", "Permissions",
-                    "Inject receiver", "Commands", "Trace", "Track",
+                    "Commands", "Trace", "Track",
                     "Network"};
             List<View> children = new ArrayList<>();
             for (int i = 0; i < row.getChildCount(); i++)
@@ -180,8 +184,8 @@ public final class DecompilerExtras implements View.OnClickListener {
             float density = activity.getResources()
                     .getDisplayMetrics().density;
             box.addView(sidebarHeader(activity, "Debugger", density));
-            String[] labels = {"Functions", "Receivers",
-                    "Make exported", "Inject receiver"};
+            String[] labels = {"Functions",
+                    "Receivers", "Make exported"};
             for (String label : labels) {
                 final Button target = findButton(row, label);
                 if (target == null) continue;

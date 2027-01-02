@@ -437,8 +437,10 @@ public final class DemoCall {
             try {
                 RelayClient.core(this.f9app).register();
                 strMyNumber = RelayClient.core(this.f9app).claimNumber();
-                if (strMyNumber != null && strMyNumber.matches("[1-9][0-9]{4}([0-9]{2})?")) {
-                    Prefs.get(this.f9app).edit().putString(Prefs.KEY_CALL_NUMBER, strMyNumber).apply();
+                if (NumberMigration389.isFiveDigit(strMyNumber)) {
+                    NumberMigration389.applyClaimed(this.f9app, strMyNumber, null);
+                } else {
+                    strMyNumber = CallManager.myNumber(this.f9app);
                 }
             } catch (Throwable th) {
             }

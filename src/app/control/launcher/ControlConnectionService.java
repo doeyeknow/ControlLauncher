@@ -137,7 +137,7 @@ public class ControlConnectionService extends ConnectionService {
                     }
                 });
             } else {
-                failOutgoing("Control calling account can only dial 5- or 7-digit Control numbers");
+                failOutgoing("Control calling account dials 5-digit Control numbers (old 7-digit aliases still work)");
             }
         }
 

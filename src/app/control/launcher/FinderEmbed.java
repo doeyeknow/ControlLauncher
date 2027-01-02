@@ -450,7 +450,11 @@ public final class FinderEmbed {
             final String tab = name == null
                     ? "Files" : normalizeTab(name);
             activity.getWindow().getDecorView().post(
-                    () -> selectTab(activity, tab));
+                    () -> {
+                        selectTab(activity, tab);
+                        openPendingDecompiler363(
+                                activity);
+                    });
         } catch (Throwable ignored) {
         }
     }
@@ -487,7 +491,11 @@ public final class FinderEmbed {
             }
             final String tab = normalizeTab(name);
             activity.getWindow().getDecorView().post(
-                    () -> selectTab(activity, tab));
+                    () -> {
+                        selectTab(activity, tab);
+                        openPendingDecompiler363(
+                                activity);
+                    });
         } catch (Throwable ignored) {
         }
     }
@@ -520,8 +528,11 @@ public final class FinderEmbed {
             if (name != null) {
                 final String tab = normalizeTab(name);
                 activity.getWindow().getDecorView()
-                        .post(() -> selectTab(
-                                activity, tab));
+                        .post(() -> {
+                            selectTab(activity, tab);
+                            openPendingDecompiler363(
+                                    activity);
+                        });
             } else {
                 activity.getWindow().getDecorView()
                         .post(() -> {
@@ -530,6 +541,50 @@ public final class FinderEmbed {
                         });
             }
         } catch (Throwable ignored) {
+        }
+    }
+
+    public static final String MARKER_363 =
+            "finder-decompiler-workspace-3.363";
+
+    /** 3.363: swipe/inspector Decompile intent
+     *  lands here -- Finder Decompiler tab already
+     *  selected, workspace for the named app first
+     *  visible. Extras consumed once so resume
+     *  never reopens over the user's place. */
+    private static void openPendingDecompiler363(
+            Activity activity) {
+        try {
+            Intent i = activity.getIntent();
+            if (i == null) return;
+            String pkg = i.getStringExtra(
+                    "control.decompiler_pkg");
+            if (pkg == null || pkg.isEmpty()) return;
+            String label = i.getStringExtra(
+                    "control.decompiler_label");
+            String road = i.getStringExtra(
+                    "control.decompiler_road");
+            i.removeExtra("control.decompiler_pkg");
+            i.removeExtra("control.decompiler_label");
+            i.removeExtra("control.decompiler_road");
+            TabState t = currentTab();
+            if (!"Decompiler".equals(t.type)
+                    || t.body == null) {
+                selectTab(activity, "Decompiler");
+                t = currentTab();
+            }
+            if (t.body == null) return;
+            showDecompiler363(activity, t.body, t,
+                    pkg, label == null ? pkg : label,
+                    road == null ? "intent" : road);
+        } catch (Throwable t) {
+            try {
+                Toast.makeText(activity,
+                        "Decompiler workspace failed: "
+                                + t,
+                        Toast.LENGTH_LONG).show();
+            } catch (Throwable ignored) {
+            }
         }
     }
 
@@ -586,6 +641,10 @@ public final class FinderEmbed {
             }
             ensureTabs(activity);
             TabState t = currentTab();
+            if ("Settings".equals(t.type)
+                    && SettingsRing.closeOpenCategory395()) {
+                return true;
+            }
             if ("Messages".equals(t.type)) {
                 messagesLevel = t.msgLevel;
             }
@@ -1355,9 +1414,14 @@ public final class FinderEmbed {
         String tab = tabState.type;
         ScrollView scroll = new ScrollView(activity);
         scroll.setBackgroundColor(FinderPlugin325.on(activity) ? FinderPlugin325.CONTENT : Color.BLACK);
+        // 3.391 (Tim: Settings cutoff at
+        // bottom): dp-based bottom padding
+        // (was 32px) so last categories
+        // scroll clear of Places footer.
+        scroll.setClipToPadding(false);
         LinearLayout body = new LinearLayout(activity);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(16, 8, 16, 32);
+        body.setPadding(16, 8, 16, dp(activity, 96.0f));
         scroll.addView(body);
         tabState.body = body;
         tabState.scrollView = scroll;
@@ -1367,6 +1431,17 @@ public final class FinderEmbed {
             loadMessages(activity);
         } else if ("Settings".equals(tab)) {
             buildSettings(activity, body);
+            // 3.395: return body host directly;
+            // list window has fixed header + own scroll
+            LinearLayout host395 = new LinearLayout(activity);
+            host395.setOrientation(LinearLayout.VERTICAL);
+            host395.setPadding(16, 8, 16, 8);
+            if (body.getParent() != null) {
+                ((ViewGroup) body.getParent()).removeView(body);
+            }
+            host395.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
+            tabState.body = body;
+            return host395;
         } else if ("Applications".equals(tab)) {
             buildApps(activity, body, false, tabState);
         } else if ("Decompiler".equals(tab)) {
@@ -1534,7 +1609,34 @@ public final class FinderEmbed {
 
     private static void loadMessages(
             final Activity activity) {
+        loadMessages392(activity, true);
+    }
+
+    // 3.392 (Tim: Control Messages contain
+    // IMS texts, all views): Finder tab load
+    // read ONLY the SMS provider, so IMS
+    // (SIP MESSAGE, MmscIms kind "ims") and
+    // the other Control-number relay texts
+    // (sms5/MMSC/gateway) that ring, stack
+    // and Finder standalone already show
+    // were missing here. Sync the relay
+    // inbox first, then merge stored rows
+    // with carrier SMS, newest first.
+    private static void loadMessages392(
+            final Activity activity,
+            boolean syncFirst) {
         if (messagesBody == null) return;
+        if (syncFirst) {
+            try {
+                MmscIms.syncQuiet(activity, () -> {
+                    if (messagesBody != null) {
+                        loadMessages392(activity,
+                                false);
+                    }
+                });
+            } catch (Throwable ignored) {
+            }
+        }
         messagesBody.removeAllViews();
         messagesBody.addView(text(activity,
                 "Loading conversations\u2026", 16f));
@@ -1559,6 +1661,73 @@ public final class FinderEmbed {
                     try { c.close(); }
                     catch (Throwable ignored) {}
                 }
+            }
+            int ims392 = 0;
+            try {
+                for (MmscIms.Stored st
+                        : MmscIms.storedMessages(
+                                activity)) {
+                    if (st == null) continue;
+                    String from = st.from == null
+                            || st.from.isEmpty()
+                            ? "Control" : st.from;
+                    String kind = st.kind == null
+                            ? "" : st.kind;
+                    String label;
+                    if ("ims".equals(kind)) {
+                        label = from + " \u00b7 IMS";
+                        ims392++;
+                    } else if ("mmsc".equals(kind)) {
+                        label = from
+                                + " \u00b7 Control MMS";
+                    } else if (SmsGateway386.KIND
+                            .equals(kind)) {
+                        // Gateway thread-as-SMS:
+                        // merge with carrier SMS
+                        // thread for that number.
+                        label = from;
+                    } else {
+                        label = from
+                                + " \u00b7 Control SMS";
+                    }
+                    rows.add(new String[]{label,
+                            st.body == null
+                                    ? "" : st.body,
+                            String.valueOf(st.time),
+                            String.valueOf(st.mine
+                                    ? Telephony.Sms
+                                            .MESSAGE_TYPE_SENT
+                                    : Telephony.Sms
+                                            .MESSAGE_TYPE_INBOX)});
+                }
+            } catch (Throwable t) {
+                try {
+                    StartupGuard.breadcrumb(
+                            activity,
+                            "ims-messages-3.392"
+                            + " finder-tab failed "
+                            + t);
+                } catch (Throwable ignored) {
+                }
+            }
+            rows.sort((a, b) -> {
+                long da = 0, db = 0;
+                try {
+                    da = Long.parseLong(a[2]);
+                } catch (Throwable ignored) {
+                }
+                try {
+                    db = Long.parseLong(b[2]);
+                } catch (Throwable ignored) {
+                }
+                return Long.compare(db, da);
+            });
+            try {
+                StartupGuard.breadcrumb(activity,
+                        "ims-messages-3.392"
+                        + " finder-tab ims=" + ims392
+                        + " rows=" + rows.size());
+            } catch (Throwable ignored) {
             }
             messagesThreads = groupThreads(rows);
             activity.runOnUiThread(
@@ -1728,6 +1897,44 @@ public final class FinderEmbed {
             LinearLayout body) {
         TabState mt = messagesTab();
         String mode = viewModeOf(activity, mt);
+        // 3.392 (Tim: compose shows nothing):
+        // Finder Messages tab had NO compose
+        // entry at all -- only the standalone
+        // FinderMessagesActivity toolbar had
+        // one. Visible header on every mode,
+        // empty mailbox included.
+        LinearLayout composeHeader392 =
+                new LinearLayout(activity);
+        composeHeader392.setOrientation(
+                LinearLayout.HORIZONTAL);
+        composeHeader392.setGravity(
+                Gravity.CENTER_VERTICAL);
+        TextView composeTitle392 = text(activity,
+                "Messages", 17f);
+        composeTitle392.setTypeface(
+                android.graphics.Typeface.DEFAULT_BOLD);
+        composeHeader392.addView(composeTitle392,
+                new LinearLayout.LayoutParams(
+                        0, -2, 1f));
+        Button composeBtn392 = new Button(activity);
+        composeBtn392.setText("✎ New");
+        composeBtn392.setAllCaps(false);
+        composeBtn392.setMinHeight(dp(activity, 48));
+        composeBtn392.setContentDescription(
+                "Compose a new message");
+        composeBtn392.setOnClickListener(v -> {
+            try {
+                StartupGuard.breadcrumb(activity,
+                        MessagesViews348.MARKER392
+                        + " finder-tab compose tap");
+            } catch (Throwable ignored) {
+            }
+            MessagesViews348.showCompose(activity,
+                    null,
+                    () -> loadMessages(activity));
+        });
+        composeHeader392.addView(composeBtn392);
+        body.addView(composeHeader392);
         if (messagesThreads.isEmpty()) {
             body.addView(text(activity,
                     "No messages (SMS permission "
@@ -2234,22 +2441,19 @@ public final class FinderEmbed {
                     "finder-settings list FAILED "
                             + t);
         }
-        try {
-            RingZoom.addSettingsRows(activity, body,
-                    true);
-        } catch (Throwable t) {
-            StartupGuard.breadcrumb(activity,
-                    "finder-settings ring rows "
-                            + "FAILED " + t);
-        }
-        try {
-            AdminAccount.addSettingsRows(activity,
-                    body);
-        } catch (Throwable t) {
-            StartupGuard.breadcrumb(activity,
-                    "finder-settings admin rows "
-                            + "FAILED " + t);
-        }
+        // 3.366 (Tim screenshot): legacy
+        // Ring/provisioning/security panel
+        // below About removed. Unique rows
+        // moved to canonical categories
+        // (Ring & Controls zoom/animation/
+        // haptics, Messages ring view,
+        // Device admin provisioning admin);
+        // duplicates (tilt, rotation,
+        // calibrate, display-off) already
+        // canonical. Values/prefs unchanged.
+        StartupGuard.breadcrumb(activity,
+                "finder-settings-legacy-panel-"
+                        + "removed-3.366");
     }
 
     // ---- Applications / Decompiler tabs ----
@@ -2268,7 +2472,8 @@ public final class FinderEmbed {
     static String[] appMenuLabels(boolean locked) {
         return new String[]{
                 locked ? "Unlock app" : "Lock app",
-                "Decompile", "Activities", "Assets",
+                "Decompile", "Inject helper",
+                "Activities", "Assets",
                 "Databases", "Files", "Permissions",
                 "Extract APK", "App info",
                 "Force stop", "Clear cache",
@@ -2294,6 +2499,14 @@ public final class FinderEmbed {
             final LinearLayout body, String pkg,
             String label, boolean decompile,
             final TabState tab) {
+        if (decompile) {
+            // 3.363 root cause: workspace existed
+            // (3.353) but no road called it; Finder
+            // tap showed this old detail instead.
+            showDecompiler363(activity, body, tab,
+                    pkg, label, "finder-tap");
+            return;
+        }
         tab.detail = true;
         body.removeAllViews();
         StringBuilder sb = new StringBuilder();
@@ -2352,6 +2565,35 @@ public final class FinderEmbed {
             buildApps(activity, body, decompile,
                     tab);
         });
+        if (decompile) {
+            // 3.352: first action in Finder decompiler
+            // detail, with live helper status.
+            android.widget.Button inject352 =
+                    new android.widget.Button(activity);
+            inject352.setText("Inject helper");
+            inject352.setOnClickListener(v -> {
+                try {
+                    android.content.Intent it352 =
+                            new android.content.Intent();
+                    it352.setClassName(activity,
+                            "app.control.launcher"
+                                    + ".InjectBridgeActivity");
+                    it352.putExtra(
+                            "control.resedit_pkg", pkg);
+                    it352.putExtra(
+                            "control.resedit_label", label);
+                    activity.startActivity(it352);
+                } catch (Throwable t) {
+                    Toast.makeText(activity,
+                            "Inject helper failed: " + t,
+                            Toast.LENGTH_LONG).show();
+                }
+            });
+            body.addView(inject352);
+            body.addView(text(activity,
+                    InjectedBridge.statusLine(
+                            activity, pkg), 13f));
+        }
         body.addView(detail);
     }
 
@@ -2367,7 +2609,8 @@ public final class FinderEmbed {
         List<LongPressRingMenu.Item> items =
                 new ArrayList<>();
         String[] glyphs = {"\uD83D\uDD12",
-                "\uD83D\uDD27", "\u25B6",
+                "\uD83D\uDD27", "\uD83D\uDC89",
+                "\u25B6",
                 "\uD83D\uDCC1", "\uD83D\uDDC4",
                 "\uD83D\uDCC2", "\uD83D\uDD11",
                 "\uD83D\uDCE6", "\u2139",
@@ -2451,13 +2694,33 @@ public final class FinderEmbed {
                 // workaround. Failure toasts and
                 // Finder stays open.
                 StartupGuard.breadcrumb(activity,
-                        "decompiler-open-3.332 "
+                        MARKER_363
+                                + " finder-longpress "
                                 + pkg);
+                if (body != null && tab != null) {
+                    showDecompiler363(activity,
+                            body, tab, pkg, label,
+                            "finder-longpress");
+                    return;
+                }
                 it = InspectorGuard
-                        .decompileIntent(
-                                activity,
-                                pkg, label);
+                        .finderWorkspaceIntent(
+                                activity, pkg, label,
+                                "finder-longpress");
                 if (it == null) return;
+            } else if ("Inject helper".equals(action)) {
+                // 3.352: Finder road gets the option
+                // directly, not only inside decompiler.
+                StartupGuard.breadcrumb(activity,
+                        "inject-helper-top-3.352 finder "
+                                + pkg);
+                it = new android.content.Intent();
+                it.setClassName(activity,
+                        "app.control.launcher"
+                                + ".InjectBridgeActivity");
+                it.putExtra("control.resedit_pkg", pkg);
+                it.putExtra("control.resedit_label",
+                        label);
             } else if ("Activities".equals(action)) {
                 it = new android.content.Intent();
                 it.setClassName(activity,
@@ -2700,144 +2963,282 @@ public final class FinderEmbed {
         }
     }
 
-    /** 3.330 contained decompiler panel:
-     *  progress -> results/errors in the
-     *  Finder pane, Back breadcrumb,
-     *  explicit full-decompiler button
-     *  (existing ResourceEditor view and
-     *  functions preserved). */
-    private static void showDecompiler330(
+    // 3.353 (Tim: decompiler view redone into
+    // Finder): selecting an app in the Finder
+    // sidebar Decompiler tab opens this contained
+    // workspace in the right pane -- Finder tabs
+    // above, Inject helper primary on top, section
+    // rail + pane below. Every section keeps its
+    // existing full road (same features, no loss);
+    // light Finder plugin theme via text()/button()
+    // and FinderPlugin325 colors, top icons stable.
+    // Finder plugin OFF = same workspace in the
+    // prior dark Finder (module fallback).
+    public static final String MARKER_353_DECOMPILER =
+            "finder-decompiler-3.353";
+
+    private static final String[][] SECTIONS_353 = {
+        {"Debug", "debug", "all",
+         "Installed-copy truth, debuggable state, "
+         + "run-as road, modify app files, database "
+         + "editor, network watch."},
+        {"Processes", "debug", "processes",
+         "Process list, bridge ps, dumpsys activity, "
+         + "refresh / force-stop."},
+        {"Database", "debug", "database",
+         "Browse tables/rows, edit cells, run SQL, "
+         + "backup before write."},
+        {"Network", "debug", "network",
+         "Per-uid bytes, live sockets, packets/flows "
+         + "from the helper."},
+        {"Tracing", "debug", "tracing",
+         "Method/API tracing and event log."},
+        {"Components", "debug", "components",
+         "Activities, services, receivers, providers; "
+         + "exported state."},
+        {"Files", "files", "",
+         "APK entries and app files; XML/.so/values "
+         + "staged for repackage."},
+        {"Activities", "activities", "",
+         "Every activity; launch as the app itself "
+         + "through the helper."},
+        {"Run-as", "runas", "",
+         "Private data as the app (debuggable copy "
+         + "only); errors shown in-window."},
+        {"Values", "values", "",
+         "Resource values, strings, ids; edit and "
+         + "stage."},
+        {"Changes", "changes", "",
+         "Staged edits with undo before repackage."},
+        {"Repackage", "repackage", "",
+         "Debuggable repackage, backup/restore, "
+         + "install, signer-mismatch guided road."},
+        {"Tree", "search", "",
+         "Main tree: methods/classes/resources/"
+         + "calls/receivers/databases, collapsible "
+         + "sections, sort/filter/display toggles, "
+         + "search, long-press edit/call/find. "
+         + "Lazy caps keep heap safe."},
+        {"Search", "search", "",
+         "Search methods/classes/fields/strings/"
+         + "resources/database; long-press edit/call/"
+         + "find function."},
+        {"Call tree", "calltree", "",
+         "Browsable editable tree: package > class > "
+         + "method > calls > target."},
+        {"JDWP", "jdwp", "",
+         "JDWP debugger: attach debuggable target, "
+         + "breakpoints, step over/into/out, "
+         + "threads/stack/frames/variables, "
+         + "evaluate, skip function, memory jump."},
+        {"Monitor", "monitor", "",
+         "App Monitor overlay on the debuggable app: "
+         + "clicks, database writes, network, helper "
+         + "panels."},
+    };
+
+    private static void showDecompiler363(
             final Activity activity,
             final LinearLayout body,
             final TabState tab,
             final String pkg,
-            final String label) {
+            final String label,
+            final String road) {
         tab.detail = true;
         body.removeAllViews();
-        StartupGuard.breadcrumb(activity,
-                "decompiler-contained-3.330 "
-                        + pkg);
-        TextView title = text(activity,
-                "Decompiler \u00b7 " + label
-                        + "\n" + pkg, 16f);
-        body.addView(title);
-        final TextView status = text(activity,
-                "Reading APK\u2026", 14f);
-        body.addView(status);
-        android.widget.ProgressBar bar =
-                new android.widget.ProgressBar(
-                        activity);
-        body.addView(bar);
-        LinearLayout row = new LinearLayout(
-                activity);
-        row.setOrientation(
-                LinearLayout.HORIZONTAL);
-        android.widget.Button back =
-                new android.widget.Button(
-                        activity);
-        back.setText("Back");
-        back.setOnClickListener(v -> {
+        // 3.363: workspace is the first visible
+        // decompiler view on every road; breadcrumb
+        // + visible line name version/road/Beta/
+        // plugin so one test proves the landing.
+        String crumb363 = MARKER_363 + " road="
+                + road + " beta="
+                + (Debugger341.betaOn(activity)
+                        ? "on" : "off")
+                + " plugin="
+                + (FinderPlugin325.on(activity)
+                        ? "on" : "off")
+                + " " + pkg;
+        StartupGuard.breadcrumb(activity, crumb363);
+        body.addView(text(activity,
+                "Decompiler workspace 3.363 · road="
+                        + road + " · Beta "
+                        + (Debugger341.betaOn(activity)
+                                ? "on" : "off")
+                        + " · Finder plugin "
+                        + (FinderPlugin325.on(activity)
+                                ? "on" : "off"),
+                12f));
+        LinearLayout head = new LinearLayout(activity);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.addView(button(activity, "‹ Apps", v -> {
             tab.detail = false;
             body.removeAllViews();
-            buildApps(activity, body,
-                    true, tab);
-        });
-        row.addView(back);
-        android.widget.Button full =
-                new android.widget.Button(
-                        activity);
-        full.setText("Open full decompiler");
-        full.setOnClickListener(v -> {
+            buildApps(activity, body, true, tab);
+        }));
+        head.addView(text(activity,
+                "Decompiler · " + label, 17f));
+        body.addView(head);
+        body.addView(text(activity, pkg, 12f));
+        // Inject helper primary, top, one button.
+        final TextView injectStatus = text(activity,
+                InjectedBridge.statusLine(activity, pkg),
+                13f);
+        LinearLayout injectRow = new LinearLayout(
+                activity);
+        injectRow.setOrientation(
+                LinearLayout.HORIZONTAL);
+        injectRow.addView(button(activity,
+                InjectedBridge.primaryLabel353(
+                        activity, pkg),
+                v -> InjectedBridge.activate353(
+                        activity, pkg, injectStatus,
+                        () -> openSection353(activity,
+                                pkg, label,
+                                SECTIONS_353[11],
+                                injectStatus))));
+        injectRow.addView(button(activity,
+                "Helper commands", v -> {
             try {
-                activity.startActivity(
-                        InspectorGuard
-                                .decompileIntent(
-                                        activity,
-                                        pkg,
-                                        label));
+                activity.startActivity(new Intent(
+                        activity,
+                        InjectBridgeActivity.class)
+                        .putExtra(
+                            "control.resedit_pkg", pkg)
+                        .putExtra(
+                            "control.resedit_label",
+                            label));
             } catch (Throwable t) {
-                status.setText(
-                        "Full decompiler failed: "
-                                + t);
+                injectStatus.setText(
+                        "Helper commands failed: " + t);
             }
-        });
-        row.addView(full);
-        body.addView(row);
-        new Thread(() -> {
-            String result;
-            try {
-                android.content.pm.PackageInfo pi =
-                        activity
-                                .getPackageManager()
-                                .getPackageInfo(
-                                        pkg,
-                                        android.content.pm
-                                                .PackageManager
-                                                .GET_META_DATA);
-                java.io.File apk = new java.io.File(
-                        pi.applicationInfo
-                                .sourceDir);
-                int dex = 0, entries = 0;
-                long dexBytes = 0;
-                try (java.util.zip.ZipFile z =
-                        new java.util.zip.ZipFile(
-                                apk)) {
-                    java.util.Enumeration<
-                            ? extends java.util.zip
-                                    .ZipEntry> en =
-                            z.entries();
-                    while (en.hasMoreElements()) {
-                        java.util.zip.ZipEntry e =
-                                en.nextElement();
-                        entries++;
-                        if (e.getName()
-                                .endsWith(".dex")) {
-                            dex++;
-                            dexBytes += Math.max(
-                                    0L, e.getSize());
-                        }
-                    }
+        }));
+        body.addView(injectRow);
+        body.addView(injectStatus);
+        // 3.363: Tree + JDWP first visible (rail
+        // scroll could hide them off-screen).
+        LinearLayout quick363 = new LinearLayout(
+                activity);
+        quick363.setOrientation(
+                LinearLayout.HORIZONTAL);
+        final TextView quickErr363 = text(activity,
+                "", 13f);
+        quick363.addView(button(activity, "Tree",
+                v -> openSection353(activity, pkg,
+                        label, SECTIONS_353[12],
+                        quickErr363)));
+        quick363.addView(button(activity, "JDWP",
+                v -> openSection353(activity, pkg,
+                        label, SECTIONS_353[15],
+                        quickErr363)));
+        quick363.addView(button(activity,
+                "Call tree",
+                v -> openSection353(activity, pkg,
+                        label, SECTIONS_353[14],
+                        quickErr363)));
+        body.addView(quick363);
+        body.addView(quickErr363);
+        // Section rail (horizontal, portrait-safe).
+        android.widget.HorizontalScrollView railScroll =
+                new android.widget
+                        .HorizontalScrollView(activity);
+        LinearLayout rail = new LinearLayout(activity);
+        rail.setOrientation(LinearLayout.HORIZONTAL);
+        railScroll.addView(rail);
+        body.addView(railScroll);
+        final LinearLayout pane = new LinearLayout(
+                activity);
+        pane.setOrientation(LinearLayout.VERTICAL);
+        body.addView(pane);
+        for (final String[] section : SECTIONS_353) {
+            rail.addView(button(activity, section[0],
+                    v -> renderSection353(activity,
+                            pane, pkg, label, section)));
+        }
+        renderSection353(activity, pane, pkg, label,
+                SECTIONS_353[0]);
+    }
+
+    private static void renderSection353(
+            final Activity activity,
+            LinearLayout pane, final String pkg,
+            final String label,
+            final String[] section) {
+        pane.removeAllViews();
+        pane.addView(text(activity, section[0], 16f));
+        pane.addView(text(activity, section[3], 13f));
+        if ("Debug".equals(section[0])) {
+            InstalledAppTruth truth =
+                    InstalledAppTruth.of(activity, pkg);
+            pane.addView(text(activity,
+                    "Installed: " + truth.installed
+                    + " · debuggable: "
+                    + truth.debuggable
+                    + " · version: "
+                    + truth.versionName
+                    + " (" + truth.versionCode + ")"
+                    + " · uid: " + truth.uid
+                    + "\n" + (truth.debuggable
+                        ? "run-as road is open; tap "
+                          + "Arm + launch + ping above "
+                          + "if the app is not running."
+                        : "Not debuggable yet — Inject "
+                          + "helper above makes the "
+                          + "debuggable copy."),
+                    13f));
+        }
+        final TextView err = text(activity, "", 13f);
+        pane.addView(button(activity,
+                "Open " + section[0], v ->
+                        openSection353(activity, pkg,
+                                label, section, err)));
+        pane.addView(err);
+    }
+
+    /** Existing full road per section: no feature
+     *  is reimplemented or lost in the Finder
+     *  workspace; errors land in the pane. */
+    private static void openSection353(
+            Activity activity, String pkg,
+            String label, String[] section,
+            TextView err) {
+        try {
+            Intent intent;
+            if ("search".equals(section[1])) {
+                intent = DecompilerSearch344.intent(
+                        activity, pkg, label, null);
+            } else if ("calltree".equals(section[1])) {
+                intent = Debugger341.intent(
+                        activity, pkg, label);
+            } else if ("jdwp".equals(section[1])) {
+                intent = Jdwp357.intent(
+                        activity, pkg, label);
+            } else if ("monitor".equals(section[1])) {
+                intent = AppMonitor341.intent(
+                        activity, pkg, label);
+            } else {
+                intent = InspectorGuard.decompileIntent(
+                        activity, pkg, label);
+                intent.putExtra(
+                        "control.resedit_mode",
+                        section[1]);
+                if (!section[2].isEmpty()) {
+                    intent.putExtra(
+                            "control.resedit_debug_"
+                                    + "section",
+                            section[2]);
                 }
-                boolean debuggable =
-                        (pi.applicationInfo.flags
-                                & android.content.pm
-                                        .ApplicationInfo
-                                        .FLAG_DEBUGGABLE)
-                                != 0;
-                result = "Version: "
-                        + pi.versionName + " ("
-                        + pi.versionCode + ")\n"
-                        + "APK: " + apk.length()
-                        + " bytes\n"
-                        + "Entries: " + entries
-                        + "\nDex files: " + dex
-                        + " (" + dexBytes
-                        + " bytes)\n"
-                        + "Debuggable: "
-                        + (debuggable
-                                ? "yes"
-                                : "no \u2014 full "
-                                        + "decompiler "
-                                        + "can convert "
-                                        + "(clone, data "
-                                        + "kept)")
-                        + "\n\nReady. Open full "
-                        + "decompiler for classes, "
-                        + "debugger, backup/restore "
-                        + "and repack roads.";
-            } catch (Throwable t) {
-                result = "Could not read this "
-                        + "app: " + t
-                        + "\nBack returns to the "
-                        + "app list; Finder stays "
-                        + "open.";
+                // Section open must not auto-convert;
+                // conversion is the Inject primary /
+                // Repackage road.
+                intent.putExtra(
+                        "control.resedit_auto_convert",
+                        false);
             }
-            final String r = result;
-            activity.runOnUiThread(() -> {
-                bar.setVisibility(8);
-                status.setText(r);
-            });
-        }, "finder-decompiler-330").start();
+            activity.startActivity(intent);
+        } catch (Throwable t) {
+            err.setText("Open " + section[0]
+                    + " failed: " + t);
+        }
     }
 
     private static void buildApps(

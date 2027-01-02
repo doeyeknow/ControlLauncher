@@ -496,6 +496,25 @@ public final class DomeKeyboard {
         return out;
     }
 
+    /** Swipe decode: dictionary word whose
+     *  letters are a subsequence of the swipe
+     *  path, same first/last letter. */
+    public static String swipeWord(String path) {
+        if (path == null || path.length() < 3) return null;
+        String pth = path.toLowerCase();
+        String best = null;
+        for (String w : WORDS) {
+            if (w.length() < 3 || w.charAt(0) != pth.charAt(0)
+                    || w.charAt(w.length() - 1) != pth.charAt(pth.length() - 1)) continue;
+            int i = 0;
+            for (int j = 0; j < pth.length() && i < w.length(); j++) {
+                if (pth.charAt(j) == w.charAt(i)) i++;
+            }
+            if (i == w.length() && (best == null || w.length() > best.length())) best = w;
+        }
+        return best;
+    }
+
     /** Likely next letters for a prefix. */
     public static java.util.Set<Character>
             nextLetters(String prefix) {

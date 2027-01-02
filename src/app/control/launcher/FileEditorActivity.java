@@ -82,6 +82,7 @@ public class FileEditorActivity extends ThemedActivity {
     private List<CodeEditor.Fold> folds = new ArrayList();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private String category = "all";
+    private final Editor354.UndoStack undo354 = new Editor354.UndoStack();
 
     @Override // app.control.launcher.ThemedActivity
     protected boolean finderTitleBar() {
@@ -223,6 +224,15 @@ public class FileEditorActivity extends ThemedActivity {
         linearLayoutRow3.addView(buttonSmallButton6);
         linearLayoutRow3.addView(buttonSmallButton7);
         this.editorPane.addView(linearLayoutRow3, Ui.wrap(0, 0, 0, 8, this));
+        // 3.354 editor-all-types-archive-jar-3.354 toolbar
+        LinearLayout row354 = Ui.row(this);
+        String[] labels354 = {"Find/Replace", "Undo", "Save copy", "Hex", "Archive", "Run JAR"};
+        for (String label354 : labels354) {
+            Button b354 = Ui.smallButton(this, label354);
+            b354.setOnClickListener(v -> editor354Action(label354));
+            row354.addView(b354);
+        }
+        this.editorPane.addView(row354, Ui.wrap(0, 0, 0, 8, this));
         this.chunkRow = Ui.row(this);
         Button buttonSmallButton8 = Ui.smallButton(this, "‹ Chunk");
         buttonSmallButton8.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.FileEditorActivity$$ExternalSyntheticLambda7
@@ -272,6 +282,7 @@ public class FileEditorActivity extends ThemedActivity {
                 FileEditorActivity.this.scheduleHighlight();
             }
         });
+        this.undo354.attach(this.editor);
         scrollView2.addView(this.editor);
         this.editorPane.addView(scrollView2, new LinearLayout.LayoutParams(-1, 0, 1.0f));
         frameLayout.addView(this.editorPane, new FrameLayout.LayoutParams(-1, -1));
@@ -288,6 +299,13 @@ public class FileEditorActivity extends ThemedActivity {
         if (this.file != null && this.file.isDirectory()) {
             lambda$renderSidebar$13();
             this.status.setText("Pick a file type, then a file.");
+        } else if (this.file != null && !Editor354.isText(this.file)
+                && !FileKinds.isTextLike(this.file)
+                && !"images".equals(this.category)
+                && !AppInspectorActivity.MODE_DATABASES.equals(this.category)) {
+            lambda$renderSidebar$13();
+            this.status.setText(Editor354.MARKER);
+            Editor354.open(this, this.file);
         } else {
             showEditorPane();
             load();
@@ -1099,11 +1117,48 @@ public class FileEditorActivity extends ThemedActivity {
                 previewImage(file);
                 return;
             }
-            if ("text".equals(strCategoryOf) || "code".equals(strCategoryOf) || "json".equals(strCategoryOf) || "xml".equals(strCategoryOf) || FileKinds.isTextLike(file)) {
+            if ("text".equals(strCategoryOf) || "code".equals(strCategoryOf) || "json".equals(strCategoryOf) || "xml".equals(strCategoryOf) || FileKinds.isTextLike(file) || Editor354.isText(file)) {
                 switchFile(file);
                 return;
             }
+            if (Editor354.open(this, file)) {
+                return;
+            }
             Ui.dialogBuilder(this).setTitle(file.getName()).setMessage(strCategoryOf + " · " + size(file.length()) + StringUtils.LF + file.getAbsolutePath() + "\n\nNot a text file — the editor edits text/code/JSON/XML; images preview and databases open the database editor from this pane.").setPositiveButton("Close", (DialogInterface.OnClickListener) null).show();
+        }
+    }
+
+    private void editor354Action(String label) {
+        try {
+            if ("Find/Replace".equals(label)) { Editor354.findReplace(this, this.editor); return; }
+            if ("Undo".equals(label)) {
+                this.status.setText(this.undo354.undo(this.editor) ? "Undone" : "Nothing to undo");
+                return;
+            }
+            if (this.file == null || this.file.isDirectory()) {
+                this.status.setText("Open a file first");
+                return;
+            }
+            if ("Save copy".equals(label)) {
+                stashChunk();
+                StringBuilder sb = new StringBuilder();
+                for (String c : this.chunks) sb.append(c);
+                File copy = Editor354.saveCopy(this.file, sb.toString());
+                this.status.setText("Saved copy " + copy.getName());
+                return;
+            }
+            if ("Hex".equals(label)) { Editor354.hexEditor(this, this.file); return; }
+            if ("Archive".equals(label)) {
+                if (Editor354.isArchive(this.file)) Editor354.archiveBrowser(this, this.file);
+                else this.status.setText("Not an archive: " + this.file.getName());
+                return;
+            }
+            if ("Run JAR".equals(label)) {
+                if (Editor354.isJar(this.file)) Editor354.runJarPrompt(this, this.file);
+                else this.status.setText("Not a JAR: " + this.file.getName());
+            }
+        } catch (Exception e) {
+            this.status.setText("Failed: " + e.getMessage());
         }
     }
 
@@ -1530,6 +1585,7 @@ public class FileEditorActivity extends ThemedActivity {
     public /* synthetic */ void lambda$save$32(final String str) {
         File file;
         try {
+            Editor354.backup(this.file); // 3.354 .bak before overwrite
             File parentFile = this.file.getParentFile();
             if (parentFile == null) {
                 file = null;

@@ -77,6 +77,14 @@ public final class HeightFusion {
     public boolean invert;
     /** Stored gyro bias from calibration, rad/s. */
     public float biasX, biasY, biasZ;
+    // 3.348 depth-sensor toggles (DepthSensors348):
+    // gate depth contributions only; orientation for
+    // tilt/perspective keeps updating.
+    public boolean useBarometer = true;
+    public boolean useGravity = true;
+    public boolean useGyroscope = true;
+    public boolean useAccelerometer = true;
+    public boolean usePitchProxy = true;
 
     // Filter state.
     private float heightM;
@@ -188,6 +196,7 @@ public final class HeightFusion {
             long nowMs) {
         if (!finite3(wx, wy, wz)) return;
         sawGyro = true;
+        if (!useGyroscope) lastGyroMag = Float.NaN;
         float cx = wx - biasX;
         float cy = wy - biasY;
         float cz = wz - biasZ;
@@ -241,7 +250,7 @@ public final class HeightFusion {
             velMps = 0f;
             return;
         }
-        if (!upInit) return;
+        if (!upInit || !useAccelerometer) return;
         float lx = ax - upX * GRAVITY;
         float ly = ay - upY * GRAVITY;
         float lz = az - upZ * GRAVITY;
@@ -270,6 +279,7 @@ public final class HeightFusion {
      * fast (anchor) and velocity is zeroed.
      */
     public void onPressure(float hpa, long nowMs) {
+        if (!useBarometer) return;
         if (!Float.isFinite(hpa) || hpa < 300f
                 || hpa > 1200f) {
             return;
@@ -283,7 +293,7 @@ public final class HeightFusion {
                 ? hpa : smoothPressure
                         + (hpa - smoothPressure)
                         * (1f - (float) Math.exp(
-                                -dtMs / 240f));
+                                -dtMs / 90f));
         if (Float.isNaN(midPressure)) {
             // First sample after midpoint reset is
             // the 50% point until zero capture lands.
@@ -310,7 +320,13 @@ public final class HeightFusion {
         baroHeightM = (midPressure - smoothPressure)
                 / HPA_PER_METER;
         float err = baroHeightM - heightM;
-        float tau = still ? 250f : 900f;
+        // 3.348 pause audit: baro correction tau
+        // 900ms lagged threshold crossing (felt as
+        // a pause before enter/exit), worst in
+        // barometer-only mode. 180ms moving /
+        // 140ms still tracks smoothly, no jump:
+        // deadzone + candidate hysteresis remain.
+        float tau = still ? 140f : 180f;
         float k = 1f - (float) Math.exp(-dtMs / tau);
         heightM += err * k;
         // Velocity learns from persistent error.
@@ -328,6 +344,7 @@ public final class HeightFusion {
      * measurement); skipped without calibration.
      */
     private void correctFromPitch(long dtMs) {
+        if (!usePitchProxy || !useGravity) return;
         if (Math.abs(pitchRangeDeg) < 8f
                 || Float.isNaN(midPitchDeg)
                 || Float.isNaN(pitchDeg) || still) {
@@ -444,12 +461,12 @@ public final class HeightFusion {
     /** Which sensors actually feed the estimate. */
     public String driver() {
         StringBuilder sb = new StringBuilder();
-        if (sawPressure) sb.append("baro");
-        if (sawGravity) {
+        if (sawPressure && useBarometer) sb.append("baro");
+        if (sawGravity && useGravity) {
             if (sb.length() > 0) sb.append('+');
             sb.append("gravity");
         }
-        if (sawGyro) {
+        if (sawGyro && useGyroscope) {
             if (sb.length() > 0) sb.append('+');
             sb.append("gyro");
         }

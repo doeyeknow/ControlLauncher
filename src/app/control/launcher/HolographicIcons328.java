@@ -83,6 +83,22 @@ public final class HolographicIcons328 {
 
     private static final Map<String, Bitmap>
             cache = new HashMap<>();
+    // 3.347 OOM repair: entry-count cap alone was
+    // byte-unbounded (384 entries x up to 384px
+    // buckets). Cap retained bytes at 24MB.
+    private static long cacheBytes347;
+    private static final long CACHE_BYTE_CAP_347 =
+            12L * 1024 * 1024;
+
+    public static long cacheBytes356() {
+        synchronized (cache) { return cacheBytes347; }
+    }
+    public static void clearCache347() {
+        synchronized (cache) {
+            cache.clear();
+            cacheBytes347 = 0;
+        }
+    }
     private static final Paint drawPaint =
             new Paint(Paint.ANTI_ALIAS_FLAG
                     | Paint.FILTER_BITMAP_FLAG);
@@ -205,10 +221,15 @@ public final class HolographicIcons328 {
                 round, scanlines,
                 spectrumOverride);
         synchronized (cache) {
-            if (cache.size() > 384) {
+            long bytes = (long) bucket * bucket * 4L;
+            if (cache.size() > 384
+                    || cacheBytes347 + bytes
+                            > CACHE_BYTE_CAP_347) {
                 cache.clear();
+                cacheBytes347 = 0;
             }
             cache.put(cacheKey, bmp);
+            cacheBytes347 += bytes;
         }
         return bmp;
     }

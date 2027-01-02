@@ -31,6 +31,7 @@ public class HomePage extends LinearLayout implements PagerLayout.PagerPage {
     private TextView statusView;
     private final Handler tick;
     private final Runnable ticker;
+    private IdentityWidget392 identityWidget393;
     private LinearLayout widgetButtonsRow;
     private boolean widgetEditing;
     private LinearLayout widgetsBox;
@@ -50,6 +51,29 @@ public class HomePage extends LinearLayout implements PagerLayout.PagerPage {
         setBackgroundColor(0);
         int iDp = Ui.dp(this.act, 24.0f);
         setPadding(iDp, Ui.dp(this.act, 36.0f), iDp, Ui.dp(this.act, 20.0f));
+        // 3.393 (Tim screenshot): identity widget
+        // lives IN the home flow at the top, not
+        // as a stage overlay — the 3.392 overlay
+        // sat on top of Favorites/icons and its
+        // icon row clipped at the card edge. In
+        // flow it pushes clock/Favorites down.
+        // Marker: identity-widget-layout-3.393
+        try {
+            if (Modules.isEnabled(this.act,
+                    Modules.IDENTITY_WIDGET)) {
+                this.identityWidget393 =
+                        new IdentityWidget392(this.act);
+                LinearLayout.LayoutParams iwLp =
+                        new LinearLayout.LayoutParams(-1, -2);
+                iwLp.setMargins(-Ui.dp(this.act, 12.0f), 0,
+                        -Ui.dp(this.act, 12.0f),
+                        Ui.dp(this.act, 12.0f));
+                addView(this.identityWidget393, iwLp);
+                StartupGuard.breadcrumb(this.act,
+                        "identity-widget-layout-3.393 in-flow");
+            }
+        } catch (Throwable ignored) {
+        }
         this.clockView = Ui.text(this.act, "", 64.0f, Ui.TEXT);
         Ui.display(this.clockView);
         this.dateView = Ui.text(this.act, "", 12.0f, Ui.DIM);
@@ -123,7 +147,18 @@ public class HomePage extends LinearLayout implements PagerLayout.PagerPage {
         }
     }
 
+    /** 3.393: identity widget live status. */
+    public void refreshIdentity393() {
+        try {
+            if (this.identityWidget393 != null) {
+                this.identityWidget393.refresh();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     public void refresh() {
+        refreshIdentity393();
         try {
             if (this.moduleSectionsBox != null) {
                 this.moduleSectionsBox.removeAllViews();

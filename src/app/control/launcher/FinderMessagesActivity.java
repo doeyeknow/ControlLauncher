@@ -329,6 +329,13 @@ public class FinderMessagesActivity extends ThemedActivity {
             }
         });
         linearLayout2.addView(button3);
+        Button compose348 = FinderChrome.toolbarButton(
+                this, "\u270e New", "Compose a new message");
+        compose348.setTextSize(13.0f);
+        compose348.setOnClickListener(v ->
+                MessagesViews348.showCompose(this, null,
+                        () -> loadThreads()));
+        linearLayout2.addView(compose348);
         CleanupEntry.addButton(this, linearLayout2);
         if (!Prefs.get(this).getBoolean("finder_archive_defaulted", false)) {
             Prefs.get(this).edit().putBoolean("finder_archive_defaulted", true).putBoolean(Prefs.KEY_MESSAGES_ARCHIVE_SEEN_ON, true).apply();
@@ -699,7 +706,26 @@ public class FinderMessagesActivity extends ThemedActivity {
     }
 
     /* JADX INFO: Access modifiers changed from: private */
+    private long imsSyncMs392;
+
     public void loadThreads() {
+        SmsGateway386.pollQuiet(this);
+        // 3.392: IMS/relay texts in every
+        // view -- sync Control-number inbox
+        // (IMS SIP MESSAGE included), reload
+        // once when it lands.
+        long now392 = System.currentTimeMillis();
+        if (now392 - imsSyncMs392 > 60000) {
+            imsSyncMs392 = now392;
+            try {
+                MmscIms.syncQuiet(this, () -> {
+                    if (!isFinishing()) {
+                        loadThreads();
+                    }
+                });
+            } catch (Throwable ignored) {
+            }
+        }
         new java.lang.Thread(new Runnable() { // from class: app.control.launcher.FinderMessagesActivity$$ExternalSyntheticLambda17
             @Override // java.lang.Runnable
             public final void run() {
@@ -867,17 +893,31 @@ public class FinderMessagesActivity extends ThemedActivity {
                 String str3 = (stored.from == null || stored.from.isEmpty()) ? "Control" : stored.from;
                 if ("ims".equals(stored.kind)) {
                     str = "SIP message";
+                } else if (SmsGateway386.KIND.equals(stored.kind)) {
+                    // 3.386 thread-as-SMS: normal
+                    // text thread, sender = texter
+                    // number, merged with carrier
+                    // SMS for that number; thread
+                    // source gateway routes replies
+                    // back via sms_out.
+                    str = "Text messages";
                 } else {
                     str = "mmsc".equals(stored.kind) ? "Control MMS" : "Control SMS";
                 }
-                Thread thread4 = thread(linkedHashMap, "relay:" + stored.kind + ":" + str3, str3, str);
+                boolean gw386 = SmsGateway386.KIND.equals(stored.kind);
+                String gwKey386 = gw386 && stored.conversation != null && stored.conversation.startsWith("sms:") ? stored.conversation : "sms:" + str3;
+                Thread thread4 = thread(linkedHashMap, gw386 ? gwKey386 : "relay:" + stored.kind + ":" + str3, str3, str);
                 thread4.relayKind = stored.kind;
                 thread4.relayTo = str3;
+                if (gw386) {
+                    thread4.smsAddress = str3;
+                    thread4.source = "Text messages";
+                }
                 Msg msg3 = new Msg();
                 msg3.mine = stored.mine;
                 msg3.body = stored.body;
                 msg3.time = stored.time;
-                msg3.source = str;
+                msg3.source = gw386 ? SmsGateway386.bubbleStatus(stored) : str;
                 long j = msg3.time;
                 String str4 = stored.kind;
                 if (stored.from != null && !stored.from.isEmpty()) {
@@ -2482,6 +2522,18 @@ public class FinderMessagesActivity extends ThemedActivity {
             sendGroupText(strTrim);
             return;
         }
+        String gwAddr386 = this.openThread.smsAddress != null ? this.openThread.smsAddress : this.openThread.relayTo;
+        if (SmsGateway386.shouldUse(this, gwAddr386, SmsGateway386.KIND.equals(this.openThread.relayKind) || SmsGateway386.isGatewayThread(this, gwAddr386))) {
+            Toast.makeText(this, "Sending via SMS gateway…", 0).show();
+            SmsGateway386.send(this, gwAddr386, strTrim, result -> {
+                if (result != null && result.startsWith("Sending")) {
+                    this.composeInput.setText("");
+                }
+                Toast.makeText(this, result, 1).show();
+                loadThreads();
+            });
+            return;
+        }
         if (this.openThread.smsAddress != null) {
             try {
                 SmsManager smsManager = (SmsManager) getSystemService(SmsManager.class);
@@ -2550,6 +2602,28 @@ public class FinderMessagesActivity extends ThemedActivity {
     }
 
     private void sendAppReply(final String str) {
+        // 3.348 injected reply handler first when
+        // this app is a debuggable repack carrying
+        // Control's receiver: sends without leaving
+        // Messages. Non-debuggable apps fall through
+        // to notification / accessibility roads.
+        if (this.openThread.pkg != null
+                && MessagesViews348.injectedHandlerArmed(
+                        this, this.openThread.pkg)) {
+            String addr348 = this.openThread.smsAddress != null
+                    ? this.openThread.smsAddress
+                    : this.openThread.name;
+            MessagesViews348.sendInjectedReply(this,
+                    this.openThread.pkg, addr348, str,
+                    (ok, msg) -> runOnUiThread(() -> {
+                        Toast.makeText(this, msg, 1).show();
+                        if (ok) {
+                            this.composeInput.setText("");
+                            loadThreads();
+                        }
+                    }));
+            return;
+        }
         final String str2;
         int size = this.openThread.msgs.size() - 1;
         while (true) {

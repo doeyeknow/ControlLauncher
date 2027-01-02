@@ -3080,6 +3080,10 @@ public class FileManagerActivity extends ThemedActivity {
         if (!file.isDirectory() && ArchiveExtractor.isArchive(file)) {
             arrayList.add("Extract here");
         }
+        // 3.354 editor-all-types-archive-jar-3.354
+        if (!file.isDirectory()) arrayList.add("Edit / preview");
+        if (!file.isDirectory() && Editor354.isArchive(file)) arrayList.add("Browse archive");
+        if (!file.isDirectory() && Editor354.isJar(file)) arrayList.add("Run JAR");
         arrayList.add("Copy");
         arrayList.add("Cut");
         arrayList.add("Rename");
@@ -3102,6 +3106,9 @@ public class FileManagerActivity extends ThemedActivity {
     public /* synthetic */ void lambda$showActions$41(List list, File file, DialogInterface dialogInterface, int i) {
         byte b;
         String str = (String) list.get(i);
+        if ("Edit / preview".equals(str)) { openEditor(file); return; }
+        if ("Browse archive".equals(str)) { Editor354.archiveBrowser(this, file); return; }
+        if ("Run JAR".equals(str)) { Editor354.runJarPrompt(this, file); return; }
         switch (str.hashCode()) {
             case -2051104188:
                 if (!str.equals("Share over hotspot")) {

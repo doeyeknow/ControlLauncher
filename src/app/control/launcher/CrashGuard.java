@@ -79,6 +79,10 @@ public final class CrashGuard {
         pw.println("Control crash " + new Date());
         pw.println("Thread: " + (thread == null
                 ? "?" : thread.getName()));
+        try {
+            pw.println(HeapGuard347.breadcrumb());
+        } catch (Throwable ignored) {
+        }
         if (error != null) error.printStackTrace(pw);
         pw.flush();
         File file = new File(app.getFilesDir(), FILE_NAME);

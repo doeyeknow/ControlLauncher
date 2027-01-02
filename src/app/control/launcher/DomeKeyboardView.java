@@ -61,6 +61,9 @@ public final class DomeKeyboardView extends View
             new Handler(Looper.getMainLooper());
     private Runnable repeatDelete;
     private String enterLabel = "⏎";
+    private final StringBuilder swipePath395 = new StringBuilder();
+    private DomeKeyboard.Key swipeStart395;
+    private float swipeDownX395, swipeDownY395;
 
     // Revolutionary input (3.217): tilt hover,
     // pull closer presses, push away deletes,
@@ -124,7 +127,7 @@ public final class DomeKeyboardView extends View
 
     public DomeKeyboardView(Context context) {
         super(context);
-        setBackgroundColor(Color.BLACK);
+        setBackgroundColor(Color.TRANSPARENT);
         relayout();
     }
 
@@ -167,8 +170,14 @@ public final class DomeKeyboardView extends View
         }
         float density = getResources()
                 .getDisplayMetrics().density;
-        int h = (int) Math.min(w * 0.82f,
-                360 * density);
+        int pct = 100;
+        try {
+            pct = Prefs.get(getContext()).getInt(
+                    "keyboard_height_pct", 100);
+        } catch (Throwable ignored) {}
+        pct = Math.max(60, Math.min(140, pct));
+        int h = (int) (Math.min(w * 0.82f,
+                360 * density) * pct / 100f);
         setMeasuredDimension(w, h);
     }
 
@@ -197,7 +206,33 @@ public final class DomeKeyboardView extends View
         super.onDraw(canvas);
         int w = getWidth();
         int h = getHeight();
-        canvas.drawColor(Color.BLACK);
+        // 3.395 keyboard-frosted-themed-3.395:
+        // frosted translucent theme background
+        // over the app, only while typing;
+        // colors follow Control theme/icon
+        // pack live (refresh each draw).
+        Ui.refreshTheme(getContext());
+        if (Modules.isEnabled(getContext(),
+                Modules.KEYBOARD_MODERN)) {
+            int frost = 65;
+            try {
+                frost = Prefs.get(getContext()).getInt(
+                        "keyboard_frost_pct", 65);
+            } catch (Throwable ignored) {}
+            int alpha = 60 + Math.max(0, Math.min(100, frost)) * 195 / 100;
+            int bg = Ui.BG;
+            canvas.drawColor(Color.argb(alpha,
+                    Color.red(bg), Color.green(bg), Color.blue(bg)));
+            // frost sheen
+            paint.setShader(new LinearGradient(0, 0, 0, h,
+                    Color.argb(70, 255, 255, 255),
+                    Color.argb(0, 255, 255, 255),
+                    Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, h, paint);
+            paint.setShader(null);
+        } else {
+            canvas.drawColor(Color.BLACK);
+        }
         themeShape = ThemeShape.current(
                 getContext());
 
@@ -300,9 +335,9 @@ public final class DomeKeyboardView extends View
             paint.setStrokeCap(Paint.Cap.ROUND);
             paint.setShader(new LinearGradient(
                     0, 0, w, 0,
-                    new int[]{0xFF22D3EE,
-                            0xFF60A5FA,
-                            0xFFA855F7},
+                    new int[]{Ui.ACCENT,
+                            Ui.SIGNAL,
+                            Ui.PINE},
                     null, Shader.TileMode.CLAMP));
             paint.setStrokeWidth(pass == 0
                     ? 13f : pass == 1 ? 6f : 2.6f);
@@ -414,7 +449,7 @@ public final class DomeKeyboardView extends View
                     themeShape, b, shapePath,
                     shapeRect),
                     paint);
-            textPaint.setColor(Color.WHITE);
+            textPaint.setColor(Ui.TEXT);
             textPaint.setTextSize(bh * 0.62f);
             canvas.drawText(pressed.label,
                     b.centerX(),
@@ -454,14 +489,14 @@ public final class DomeKeyboardView extends View
             paint.setStrokeWidth(sel ? 3.4f : 2f);
             paint.setShader(new LinearGradient(
                     pill.left, 0, pill.right, 0,
-                    0xFF22D3EE, 0xFFA855F7,
+                    Ui.ACCENT, Ui.SIGNAL,
                     Shader.TileMode.CLAMP));
             canvas.drawPath(ThemeShape.pathStretched(
                     themeShape, pill, shapePath,
                     shapeRect),
                     paint);
             paint.setShader(null);
-            textPaint.setColor(Color.WHITE);
+            textPaint.setColor(Ui.TEXT);
             textPaint.setTextAlign(Paint.Align.CENTER);
             canvas.drawText(word, pill.centerX(),
                     pill.centerY() + h * 0.017f,
@@ -491,14 +526,14 @@ public final class DomeKeyboardView extends View
         paint.setStrokeWidth(hoverPeak ? 3.4f : 2f);
         paint.setShader(new LinearGradient(
                 pill.left, 0, pill.right, 0,
-                0xFF22D3EE, 0xFFA855F7,
+                Ui.ACCENT, Ui.SIGNAL,
                 Shader.TileMode.CLAMP));
         canvas.drawPath(ThemeShape.pathStretched(
                     themeShape, pill, shapePath,
                     shapeRect),
                     paint);
         paint.setShader(null);
-        textPaint.setColor(Color.WHITE);
+        textPaint.setColor(Ui.TEXT);
         textPaint.setTextAlign(
                 Paint.Align.CENTER);
         canvas.drawText(peakWord, ax,
@@ -545,7 +580,7 @@ public final class DomeKeyboardView extends View
         if (k.action == DomeKeyboard.ACT_SPACE) {
             paint.setShader(new LinearGradient(
                     r.left, 0, r.right, 0,
-                    0xFF22D3EE, 0xFFA855F7,
+                    Ui.ACCENT, Ui.SIGNAL,
                     Shader.TileMode.CLAMP));
         } else {
             paint.setColor(isPressed
@@ -1028,7 +1063,17 @@ public final class DomeKeyboardView extends View
                 }
                 pressed = keyAt(e.getX(),
                         e.getY());
-                if (pressed != null) {
+                swipePath395.setLength(0);
+                swipeStart395 = null;
+                swipeDownX395 = e.getX();
+                swipeDownY395 = e.getY();
+                if (pressed != null && pressed.ch != 0
+                        && Character.isLetter(pressed.ch)
+                        && Modules.isEnabled(getContext(),
+                                Modules.KEYBOARD_MODERN)) {
+                    swipeStart395 = pressed;
+                    swipePath395.append(Character.toLowerCase(pressed.ch));
+                } else if (pressed != null) {
                     fire(pressed);
                     if (pressed.action
                             == DomeKeyboard
@@ -1062,6 +1107,17 @@ public final class DomeKeyboardView extends View
                 // for special keys.
                 DomeKeyboard.Key k = keyAt(
                         e.getX(), e.getY());
+                if (swipeStart395 != null && k != null
+                        && k.ch != 0 && Character.isLetter(k.ch)) {
+                    char lc = Character.toLowerCase(k.ch);
+                    if (swipePath395.length() == 0
+                            || swipePath395.charAt(swipePath395.length() - 1) != lc) {
+                        swipePath395.append(lc);
+                    }
+                    pressed = k;
+                    invalidate();
+                    return true;
+                }
                 if (k != pressed
                         && (pressed == null
                                 || pressed.ch == 0)) {
@@ -1072,6 +1128,24 @@ public final class DomeKeyboardView extends View
             }
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
+                if (swipeStart395 != null
+                        && e.getActionMasked() == MotionEvent.ACTION_UP) {
+                    float dx = e.getX() - swipeDownX395;
+                    float dy = e.getY() - swipeDownY395;
+                    String word = (dx * dx + dy * dy > 4000
+                            && swipePath395.length() >= 3)
+                            ? DomeKeyboard.swipeWord(swipePath395.toString())
+                            : null;
+                    if (word != null && listener != null) {
+                        listener.onText(word + " ");
+                        wordBuf.setLength(0);
+                        refreshPrediction();
+                    } else {
+                        fire(swipeStart395);
+                    }
+                }
+                swipeStart395 = null;
+                swipePath395.setLength(0);
                 pressed = null;
                 stopRepeat();
                 invalidate();

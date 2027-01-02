@@ -31,6 +31,8 @@ public class DatabaseViewerActivity extends ThemedActivity {
     public static final String EXTRA_PATH = "control.database_path";
     public static final String EXTRA_PKG = "control.database_pkg";
     public static final String EXTRA_REL = "control.database_rel";
+    public static final String EXTRA_TABLE = "control.database_table";
+    public static final String EXTRA_QUERY = "control.database_query";
     private File copy;
     private String currentTable;
     private SQLiteDatabase db;
@@ -43,6 +45,8 @@ public class DatabaseViewerActivity extends ThemedActivity {
     private String pkg;
     private EditText query;
     private String rel;
+    private String initialTable344;
+    private String initialQuery344;
     private LinearLayout rowBox;
     private LinearLayout sidebarBody;
     private TextView status;
@@ -77,6 +81,8 @@ public class DatabaseViewerActivity extends ThemedActivity {
         this.file = stringExtra == null ? null : new File(stringExtra);
         this.pkg = getIntent() == null ? null : getIntent().getStringExtra(EXTRA_PKG);
         this.rel = getIntent() != null ? getIntent().getStringExtra(EXTRA_REL) : null;
+        this.initialTable344 = getIntent() != null ? getIntent().getStringExtra(EXTRA_TABLE) : null;
+        this.initialQuery344 = getIntent() != null ? getIntent().getStringExtra(EXTRA_QUERY) : null;
         this.editable = (this.pkg == null || this.rel == null) ? false : true;
         LinearLayout linearLayoutColumn = Ui.column(this);
         linearLayoutColumn.setBackgroundColor(Ui.BG);
@@ -426,7 +432,14 @@ public class DatabaseViewerActivity extends ThemedActivity {
                 }
             }
             renderSidebar();
-            if (this.currentTable == null && !this.tableRows.isEmpty()) {
+            if (this.currentTable == null && this.initialTable344 != null) {
+                this.page = 0;
+                showTable(this.initialTable344);
+                if (this.initialQuery344 != null && this.query != null) {
+                    this.query.setText(this.initialQuery344);
+                    runQuery();
+                }
+            } else if (this.currentTable == null && !this.tableRows.isEmpty()) {
                 this.page = 0;
                 showTable(this.tableRows.get(0)[1]);
             } else if (this.currentTable == null) {
