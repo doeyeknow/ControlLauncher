@@ -34,7 +34,12 @@ public final class RelayClient {
     }
 
     public static void setCursor(Context context, String str, long j) {
-        Prefs.get(context).edit().putLong("relay_seq:" + str, j).apply();
+        // 3.379: monotonic -- overlapping walkie pulls
+        // must never rewind the cursor.
+        long cur = cursor(context, str);
+        if (j > cur) {
+            Prefs.get(context).edit().putLong("relay_seq:" + str, j).apply();
+        }
     }
 
     public static void ensureRegistered(Context context) {

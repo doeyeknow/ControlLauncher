@@ -73,6 +73,20 @@ public final class RingVolumeKeys {
         if (i != 24 && i != 25) {
             return false;
         }
+        // 3.383: volume down while a walkie
+        // transmission plays mutes that
+        // transmission only (next one unmuted,
+        // history still saves). No transmission
+        // playing: tuning/volume exactly as
+        // before. Covers ring, page, overlay and
+        // accessibility volume roads, which all
+        // funnel through this dispatch.
+        if (i == 25 && i2 == 0
+                && LiveAudio379.active()
+                && LiveAudio379.muteCurrentSpurt(
+                        null)) {
+            return true;
+        }
         if (j != 0) {
             try {
                 if (i == lastKeyCode && i2 == lastAction && j == lastEventTime) {

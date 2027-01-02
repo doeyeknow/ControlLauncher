@@ -68,6 +68,16 @@ public final class PersonalIcons325 {
     private static final RectF drawRect = new RectF();
     private static Boolean present;
 
+    // 3.347 OOM repair: trim eviction.
+    public static int cacheSize356() {
+        return cache.size() + roundCache.size();
+    }
+    public static void clearCache347() {
+        cache.clear();
+        roundCache.clear();
+        slugCache.clear();
+    }
+
     /** Personal pack present in this APK? */
     public static boolean present(Context ctx) {
         if (present != null) return present;
@@ -205,6 +215,7 @@ public final class PersonalIcons325 {
             Bitmap bmp = BitmapFactory
                     .decodeStream(in, null, opts);
             if (bmp != null) {
+                if (cache.size() > 32) cache.clear();
                 cache.put(slug, bmp);
             }
             return bmp;

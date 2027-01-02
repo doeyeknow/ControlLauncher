@@ -198,12 +198,10 @@ public final class OfflineMap302 {
             double radiusKm, boolean satOn) {
         List<int[]> out = new ArrayList<>();
         Set<Long> seen = new HashSet<>();
-        int[][] sets = satOn
-                ? new int[][] {
-                        {SOURCE_STREET, 12, 14},
-                        {SOURCE_SAT, 14, 16}}
-                : new int[][] {
-                        {SOURCE_STREET, 12, 16}};
+        // 3.373: map view z12-16 offline;
+        // hybrid z17+ is cache-on-view.
+        int[][] sets = new int[][] {
+                {SOURCE_STREET, 12, 16}};
         for (int[] set : sets) {
             for (int z = set[1]; z <= set[2];
                     z++) {
@@ -437,7 +435,10 @@ public final class OfflineMap302 {
             for (int source = 0; source < 2;
                     source++) {
                 if (source == SOURCE_SAT
-                        && !satOn) {
+                        && (!satOn || z < 17)) {
+                    // 3.373: street map to
+                    // z16, satellite/hybrid
+                    // imagery z17+ only.
                     continue;
                 }
                 for (int x = x0; x <= x1; x++) {

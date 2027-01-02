@@ -272,6 +272,8 @@ public final class PrivateWalkie271 {
             decoderAt286 = new HashMap<>();
     private static final Map<String, Object> decoders =
             new HashMap<>();
+    private static final Map<String, OpusLive380.Decoder>
+            opusDecoders380 = new HashMap<>();
     private static final Set<String> livePlayedSpurts =
             new HashSet<>();
 
@@ -284,6 +286,14 @@ public final class PrivateWalkie271 {
     public static synchronized boolean playBackgroundLive(
             Context ctx, Object result, Object decoded,
             String sender) {
+        return playBackgroundLive(ctx, result, decoded,
+                sender, 0);
+    }
+
+    /** 3.383: slot tags waveform + popup audio. */
+    public static synchronized boolean playBackgroundLive(
+            Context ctx, Object result, Object decoded,
+            String sender, int slot383) {
         try {
             if (ctx == null || result == null || decoded == null) {
                 return false;
@@ -321,23 +331,60 @@ public final class PrivateWalkie271 {
             }
             Method decode = decoder.getClass().getMethod("decode",
                     byte[].class, int.class);
-            ensureTrack(ctx);
-            if (track == null) return false;
+            // 3.379: shared jitter player instead of
+            // direct track.write on the poll thread
+            // (100ms buffer, no prebuffer = choppy).
+            LiveAudio379.begin(ctx);
             boolean played = false;
             for (Object chunk : playable) {
                 byte[] adpcm = (byte[]) field(chunk, "adpcm");
                 int samples = ((Number) field(chunk, "samples"))
                         .intValue();
                 if (adpcm == null || samples <= 0) continue;
-                short[] pcm = (short[]) decode.invoke(decoder,
-                        adpcm, samples);
+                short[] pcm;
+                Object codec380 = null;
+                try {
+                    codec380 = field(chunk, "codec");
+                } catch (Throwable ignored) {}
+                if ("opus".equals(codec380)) {
+                    OpusLive380.Decoder od =
+                            opusDecoders380.get(key);
+                    if (od == null) {
+                        od = OpusLive380.Decoder.create();
+                        if (od != null) {
+                            opusDecoders380.put(key, od);
+                        }
+                    }
+                    pcm = od == null ? null
+                            : od.decodeChunk(adpcm);
+                    if (pcm != null
+                            && pcm.length > samples) {
+                        short[] cut =
+                                new short[samples];
+                        System.arraycopy(pcm, 0, cut, 0,
+                                samples);
+                        pcm = cut;
+                    }
+                } else {
+                    pcm = (short[]) decode.invoke(decoder,
+                            adpcm, samples);
+                    // 3.379: 8k live chunks upsample to
+                    // the player's 16k.
+                    try {
+                        int rate = ((Number) field(chunk, "rate"))
+                                .intValue();
+                        if (rate == 8000 && pcm != null) {
+                            pcm = LiveRelay.upsample8to16(pcm);
+                        }
+                    } catch (Throwable ignored) {}
+                }
                 if (pcm == null || pcm.length == 0) continue;
                 byte[] bytes = new byte[pcm.length * 2];
                 for (int i = 0; i < pcm.length; i++) {
                     bytes[i * 2] = (byte) (pcm[i] & 0xff);
                     bytes[i * 2 + 1] = (byte) ((pcm[i] >> 8) & 0xff);
                 }
-                track.write(bytes, 0, bytes.length);
+                LiveAudio379.enqueue(ctx, bytes, slot383);
                 trackWriteGen286++;
                 played = true;
             }
@@ -350,8 +397,12 @@ public final class PrivateWalkie271 {
             }
             if (Boolean.TRUE.equals(field(result, "complete"))) {
                 decoders.remove(key);
+                OpusLive380.Decoder odDone =
+                        opusDecoders380.remove(key);
+                if (odDone != null) odDone.release();
                 decoderAt286.remove(key);
-                releaseLater(ctx);
+                // 3.379: drain, don't cut the tail.
+                LiveAudio379.endOfSpurt();
             }
             return played;
         } catch (Throwable t) {

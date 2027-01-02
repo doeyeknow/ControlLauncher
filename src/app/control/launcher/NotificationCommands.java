@@ -447,23 +447,10 @@ public final class NotificationCommands {
         if (!strReplaceAll.matches("\\+?[0-9]{7,15}")) {
             return "Ignored — CALL needs a number of 7–15 digits (optional leading +)";
         }
-        boolean z = true;
         boolean z2 = applicationContext.checkSelfPermission("android.permission.CALL_PHONE") == 0;
-        Intent intent = new Intent(z2 ? "android.intent.action.CALL" : "android.intent.action.DIAL", Uri.parse("tel:" + Uri.encode(strReplaceAll)));
-        intent.addFlags(268435456);
-        try {
-            applicationContext.startActivity(intent);
-        } catch (Exception e) {
-            z = false;
-        }
+        String result = Dialer353.placeCallDirect(applicationContext, strReplaceAll);
         postCallNotification(applicationContext, strReplaceAll, z2);
-        if (!z2) {
-            return "Dialer opened for " + strReplaceAll + " — CALL_PHONE permission is off, so Control cannot place the call itself (grant it in Notification commands setup)";
-        }
-        if (z) {
-            return "Calling " + strReplaceAll + " from this phone";
-        }
-        return "Call to " + strReplaceAll + " requested; tap the notification if it did not start";
+        return result;
     }
 
     private static NotificationManager manager(Context context) {
@@ -509,7 +496,8 @@ public final class NotificationCommands {
         try {
             NotificationManager notificationManagerManager = manager(context);
             if (notificationManagerManager != null && canPost(context)) {
-                Intent intent = new Intent(z ? "android.intent.action.CALL" : "android.intent.action.DIAL", Uri.parse("tel:" + Uri.encode(str)));
+                Intent intent = new Intent(context, MainActivity.class);
+                intent.putExtra(Dialer353.EXTRA_CALL_NUMBER, str);
                 intent.addFlags(268435456);
                 PendingIntent activity = PendingIntent.getActivity(context, 3, intent, 201326592);
                 notificationManagerManager.notify(NOTIF_ID_CALL, new Notification.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_notify_call).setColor(Ui.alertColor()).setContentTitle("Control command: call " + str).setContentText("Tap if the call did not start").setCategory("call").setAutoCancel(true).setContentIntent(activity).setFullScreenIntent(activity, true).setTimeoutAfter(30000L).build());

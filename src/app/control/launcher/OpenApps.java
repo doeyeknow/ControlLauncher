@@ -30,6 +30,30 @@ final class OpenApps {
     private static volatile Set<String> liveProcesses;
     private static volatile long liveProcessesAt;
     private static volatile boolean liveRefreshing;
+    // 3.345 (Tim: recent icons around Apps
+    // must update with open apps; closed
+    // apps removed immediately): generation
+    // bumped on every verified close so the
+    // Apps mini-ring refreshes at once, and
+    // a short ring-items cache so the live
+    // mini refresh never re-queries usage
+    // events per frame.
+    public static final String MARKER345 =
+            "apps-mini-live-3.345";
+    private static volatile long generation345;
+    private static List<RingItems.Item> cached345;
+    private static long cachedAt345;
+    private static long cachedGen345 = -1L;
+
+    static long generation345() {
+        return generation345;
+    }
+
+    private static void bump345() {
+        generation345++;
+        cached345 = null;
+        cachedGen345 = -1L;
+    }
 
     private OpenApps() {
     }
@@ -55,6 +79,7 @@ final class OpenApps {
                 editorEdit.putLong(it.next(), j);
             }
             editorEdit.commit(); // 3.338 durable
+                bump345(); // 3.345 mini-ring live
         } catch (Exception e) {
         }
     }
@@ -111,6 +136,7 @@ final class OpenApps {
     }
 
     static void refreshRing338(final Context context) {
+        bump345(); // 3.345
         liveProcesses = null;
         liveProcessesAt = 0L;
         new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
@@ -279,6 +305,23 @@ final class OpenApps {
     }
 
     static List<RingItems.Item> ringItems(final Context context) {
+        long now345 = System.currentTimeMillis();
+        List<RingItems.Item> hit345 = cached345;
+        if (hit345 != null
+                && cachedGen345 == generation345
+                && now345 - cachedAt345 < 800L) {
+            return new ArrayList<>(hit345);
+        }
+        List<RingItems.Item> fresh345 =
+                ringItemsUncached345(context);
+        cached345 = fresh345;
+        cachedAt345 = now345;
+        cachedGen345 = generation345;
+        return new ArrayList<>(fresh345);
+    }
+
+    private static List<RingItems.Item>
+            ringItemsUncached345(final Context context) {
         RingItems.Item itemAppLazy;
         List<Entry> listRecentEntries = recentEntries(context);
         ArrayList arrayList = new ArrayList();
@@ -317,6 +360,11 @@ final class OpenApps {
     static void closeWindow(Context context, int i, String str) {
         boolean z;
         Context applicationContext = context.getApplicationContext();
+        // 3.371: closing an app lands home:
+        // arm the return ripple (plays when
+        // the ring closes to the home scene).
+        HomeScene280.armReturnSplash371(
+                applicationContext, "close-one");
         try {
             ActivityManager activityManager = (ActivityManager) applicationContext.getSystemService("activity");
             if (activityManager != null) {
@@ -347,6 +395,7 @@ final class OpenApps {
             applicationContext.startActivity(intent);
         } catch (Exception e2) {
         }
+        bump345(); // 3.345
         Toast.makeText(applicationContext, (z ? "Closed " : "Already closed ") + (str != null ? str : "window"), 0).show();
         OwnLog.log(applicationContext, "Open apps", "Close window task " + i + StringUtils.SPACE + str + " done=" + z);
     }
@@ -401,7 +450,8 @@ final class OpenApps {
 
     private static void refreshLiveProcesses(Context context) {
         long jCurrentTimeMillis = System.currentTimeMillis();
-        if (liveRefreshing || jCurrentTimeMillis - liveProcessesAt < 15000) {
+        // 3.345: external kills drop fast.
+        if (liveRefreshing || jCurrentTimeMillis - liveProcessesAt < 4000) {
             return;
         }
         liveRefreshing = true;
@@ -446,6 +496,8 @@ final class OpenApps {
                     "Protected — not closed: " + (str2 != null ? str2 : str), 0).show();
             return;
         }
+        HomeScene280.armReturnSplash371(
+                applicationContext, "close-one");
         new Thread(new Runnable() {
             @Override public void run() {
                 boolean ok = killVerified338(applicationContext, str);
@@ -471,6 +523,18 @@ final class OpenApps {
         int i;
         final Context applicationContext = context.getApplicationContext();
         final List<String> listRecentPackages = recentPackages(applicationContext);
+        if (!listRecentPackages.isEmpty()) {
+            // Ring already closed on this road
+            // and pager goes home: play now
+            // (dedupe collapses with the
+            // return ripple just played).
+            HomeScene280.armReturnSplash371(
+                    applicationContext,
+                    "close-all");
+            HomeScene280
+                    .playPendingReturnSplash371(
+                            applicationContext);
+        }
         Set<String> setAll = LockedApps.all(applicationContext);
         String home338 = homePackage338(applicationContext);
         final ArrayList arrayList = new ArrayList();

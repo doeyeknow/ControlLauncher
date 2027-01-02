@@ -99,6 +99,38 @@ public final class Modules {
             "fm_radio";
     public static final String BETA_DECOMPILER =
             "beta_decompiler";
+    public static final String PHONE_DIALER =
+            "phone_dialer";
+    public static final String HONEYPOT =
+            "honeypot_decoy";
+    public static final String
+            WALKIE_CHANNEL_SUBMENU =
+            "walkie_channel_submenu";
+    public static final String
+            WALKIE_CHANNEL_LOCK =
+            "walkie_channel_lock";
+    public static final String
+            WALKIE_WAVEFORM =
+            "walkie_waveform";
+    public static final String
+            WALKIE_TALK_POPUP =
+            "walkie_talk_popup";
+    public static final String
+            WALKIE_ADAPTIVE =
+            "walkie_adaptive";
+    public static final String
+            WALKIE_MUTE_CURRENT =
+            "walkie_mute_current";
+    public static final String SMS_GATEWAY =
+            "sms_gateway";
+    public static final String IDENTITY_WIDGET =
+            "identity_widget";
+    public static final String PASSWORD_VAULT =
+            "password_vault";
+    public static final String KEYBOARD_MODERN =
+            "keyboard_modern";
+    public static final String BUBBLE_MESSAGES =
+            "bubble_messages";
 
     /** id, name, description, introduced,
      *  prefKey, dependencies(csv or ""). */
@@ -323,7 +355,206 @@ public final class Modules {
                             + "exactly",
                     "3.341",
                     "module_beta_decompiler", "",
-                    "1"}};
+                    "1"},
+            {PHONE_DIALER, "Phone dialer",
+                    "Ring dialer is the phone app: "
+                            + "contact Call, dial "
+                            + "intents and live calls "
+                            + "open in the existing "
+                            + "dialer ring; off: system "
+                            + "dialer exactly",
+                    "3.353",
+                    "module_phone_dialer", "",
+                    "1"},
+            {HONEYPOT, "Honeypot decoy",
+                    "Defensive decoy fake data "
+                            + "and canary tokens; "
+                            + "tamper/debuggable "
+                            + "lands on the decoy, "
+                            + "real data zero-wiped, "
+                            + "alert logged/notified; "
+                            + "no forwarding or "
+                            + "remote access; off: "
+                            + "decoys removed, no "
+                            + "canary checks",
+                    "3.378",
+                    "module_honeypot_decoy", "",
+                    "1"},
+            {WALKIE_CHANNEL_SUBMENU,
+                    "Walkie channel submenu",
+                    "Selecting a walkie channel "
+                            + "enters Talk / Private-"
+                            + "Public / Listeners / "
+                            + "Message board / Invite / "
+                            + "Subscribe / Mute / "
+                            + "History / Settings; "
+                            + "off: tap tunes only, "
+                            + "LCD tap opens channel "
+                            + "settings as before",
+                    "3.381",
+                    "module_walkie_channel_submenu",
+                    "", "1"},
+            {WALKIE_CHANNEL_LOCK,
+                    "Walkie channel lock",
+                    "Swipe over the selected "
+                            + "channel number to "
+                            + "lock to it: spin, "
+                            + "slider, tilt and "
+                            + "volume tuning cannot "
+                            + "retune, volume keys "
+                            + "adjust media volume, "
+                            + "submenu and PTT still "
+                            + "work; swipe again to "
+                            + "unlock; off: no lock, "
+                            + "prior tuning exactly",
+                    "3.382",
+                    "module_walkie_channel_lock",
+                    "", "1"},
+            {WALKIE_WAVEFORM,
+                    "Walkie channel waveform",
+                    "Live waveform of incoming "
+                            + "audio inside the "
+                            + "selected channel "
+                            + "icon, behind the "
+                            + "number; off: plain "
+                            + "channel puck as "
+                            + "before",
+                    "3.383",
+                    "module_walkie_waveform",
+                    "", "1"},
+            {WALKIE_TALK_POPUP,
+                    "Walkie talk popup",
+                    "Popup over other apps "
+                            + "when someone talks "
+                            + "on a subscribed "
+                            + "channel: number icon "
+                            + "with waveform, tap "
+                            + "opens that channel, "
+                            + "X/swipe dismisses, "
+                            + "bell mutes; off: "
+                            + "notification only",
+                    "3.383",
+                    "module_walkie_talk_popup",
+                    "", "1"},
+            {WALKIE_ADAPTIVE,
+                    "Walkie adaptive bitrate",
+                    "Opus voice at 6kbps "
+                            + "(longer chunks on "
+                            + "slow links; Fixed "
+                            + "12kbps in Settings); "
+                            + "off: fixed 6kbps "
+                            + "60ms",
+                    "3.383",
+                    "module_walkie_adaptive",
+                    "", "1"},
+            {WALKIE_MUTE_CURRENT,
+                    "Volume down mutes "
+                            + "transmission",
+                    "Volume down while a "
+                            + "walkie transmission "
+                            + "plays mutes only "
+                            + "that transmission; "
+                            + "the next one plays "
+                            + "normally and audio "
+                            + "still saves to "
+                            + "history; off: volume "
+                            + "down tunes/volume "
+                            + "as before",
+                    "3.383",
+                    "module_walkie_mute_current",
+                    "", "1"},
+            {SMS_GATEWAY, "SMS gateway",
+                    "No-pairing relay SMS "
+                            + "pool: any consenting "
+                            + "gateway claims a "
+                            + "queued text (relayed) "
+                            + "and sends it; replies "
+                            + "land as SMS threads "
+                            + "and reply back via "
+                            + "the pool unless mode "
+                            + "Off; Gateway forward "
+                            + "can also forward "
+                            + "unmatched/all "
+                            + "incoming; paired "
+                            + "gateway is legacy "
+                            + "fallback; off: no "
+                            + "gateway roads, prior "
+                            + "send behavior "
+                            + "exactly",
+                    "3.386",
+                    "module_sms_gateway", "",
+                    "1"},
+            {IDENTITY_WIDGET, "Identity widget",
+                    "Small contact-card widget "
+                            + "at the top of the "
+                            + "homescreen: name, "
+                            + "Control number, "
+                            + "online/busy/offline "
+                            + "status, signal + "
+                            + "network, messages / "
+                            + "satellite IMS / cloud "
+                            + "/ notifications / "
+                            + "logs icons; tap for "
+                            + "share + privacy "
+                            + "controls; off: no "
+                            + "widget, homescreen "
+                            + "exactly as before",
+                    "3.392",
+                    "module_identity_widget", "",
+                    "1"},
+            {PASSWORD_VAULT,
+                    "Password vault",
+                    "Password manager + TOTP "
+                            + "authenticator in "
+                            + "Finder Settings > "
+                            + "Profile & backup: "
+                            + "AES-GCM vault wrapped "
+                            + "by master password "
+                            + "and biometric key, "
+                            + "copy clears in 30s, "
+                            + "auto-lock 5 min, "
+                            + "import/export, system "
+                            + "autofill service; "
+                            + "off: panel hidden, "
+                            + "autofill refuses, "
+                            + "vault data stays "
+                            + "encrypted",
+                    "3.394",
+                    "module_password_vault",
+                    "", "1"},
+            {KEYBOARD_MODERN,
+                    "Modern keyboard",
+                    "Dome keyboard toolbar: "
+                            + "Control login fill, "
+                            + "OTP code, voice "
+                            + "typing, paste; swipe "
+                            + "typing; transparent "
+                            + "over the app, only "
+                            + "while typing; off: "
+                            + "plain dome keyboard "
+                            + "as before",
+                    "3.395",
+                    "module_keyboard_modern",
+                    "", "1"},
+            {BUBBLE_MESSAGES,
+                    "Bubble messages ring",
+                    "Each conversation is a "
+                            + "holographic message "
+                            + "bubble; pull forward "
+                            + "inflates it into the "
+                            + "message log, tilt "
+                            + "left/right moves "
+                            + "through messages, "
+                            + "smaller/fainter going "
+                            + "back; Delete/Archive "
+                            + "at the oldest end, "
+                            + "other side is most "
+                            + "recent + reply box + "
+                            + "keyboard; off: folder "
+                            + "ring exactly as before",
+                    "3.396",
+                    "module_bubble_messages",
+                    "", "1"}};
     }
 
     public static String[] entry(String id) {

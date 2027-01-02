@@ -33,6 +33,21 @@ public final class MmscIms {
         public String kind = "";
         public String from = "";
         public String body = "";
+        // 3.386 gateway entries: envelope
+        // id + delivery status/error, shown
+        // in thread. Empty for older kinds.
+        public String id = "";
+        public String status = "";
+        public String error = "";
+        // 3.386 hidden conversation/thread
+        // key from the sealed envelope.
+        public String conversation = "";
+        // 3.387 gateway forward: route the
+        // gateway used + thread note (e.g.
+        // ambiguous sender), shown in
+        // thread status. Empty otherwise.
+        public String route = "";
+        public String note = "";
     }
 
     private MmscIms() {
@@ -102,7 +117,7 @@ public final class MmscIms {
         try {
             String strMyNumber = CallManager.myNumber(context);
             if (strMyNumber.isEmpty()) {
-                str = "Claim a Control number first (Connections → Calls).";
+                str = "Claim your 5-digit Control number first (Connections \u2192 Calls).";
             } else {
                 RelayCore relayCoreCore = RelayClient.core(context);
                 relayCoreCore.register();
@@ -136,6 +151,12 @@ public final class MmscIms {
                     stored.body = jSONObjectOptJSONObject.optString(SceneStats.EL_BODY);
                     stored.time = jSONObjectOptJSONObject.optLong("time");
                     stored.mine = jSONObjectOptJSONObject.optBoolean("mine");
+                    stored.id = jSONObjectOptJSONObject.optString("id");
+                    stored.status = jSONObjectOptJSONObject.optString("status");
+                    stored.error = jSONObjectOptJSONObject.optString("error");
+                    stored.conversation = jSONObjectOptJSONObject.optString("conversation");
+                    stored.route = jSONObjectOptJSONObject.optString("route");
+                    stored.note = jSONObjectOptJSONObject.optString("note");
                     arrayList.add(stored);
                 }
             }
@@ -155,7 +176,9 @@ public final class MmscIms {
                 }
             }
             for (Stored stored : list) {
-                String str = stored.kind + "|" + stored.from + "|" + stored.time + "|" + stored.body.hashCode();
+                String str = stored.id != null && !stored.id.isEmpty()
+                        ? stored.kind + "|id|" + stored.id
+                        : stored.kind + "|" + stored.from + "|" + stored.time + "|" + stored.body.hashCode();
                 JSONObject jSONObject = new JSONObject();
                 jSONObject.put("key", str);
                 jSONObject.put("kind", stored.kind);
@@ -163,6 +186,12 @@ public final class MmscIms {
                 jSONObject.put(SceneStats.EL_BODY, stored.body);
                 jSONObject.put("time", stored.time);
                 jSONObject.put("mine", stored.mine);
+                jSONObject.put("id", stored.id == null ? "" : stored.id);
+                jSONObject.put("status", stored.status == null ? "" : stored.status);
+                jSONObject.put("error", stored.error == null ? "" : stored.error);
+                jSONObject.put("conversation", stored.conversation == null ? "" : stored.conversation);
+                jSONObject.put("route", stored.route == null ? "" : stored.route);
+                jSONObject.put("note", stored.note == null ? "" : stored.note);
                 linkedHashMap.put(str, jSONObject);
             }
             List arrayList = new ArrayList(linkedHashMap.values());
@@ -183,6 +212,43 @@ public final class MmscIms {
             prefs(context).edit().putString("stored_messages", jSONArray2.toString()).apply();
         } catch (Throwable th) {
         }
+    }
+
+    /** 3.386: store/update one entry
+     *  (gateway sms_out/sms_in), keyed by
+     *  envelope id so status updates land
+     *  on the same bubble. */
+    public static synchronized void storeOne(Context context, Stored stored) {
+        ArrayList arrayList = new ArrayList();
+        arrayList.add(stored);
+        storeMessages(context, arrayList);
+    }
+
+    /** 3.386: update delivery status by
+     *  envelope id. False if unknown. */
+    public static synchronized boolean updateStatus(Context context, String id, String status, String error) {
+        if (id == null || id.isEmpty()) {
+            return false;
+        }
+        for (Stored stored : storedMessages(context)) {
+            if (id.equals(stored.id)) {
+                stored.status = status == null ? "" : status;
+                stored.error = error == null ? "" : error;
+                storeOne(context, stored);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 3.390: clear stored relay/gateway mail. */
+    public static int clearStoredMessages390(
+            Context context) {
+        int n = storedMessages(context).size();
+        prefs(context).edit()
+                .putString("stored_messages", "[]")
+                .commit();
+        return n;
     }
 
     public static void sendReply(Context context, final String str, final String str2, final String str3, final Cb cb) {

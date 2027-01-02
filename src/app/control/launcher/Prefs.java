@@ -27,6 +27,9 @@ public final class Prefs {
     public static final String KEY_BYPASS_APPS = "bypass_apps";
     public static final String KEY_CALL_NUMBER = "call_number";
     public static final String KEY_CALL_NUMBER_ALIAS = "call_number_alias";
+    public static final String KEY_CALL_NUMBER_LEGACY_MAP = "call_number_legacy_map";
+    public static final String KEY_CALL_NUMBER_MIGRATION_ATTEMPT = "call_number_migration_attempt";
+    public static final String KEY_CALL_NUMBER_MIGRATION_STATE = "call_number_migration_state";
     public static final String KEY_CALL_SEQ = "call_seq";
     public static final String KEY_CAM_SHARE = "cam_share";
     public static final String KEY_CONTACTS_PERM_DECLINED = "contacts_perm_declined";

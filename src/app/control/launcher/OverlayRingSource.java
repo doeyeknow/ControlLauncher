@@ -102,7 +102,7 @@ public final class OverlayRingSource implements RingItems.Source {
             if (this.leafChosen != null) {
                 this.leafChosen.run();
             }
-            MessagesActivity.openFloating(this.f12app);
+            MessagesViews348.openRingIcon(this.f12app, null);
         } else {
             if (this.leafChosen != null) {
                 this.leafChosen.run();

@@ -197,11 +197,15 @@ public final class RelayCore {
     }
 
     public Map<String, Object> claimNumber(int i) throws Exception {
-        return call("POST", "/v1/numbers/claim", "{\"digits\":" + i + "}");
+        // 3.389 five-digit-default-3.389: every account
+        // creation/claim road asks for a 5-digit number,
+        // whatever a legacy caller passes. Old numbers
+        // stay on the account as aliases (see "numbers").
+        return call("POST", "/v1/numbers/claim", "{\"digits\":5}");
     }
 
     public String claimNumber() throws Exception {
-        return RelayJson.str(claimNumber(7), SubscriptionService.EXTRA_NUMBER);
+        return RelayJson.str(claimNumber(5), SubscriptionService.EXTRA_NUMBER);
     }
 
     public String lookupNumber(String str) throws Exception {
@@ -336,6 +340,90 @@ public final class RelayCore {
 
     public void imsAck(String str) throws Exception {
         call("POST", "/v1/ims/" + encodePath(str) + "/ack", "{}");
+    }
+
+    // 3.387 SMS gateway pool (no pairing):
+    // signed job post / status / inbox.
+    // POST /v1/sms/jobs {id,control,
+    // conversation,to,body,ts,expiry};
+    // GET /v1/sms/jobs/:id status;
+    // GET /v1/sms/jobs/inbox?since= for
+    // statuses + sms_in replies addressed
+    // to this pubkey/control number (server
+    // must route "inbox" before ":id").
+    public Map<String, Object> smsJobPost(
+            String json) throws Exception {
+        return call("POST", "/v1/sms/jobs", json);
+    }
+
+    public Map<String, Object> smsJobGet(
+            String id) throws Exception {
+        return call("GET", "/v1/sms/jobs/"
+                + encodePath(id), null);
+    }
+
+    public Map<String, Object> smsPoolInbox(
+            long since) throws Exception {
+        return call("GET",
+                "/v1/sms/jobs/inbox?since="
+                        + since, null);
+    }
+
+    // 3.388 WebRTC datachannel notify
+    // (relay brokers presence + signaling
+    // only; hints carry no content) and
+    // FCM data-only wake token registry.
+    public Map<String, Object>
+            smsNotifyPresence(String role)
+                    throws Exception {
+        return call("POST",
+                "/v1/sms/notify/presence",
+                "{\"role\":\"" + esc(role)
+                        + "\",\"ttlSeconds\":90}");
+    }
+
+    public Map<String, Object>
+            smsNotifySignal(String sessionId,
+                    String to, String kind,
+                    String payload)
+                    throws Exception {
+        return call("POST",
+                "/v1/sms/notify/signal",
+                "{\"sessionId\":\""
+                        + esc(sessionId)
+                        + "\",\"to\":\"" + esc(to)
+                        + "\",\"kind\":\""
+                        + esc(kind)
+                        + "\",\"payload\":\""
+                        + esc(payload) + "\"}");
+    }
+
+    public Map<String, Object>
+            smsNotifyInbox(long since)
+                    throws Exception {
+        return call("GET",
+                "/v1/sms/notify/inbox?since="
+                        + since, null);
+    }
+
+    public Map<String, Object>
+            pushTokenRegister(String token)
+                    throws Exception {
+        return call("POST",
+                "/v1/push/tokens",
+                "{\"token\":\"" + esc(token)
+                        + "\",\"platform\":"
+                        + "\"android\","
+                        + "\"categories\":["
+                        + "\"messaging\","
+                        + "\"walkie\","
+                        + "\"sms\"]}");
+    }
+
+    public Map<String, Object> pushStatus()
+            throws Exception {
+        return call("GET", "/v1/push/status",
+                null);
     }
 
     public Map<String, Object> sms5Send(String str, String str2) throws Exception {

@@ -448,6 +448,12 @@ public class OverlayRingService extends Service {
                     }
 
                     @Override // app.control.launcher.CircleMenuView.WalkieHost
+                    public java.util.List<RingItems.Item> channelSubmenuItems381(int i3) {
+                        WalkiePage walkiePageEngine = engine();
+                        return walkiePageEngine == null ? null : walkiePageEngine.channelSubmenuItems381(i3);
+                    }
+
+                    @Override // app.control.launcher.CircleMenuView.WalkieHost
                     public String lcdRoadLine() {
                         WalkiePage walkiePageEngine = engine();
                         return walkiePageEngine == null ? "" : walkiePageEngine.lcdRoadLine();

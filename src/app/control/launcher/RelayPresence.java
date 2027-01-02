@@ -14,9 +14,33 @@ import java.util.Map;
 import org.json.JSONObject;
 
 public final class RelayPresence {
+    // 3.378: per-channel presence dedupe key.
+    // A user subscribed/tuned on two channels
+    // counts on BOTH; global pubkey dedupe
+    // undercounted the second channel.
+    static final String MARKER378 =
+            "relay-presence-per-channel-3.378";
+
+    private static String seenKey(int slot,
+            String channelId, String pub) {
+        return (slot >= 1 ? "slot" + slot
+                : "ch" + channelId) + "|" + pub;
+    }
+
     private static final long CACHE_TTL_MS = 60000;
     private static final Map<String, RelayCore.PresenceSummary> cache = new LinkedHashMap();
     private static long cacheAt = 0;
+
+    // 3.379: restore 3.356 cache accessors dropped
+    // in the 3.378 rewrite (HeapGuard347 uses them).
+    private static volatile int skipped356;
+    public static synchronized void clearCache356() {
+        cache.clear();
+    }
+    public static synchronized int cacheSize356() {
+        return cache.size();
+    }
+    public static int skipped356() { return skipped356; }
 
     private RelayPresence() {
     }
@@ -112,16 +136,17 @@ public final class RelayPresence {
         if (list != null) {
             for (PresenceBook.Entry entry : list) {
                 if (entry != null && entry.presence != null) {
-                    linkedHashSet.add(entry.pub);
-                    arrayList.add(new Seen(entry.pub, ContactCard.senderName(context, entry.pub), entry.presence.tuneSlot(map), entry.presence.bg, true, "", entry.presence.label));
+                    int tune = entry.presence.tuneSlot(map);
+                    linkedHashSet.add(seenKey(tune, "", entry.pub));
+                    arrayList.add(new Seen(entry.pub, ContactCard.senderName(context, entry.pub), tune, entry.presence.bg, true, "", entry.presence.label));
                 }
             }
         }
         for (RelayCore.PresenceSummary presenceSummary : snapshot().values()) {
             int iLocalSlotFor = localSlotFor(context, presenceSummary.channelId);
             for (RelayCore.PresenceUser presenceUser : presenceSummary.users) {
-                if (presenceUser != null && presenceUser.pubkey != null && !presenceUser.pubkey.isEmpty() && !linkedHashSet.contains(presenceUser.pubkey)) {
-                    linkedHashSet.add(presenceUser.pubkey);
+                if (presenceUser != null && presenceUser.pubkey != null && !presenceUser.pubkey.isEmpty() && !linkedHashSet.contains(seenKey(iLocalSlotFor, presenceSummary.channelId, presenceUser.pubkey))) {
+                    linkedHashSet.add(seenKey(iLocalSlotFor, presenceSummary.channelId, presenceUser.pubkey));
                     String strSenderName = ContactCard.senderName(context, presenceUser.pubkey);
                     boolean zStartsWith = strSenderName.startsWith("Key ");
                     boolean z2 = !zStartsWith;
@@ -165,8 +190,8 @@ public final class RelayPresence {
         if (list != null) {
             for (PresenceBook.Entry entry : list) {
                 if (entry != null && entry.presence != null) {
-                    linkedHashSet.add(entry.pub);
                     int iTuneSlot = entry.presence.tuneSlot(map);
+                    linkedHashSet.add(seenKey(iTuneSlot, "", entry.pub));
                     if (iTuneSlot >= 1 && iTuneSlot <= 50) {
                         int[] iArr2 = iArr[iTuneSlot];
                         boolean z2 = entry.presence.bg;
@@ -179,7 +204,7 @@ public final class RelayPresence {
             int iLocalSlotFor = localSlotFor(context, presenceSummary.channelId);
             if (iLocalSlotFor >= 1 && iLocalSlotFor <= 50) {
                 for (RelayCore.PresenceUser presenceUser : presenceSummary.users) {
-                    if (presenceUser != null && presenceUser.pubkey != null && !presenceUser.pubkey.isEmpty() && linkedHashSet.add(presenceUser.pubkey)) {
+                    if (presenceUser != null && presenceUser.pubkey != null && !presenceUser.pubkey.isEmpty() && linkedHashSet.add(seenKey(iLocalSlotFor, presenceSummary.channelId, presenceUser.pubkey))) {
                         int[] iArr3 = iArr[iLocalSlotFor];
                         boolean zEquals = "background".equals(presenceUser.state);
                         iArr3[zEquals ? 1 : 0] = iArr3[zEquals ? 1 : 0] + 1;

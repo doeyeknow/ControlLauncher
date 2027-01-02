@@ -121,9 +121,18 @@ public final class Profile {
         if (iOptInt > 1) {
             return "That profile was made by a newer version of Control (v" + iOptInt + "). Update the app first.";
         }
+        // 3.395 profile-vault-3.395: restore
+        // password vault + authenticator from
+        // the encrypted profile envelope.
+        String vault395 = jSONObject.optString(
+                "passwordVault395", "");
+        jSONObject.remove("passwordVault395");
         root = jSONObject;
         normalize(root);
         save(context);
+        if (!vault395.isEmpty()) {
+            Vault394.importEncrypted(context, vault395);
+        }
         BridgeAutoStart.applyProfileIntent(context, root);
         return null;
     }
@@ -131,7 +140,24 @@ public final class Profile {
     public static synchronized JSONObject snapshot(Context context) {
         load(context);
         try {
-            return new JSONObject(root.toString()); // M2: jadx hoisted return out of try, leaving JSONException unhandled
+            JSONObject snap = new JSONObject(root.toString());
+            // Contacts + relay/mesh account keys
+            // already ride in root; add the
+            // encrypted password vault (entries
+            // + TOTP authenticator) so profile
+            // export/import restores everything.
+            // Vault stays master-password
+            // encrypted inside the profile file.
+            try {
+                if (Vault394.exists(context)) {
+                    String vault = Vault394.exportEncrypted(context);
+                    if (vault != null) {
+                        snap.put("passwordVault395", vault);
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            return snap;
         } catch (Exception e) {
             return root;
         }

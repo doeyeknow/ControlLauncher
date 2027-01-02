@@ -76,6 +76,7 @@ public class ResourceEditorActivity extends ThemedActivity {
     public static final String EXTRA_MAKE_DEBUGGABLE = "control.resedit_debuggable";
     public static final String EXTRA_MODE = "control.resedit_mode";
     public static final String EXTRA_PKG = "control.resedit_pkg";
+    public static final String EXTRA_SEARCH = "control.resedit_search";
     private static final int REQ_PICK_FILE = 9101;
     private static final int REQ_RESTORE_INSTALL = 9104;
     private static final int REQ_SWAP_INSTALL = 9103;
@@ -116,6 +117,7 @@ public class ResourceEditorActivity extends ThemedActivity {
     private String soError;
     private boolean splitApk;
     private TextView status;
+    private TextView injectStatus352;
     private boolean swapAwaitingInstall;
     private boolean swapAwaitingUninstall;
     private boolean swapIsRestore;
@@ -224,6 +226,16 @@ public class ResourceEditorActivity extends ThemedActivity {
         if (stringExtra != null && !stringExtra.isEmpty()) {
             this.mode = stringExtra;
         }
+        // 3.353 Finder decompiler workspace opens a
+        // named Debug section directly.
+        String debugSection353 = getIntent() == null
+                ? null : getIntent().getStringExtra(
+                        "control.resedit_debug_section");
+        if (debugSection353 != null
+                && !debugSection353.isEmpty()) {
+            this.debugSection = debugSection353;
+            this.mode = "debug";
+        }
         LinearLayout linearLayoutColumn = Ui.column(this);
         linearLayoutColumn.setBackgroundColor(Ui.BG);
         linearLayoutColumn.addView(FinderChrome.titleBar(this, "Decompiler · " + this.label, new Runnable() { // from class: app.control.launcher.ResourceEditorActivity$$ExternalSyntheticLambda192
@@ -237,6 +249,48 @@ public class ResourceEditorActivity extends ThemedActivity {
                 ResourceEditorActivity.this.lambda$onCreate$0();
             }
         }, null));
+        // 3.352 (Tim repeated): Inject helper sticky
+        // row directly under the title bar, first
+        // visible, no toolbar scroll needed. The
+        // toolbar chip + sidebar entry remain.
+        StartupGuard.breadcrumb(this,
+                "inject-helper-top-3.352 prior " + this.pkg);
+        LinearLayout injectRow352 = Ui.row(this);
+        injectRow352.setBackgroundColor(
+                FinderChrome.withAlpha(Ui.PANEL, 242));
+        injectRow352.setPadding(Ui.dp(this, 12.0f),
+                Ui.dp(this, 6.0f), Ui.dp(this, 12.0f),
+                Ui.dp(this, 6.0f));
+        // 3.353: ONE primary button; tap actually
+        // injects (conversion) or arms+launches+pings.
+        Button injectBtn352 = Ui.smallButton(this,
+                InjectedBridge.primaryLabel353(
+                        this, this.pkg));
+        injectBtn352.setOnClickListener(
+                new View.OnClickListener() {
+                    @Override public void onClick(
+                            View v) {
+                        InjectedBridge.activate353(
+                            ResourceEditorActivity.this,
+                            ResourceEditorActivity.this.pkg,
+                            ResourceEditorActivity.this
+                                .injectStatus352,
+                            new Runnable() {
+                                @Override public void run() {
+                                    convertToDebuggable();
+                                }
+                            });
+                    }
+                });
+        injectRow352.addView(injectBtn352);
+        this.injectStatus352 = Ui.text(this,
+                InjectedBridge.statusLine(this, this.pkg),
+                12.0f, Ui.DIM);
+        this.injectStatus352.setPadding(
+                Ui.dp(this, 10.0f), 0, 0, 0);
+        injectRow352.addView(this.injectStatus352,
+                new LinearLayout.LayoutParams(0, -2, 1.0f));
+        linearLayoutColumn.addView(injectRow352);
         LinearLayout linearLayoutRow = Ui.row(this);
         linearLayoutRow.setBackgroundColor(FinderChrome.withAlpha(Ui.PANEL, 242));
         linearLayoutRow.setPadding(Ui.dp(this, 12.0f), Ui.dp(this, 6.0f), Ui.dp(this, 12.0f), Ui.dp(this, 6.0f));
@@ -272,13 +326,34 @@ public class ResourceEditorActivity extends ThemedActivity {
         Button buttonSmallButton8 = Ui.smallButton(this, "Commands");
         buttonSmallButton8.setOnClickListener(new DecompilerExtras(this, 5));
         linearLayoutRow.addView(buttonSmallButton8);
-        Button buttonSmallButton9 = Ui.smallButton(this, "Inject receiver");
-        buttonSmallButton9.setOnClickListener(new DecompilerExtras(this, 6));
-        linearLayoutRow.addView(buttonSmallButton9);
+        // 3.353: duplicate toolbar Inject chip removed;
+        // the sticky primary above is the one button.
         Button buttonSmallButton10 = Ui.smallButton(this, "Functions");
         buttonSmallButton10.setOnClickListener(new DecompilerExtras(this, 7));
         linearLayoutRow.addView(buttonSmallButton10);
+        Button buttonSearchAll344 = Ui.smallButton(this, "Search all");
+        buttonSearchAll344.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                // 3.344 unified search: classes/methods/fields/
+                // resources/strings/manifest/database.
+                startActivity(DecompilerSearch344.intent(
+                        ResourceEditorActivity.this,
+                        ResourceEditorActivity.this.pkg,
+                        ResourceEditorActivity.this.label,
+                        ResourceEditorActivity.this.search == null
+                                ? null
+                                : ResourceEditorActivity.this.search
+                                        .getText().toString()));
+            }
+        });
+        linearLayoutRow.addView(buttonSearchAll344);
         this.search = Ui.input(this, "Search");
+        String initialSearch344 = getIntent() == null ? null
+                : getIntent().getStringExtra(EXTRA_SEARCH);
+        if (initialSearch344 != null) {
+            this.search.setText(initialSearch344);
+        }
         linearLayoutRow.addView(this.search, new LinearLayout.LayoutParams(0, -2, 1.0f));
         this.searchGo = Ui.smallButton(this, "Search");
         this.searchGo.setOnClickListener(new View.OnClickListener() { // from class: app.control.launcher.ResourceEditorActivity$$ExternalSyntheticLambda195
@@ -350,7 +425,83 @@ public class ResourceEditorActivity extends ThemedActivity {
         } catch (Throwable ignored332) {
         }
         StartupGuard.breadcrumb(this,
-                "decompiler-open-3.333 " + this.pkg);
+                "inject-helper-top-3.352 decompiler-open " + this.pkg);
+        // 3.353 repack wizard clone road: editable
+        // clone package/name + exported-everything
+        // chosen in the Beta wizard arrive here;
+        // backup happens inside buildClone.
+        try {
+            String wizardClone = getIntent() == null
+                    ? null : getIntent().getStringExtra(
+                            "control.wizard_clone_pkg");
+            if (wizardClone != null
+                    && !wizardClone.isEmpty()
+                    && this.manifest != null) {
+                if (getIntent().getBooleanExtra(
+                        "control.wizard_exported",
+                        false)) {
+                    java.util.List<BinXml.Element> apps =
+                            this.manifest.root()
+                            .childElements("application");
+                    if (!apps.isEmpty()) {
+                        String[] kinds = {"activity",
+                                "activity-alias",
+                                "service", "receiver",
+                                "provider"};
+                        int expSet = 0, expAlready = 0,
+                                expFailed = 0;
+                        for (String kind : kinds) {
+                            for (BinXml.Element e : apps
+                                    .get(0)
+                                    .childElements(kind)) {
+                                try {
+                                    if ("true".equals(e
+                                            .androidAttrString(
+                                                    "exported"))) {
+                                        expAlready++;
+                                    } else {
+                                        e.setAndroidAttr(
+                                            "exported",
+                                            Arsc.Value
+                                                    .bool(true));
+                                        expSet++;
+                                    }
+                                } catch (Throwable t) {
+                                    expFailed++;
+                                }
+                            }
+                        }
+                        StartupGuard.breadcrumb(this,
+                                "exported-all-3.353 set="
+                                + expSet + " already="
+                                + expAlready + " failed="
+                                + expFailed);
+                        String wizardName =
+                                getIntent()
+                                .getStringExtra(
+                                    "control.wizard_"
+                                    + "clone_name");
+                        if (wizardName != null
+                                && !wizardName.isEmpty()) {
+                            apps.get(0)
+                                .setAndroidAttrString(
+                                    "label", wizardName);
+                        }
+                    }
+                }
+                makeDebuggable();
+                this.status.setText(
+                        "Repack wizard: building clone "
+                        + wizardClone
+                        + " (original kept installed, "
+                        + "backup first)…");
+                buildClone(wizardClone);
+            }
+        } catch (Throwable t353) {
+            this.status.setText(
+                    "Repack wizard clone failed: "
+                    + t353);
+        }
     }
 
     /* JADX INFO: Access modifiers changed from: private */

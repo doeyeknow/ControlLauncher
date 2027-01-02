@@ -39,6 +39,18 @@ public class RecentsKeyService extends AccessibilityService {
     private AccessibilityButtonController.AccessibilityButtonCallback buttonCallback;
     private long keyDownAt;
     private long lastTakeoverAt;
+    // 3.347 OOM repair: foreground-note throttle so a
+    // window-event storm cannot queue unbounded
+    // postDelayed work on the main handler.
+    private String lastForegroundPkg347;
+    private long lastForegroundNoteAt347;
+    private final Runnable foregroundRefresh347 =
+            new Runnable() {
+                @Override
+                public void run() {
+                    ensureFloatButton();
+                }
+            };
     private CircleMenuView menu;
     private FrameLayout ringRoot;
     private RingSearchBox searchBox;
@@ -798,11 +810,40 @@ public class RecentsKeyService extends AccessibilityService {
         return true;
     }
 
+    // 3.347 OOM repair: the accessibility service is
+    // long-lived and must survive heap pressure.
+    // Evict retained caches on trim instead of
+    // holding them until a binder allocation OOMs.
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        HeapGuard347.trim(this, level);
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        HeapGuard347.trim(this,
+                android.content.ComponentCallbacks2
+                        .TRIM_MEMORY_COMPLETE);
+    }
+
     @Override // android.accessibilityservice.AccessibilityService
     public void onAccessibilityEvent(AccessibilityEvent accessibilityEvent) {
         CharSequence packageName;
-        AppMask.noteA11yEvent284(accessibilityEvent);
-        MonitorLog341.noteEvent(this, accessibilityEvent);
+        // 3.347: essential roads (recents window,
+        // foreground note) always run below;
+        // nonessential sampling drops under heap
+        // pressure. Event itself is system-owned;
+        // never retain it or its source node.
+        try {
+            AppMask.noteA11yEvent284(accessibilityEvent);
+        } catch (Throwable ignored) {
+        }
+        try {
+            MonitorLog341.noteEvent(this, accessibilityEvent);
+        } catch (Throwable ignored) {
+        }
         int eventType = accessibilityEvent.getEventType();
         if (eventType == 8) {
             AccessibilityNodeInfo source = null;
@@ -825,8 +866,24 @@ public class RecentsKeyService extends AccessibilityService {
         }
         if ((eventType == 32 || eventType == 4194304) && (packageName = accessibilityEvent.getPackageName()) != null) {
             String string = packageName.toString();
-            PowerHold.noteForeground(string);
-            this.main.postDelayed(new RecentsKeyService$$ExternalSyntheticLambda4(this), 350L);
+            // 3.347: only note/post on foreground change
+            // (or 2s refresh), not every window event.
+            long now347 = System.currentTimeMillis();
+            if (!string.equals(lastForegroundPkg347)
+                    || now347 - lastForegroundNoteAt347
+                            > 2000L) {
+                lastForegroundPkg347 = string;
+                lastForegroundNoteAt347 = now347;
+                PowerHold.noteForeground(string);
+                // 3.349: arm lower-minimize for
+                // apps opened outside Control.
+                AppMask.noteForegroundApp349(
+                        this, string);
+                this.main.removeCallbacks(
+                        foregroundRefresh347);
+                this.main.postDelayed(
+                        foregroundRefresh347, 350L);
+            }
             if (takeoverOn(this) && !"system".equals(recentsAction(this)) && isRecentsWindow(packageName, accessibilityEvent.getClassName())) {
                 long jCurrentTimeMillis = System.currentTimeMillis();
                 if (jCurrentTimeMillis - this.lastTakeoverAt > 1500) {

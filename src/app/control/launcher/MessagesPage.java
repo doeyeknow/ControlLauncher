@@ -143,6 +143,43 @@ public class MessagesPage extends LinearLayout implements PagerLayout.PagerPage 
         this.closeListener = closeListener;
     }
 
+    // 3.374 tilt/pressure stack control.
+    private boolean touchDown374;
+
+    public boolean touchDown374() {
+        return this.touchDown374;
+    }
+
+    public boolean stackFolderOpen374() {
+        return this.folderOpen
+                || this.chatThreadOpen;
+    }
+
+    /** Tilt moves the stack (cards). */
+    public boolean tiltStack374(
+            double deltaCards, boolean snap) {
+        if (this.folderOpen
+                || this.chatThreadOpen
+                || this.stackView == null) {
+            return false;
+        }
+        return this.stackView.tiltBy374(
+                deltaCards, snap);
+    }
+
+    /** Pressure raise selects front folder. */
+    public boolean openFrontStack374() {
+        if (this.folderOpen
+                || this.chatThreadOpen
+                || this.stackView == null) {
+            return false;
+        }
+        Folder f = this.stackView.frontFolder();
+        if (f == null) return false;
+        lambda$showThreadOptions$10(f);
+        return true;
+    }
+
     public void setTransparentBackground(boolean z) {
         this.transparentBackground = z;
         applyBackgroundMode();
@@ -154,19 +191,22 @@ public class MessagesPage extends LinearLayout implements PagerLayout.PagerPage 
     }
 
     private void applyBackgroundMode() {
-        setBackgroundColor(this.transparentBackground ? 0 : Ui.BG);
+        setBackgroundColor(this.transparentBackground ? 0 : Color.BLACK);
         if (this.topBar != null) {
-            this.topBar.setBackgroundColor(this.transparentBackground ? translucentGround(150) : Ui.BG);
+            // 3.374 (Tim): no background at all
+            // in the ring activity -- no panel
+            // behind the toolbar either.
+            this.topBar.setBackgroundColor(this.transparentBackground ? 0 : Color.BLACK);
         }
         if (this.stage != null) {
-            this.stage.setBackgroundColor(this.transparentBackground ? 0 : Ui.BG);
+            this.stage.setBackgroundColor(this.transparentBackground ? 0 : Color.BLACK);
         }
         if (this.stackView != null) {
-            this.stackView.setBackgroundColor(this.transparentBackground ? 0 : Ui.BG);
+            this.stackView.setBackgroundColor(this.transparentBackground ? 0 : Color.BLACK);
             this.stackView.invalidate();
         }
         if (this.openedScroll != null) {
-            this.openedScroll.setBackgroundColor(this.transparentBackground ? translucentGround(105) : Ui.BG);
+            this.openedScroll.setBackgroundColor(this.transparentBackground ? 0 : Color.BLACK);
         }
         if (this.chatPage != null) {
             this.chatPage.setTransparentBackground(this.transparentBackground);
@@ -176,6 +216,26 @@ public class MessagesPage extends LinearLayout implements PagerLayout.PagerPage 
     @Override // android.view.ViewGroup, android.view.View
     public boolean dispatchTouchEvent(MotionEvent motionEvent) {
         noteUserInteraction();
+        // 3.374: touch/tap open/select in the
+        // stack resets pressure (3.373 road).
+        try {
+            int act374 = motionEvent.getActionMasked();
+            if (act374 == MotionEvent.ACTION_DOWN) {
+                this.touchDown374 = true;
+            } else if (act374
+                    == MotionEvent.ACTION_UP
+                    || act374
+                            == MotionEvent
+                                    .ACTION_CANCEL) {
+                this.touchDown374 = false;
+            }
+            if (act374 == MotionEvent.ACTION_DOWN
+                    || act374 == MotionEvent.ACTION_UP) {
+                RingZoom.resetPressureTouch373(
+                        this, "messages-stack");
+            }
+        } catch (Throwable ignored) {
+        }
         if (handleSwipeDownClose(motionEvent)) {
             return true;
         }
@@ -259,6 +319,7 @@ public class MessagesPage extends LinearLayout implements PagerLayout.PagerPage 
         String pkg;
         String sendError;
         String sendState;
+        String gatewayStatus387;
         long time;
 
         private Msg() {
@@ -409,6 +470,25 @@ public class MessagesPage extends LinearLayout implements PagerLayout.PagerPage 
         LinearLayout.LayoutParams layoutParams3 = new LinearLayout.LayoutParams(-2, -2);
         layoutParams3.setMargins(Ui.dp(context, 8.0f), 0, 0, 0);
         this.topBar.addView(buttonSmallButton2, layoutParams3);
+        Button sort348 = Ui.smallButton(context, "\u21c5 Sort");
+        sort348.setContentDescription("Sort messages");
+        sort348.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (getContext() instanceof Activity) {
+                    MessagesViews348.showSortPicker(
+                            (Activity) getContext(),
+                            new Runnable() {
+                                @Override public void run() {
+                                    rebuildStack();
+                                }
+                            });
+                }
+            }
+        });
+        LinearLayout.LayoutParams layoutParams348 =
+                new LinearLayout.LayoutParams(-2, -2);
+        layoutParams348.setMargins(Ui.dp(context, 8.0f), 0, 0, 0);
+        this.topBar.addView(sort348, layoutParams348);
         CleanupEntry.addButton(context, this.topBar);
         addView(this.topBar, new LinearLayout.LayoutParams(-1, -2));
         this.setupBanner = Ui.smallButton(context, "");
@@ -908,6 +988,7 @@ public class MessagesPage extends LinearLayout implements PagerLayout.PagerPage 
 
     /* JADX INFO: Access modifiers changed from: private */
     class FolderStackView extends View {
+        static final String MARKER_361 = "messages-stack-snapshot-3.361";
         private final Handler animHandler;
         private boolean animRunning;
         private final Runnable animTick;
@@ -986,7 +1067,7 @@ public class MessagesPage extends LinearLayout implements PagerLayout.PagerPage 
         void setFolders(List<Folder> list) {
             Folder folderFrontFolder = frontFolder();
             int iFrontIndex = frontIndex();
-            this.folders = list == null ? new ArrayList() : new ArrayList(list);
+            this.folders = Collections.unmodifiableList(list == null ? new ArrayList<Folder>() : new ArrayList<Folder>(list));
             int iClampIndex = clampIndex(iFrontIndex);
             if (folderFrontFolder != null) {
                 for (int i = 0; i < this.folders.size(); i++) {
@@ -998,6 +1079,11 @@ public class MessagesPage extends LinearLayout implements PagerLayout.PagerPage 
                 }
             }
             this.spin.setOffset(clampIndex(iClampIndex));
+            this.lastFrontSeen = this.folders.isEmpty() ? -1 : clampIndex(this.lastFrontSeen);
+            this.scrolledThrough.retainAll(this.folders);
+            if (this.starTapFolder != null && !this.folders.contains(this.starTapFolder)) {
+                this.starTapFolder = null;
+            }
             invalidate();
         }
 
@@ -1061,6 +1147,29 @@ public class MessagesPage extends LinearLayout implements PagerLayout.PagerPage 
             return d2 * ((double) (this.folders.size() - 1));
         }
 
+        boolean tiltBy374(double deltaCards,
+                boolean snap) {
+            if (this.folders.isEmpty()) {
+                return false;
+            }
+            if (snap) {
+                this.spin.snapTo(frontIndex(),
+                        SystemClock.uptimeMillis());
+                startAnim();
+                invalidate();
+                return true;
+            }
+            double next = Math.max(0.0d,
+                    Math.min(
+                            this.folders.size() - 1.0d,
+                            this.spin.offset()
+                                    + deltaCards));
+            this.spin.setOffset(next);
+            noteScrolledThrough();
+            invalidate();
+            return true;
+        }
+
         @Override // android.view.View
         public boolean onTouchEvent(MotionEvent motionEvent) {
             float x = motionEvent.getX();
@@ -1080,7 +1189,7 @@ public class MessagesPage extends LinearLayout implements PagerLayout.PagerPage 
                     }
                     this.starTapFolder = starFolderAt(x, y);
                     if (this.starTapFolder == null) {
-                        if (this.folders.size() > 1 && y >= getHeight() - Ui.dp(getContext(), 64.0f)) {
+                        if (!MessagesPage.this.transparentBackground && this.folders.size() > 1 && y >= getHeight() - Ui.dp(getContext(), 64.0f)) {
                             this.sliderDrag = true;
                             this.spin.beginDrag(jUptimeMillis);
                             this.spin.dragTo(offsetForSliderX(x), jUptimeMillis);
@@ -1128,9 +1237,10 @@ public class MessagesPage extends LinearLayout implements PagerLayout.PagerPage 
                                     arrayList.add(this.folders.get(iFrontIndex));
                                     iFrontIndex += i;
                                 }
+                                Folder folderTarget = this.folders.get(clampIndex(iHitFolder));
                                 this.spin.setOffset(iHitFolder);
                                 MessagesPage.this.archivePassedFolders(arrayList);
-                                MessagesPage.this.lambda$showThreadOptions$10(this.folders.get(iHitFolder));
+                                MessagesPage.this.lambda$showThreadOptions$10(folderTarget);
                                 invalidate();
                             } else {
                                 Folder folderFrontFolder = frontFolder();
@@ -1191,6 +1301,8 @@ public class MessagesPage extends LinearLayout implements PagerLayout.PagerPage 
         }
 
         private void noteScrolledThrough() {
+            if (this.folders.isEmpty()) { this.lastFrontSeen = -1; return; }
+            this.lastFrontSeen = this.lastFrontSeen < 0 ? -1 : clampIndex(this.lastFrontSeen);
             int iFrontIndex = frontIndex();
             if (this.lastFrontSeen < 0) {
                 this.lastFrontSeen = iFrontIndex;
@@ -1238,6 +1350,7 @@ public class MessagesPage extends LinearLayout implements PagerLayout.PagerPage 
             while (it.hasNext()) {
                 int iIntValue = ((Integer) it.next()).intValue();
                 if (folderRect(iIntValue).contains(f, f2)) {
+                    if (iIntValue < 0 || iIntValue >= this.folders.size()) continue;
                     Folder folder = this.folders.get(iIntValue);
                     if (!MessagesPage.this.isUtility(folder) && starRect(iIntValue).contains(f, f2)) {
                         return folder;
@@ -1297,7 +1410,9 @@ public class MessagesPage extends LinearLayout implements PagerLayout.PagerPage 
                 } else {
                     str = "No messages match";
                 }
-                if (MessagesPage.this.transparentBackground) {
+                if (false) {
+                    // 3.374: no pill background
+                    // behind empty-state text.
                     float fMin = Math.min(getWidth() - Ui.dp(getContext(), 32.0f), this.text.measureText(str) + Ui.dp(getContext(), 36.0f));
                     float fDp = Ui.dp(getContext(), 46.0f);
                     this.fill.setColor(MessagesPage.this.translucentGround(WalkieLayout.CHANNEL_RING_MIN_DP));
@@ -1326,7 +1441,13 @@ public class MessagesPage extends LinearLayout implements PagerLayout.PagerPage 
             while (it.hasNext()) {
                 drawFolder(canvas, ((Integer) it.next()).intValue());
             }
-            drawBottomSlider(canvas);
+            // 3.374 (Tim): just stack + top
+            // buttons in ring activity -- no
+            // slider, no window decorations.
+            if (!MessagesPage.this
+                    .transparentBackground) {
+                drawBottomSlider(canvas);
+            }
         }
 
         /* JADX INFO: Access modifiers changed from: private */
@@ -1340,10 +1461,12 @@ public class MessagesPage extends LinearLayout implements PagerLayout.PagerPage 
             float fDp = Ui.dp(getContext(), 28.0f);
             float fDp2 = width - Ui.dp(getContext(), 28.0f);
             float fDp3 = height - Ui.dp(getContext(), 30.0f);
-            this.fill.setColor(MessagesPage.this.translucentGround(150));
-            this.fill.setAlpha(150);
-            canvas.drawRoundRect(new RectF(Ui.dp(getContext(), 12.0f), height - Ui.dp(getContext(), 58.0f), width - Ui.dp(getContext(), 12.0f), height - Ui.dp(getContext(), 8.0f)), Ui.dp(getContext(), 16.0f), Ui.dp(getContext(), 16.0f), this.fill);
-            this.fill.setAlpha(255);
+            if (!MessagesPage.this.transparentBackground) {
+                this.fill.setColor(MessagesPage.this.translucentGround(150));
+                this.fill.setAlpha(150);
+                canvas.drawRoundRect(new RectF(Ui.dp(getContext(), 12.0f), height - Ui.dp(getContext(), 58.0f), width - Ui.dp(getContext(), 12.0f), height - Ui.dp(getContext(), 8.0f)), Ui.dp(getContext(), 16.0f), Ui.dp(getContext(), 16.0f), this.fill);
+                this.fill.setAlpha(255);
+            }
             this.stroke.setColor(Ui.LINE);
             this.stroke.setAlpha(200);
             this.stroke.setStrokeWidth(Ui.dp(getContext(), 4.0f));
@@ -1367,6 +1490,7 @@ public class MessagesPage extends LinearLayout implements PagerLayout.PagerPage 
         private void drawFolder(Canvas canvas, int i) {
             Folder folder;
             String str;
+            if (i < 0 || i >= this.folders.size()) return;
             Folder folder2 = this.folders.get(i);
             double dOffset = ((double) i) - this.spin.offset();
             double dMin = Math.min(Math.abs(dOffset), 4.0d);
@@ -1564,6 +1688,7 @@ public class MessagesPage extends LinearLayout implements PagerLayout.PagerPage 
         updateTabUi();
         startAutoAdvance();
         startStackArchiveWatcher();
+        SmsGateway386.pollQuiet(getContext());
         MmscIms.syncQuiet(getContext(), new Runnable() { // from class: app.control.launcher.MessagesPage$$ExternalSyntheticLambda16
             @Override // java.lang.Runnable
             public final void run() {
@@ -1865,7 +1990,7 @@ public class MessagesPage extends LinearLayout implements PagerLayout.PagerPage 
             return;
         }
         this.openedScroll = new ScrollView(getContext());
-        this.openedScroll.setBackgroundColor(this.transparentBackground ? translucentGround(105) : Ui.BG);
+        this.openedScroll.setBackgroundColor(this.transparentBackground ? 0 : Color.BLACK);
         this.openedBox = Ui.column(getContext());
         int iDp = Ui.dp(getContext(), 14.0f);
         this.openedBox.setPadding(iDp, iDp, iDp, iDp);
@@ -2083,6 +2208,34 @@ public class MessagesPage extends LinearLayout implements PagerLayout.PagerPage 
                 arrayList.add(folder);
             }
         }
+        // 3.348 shared sort mode (all views);
+        // utility folders stay last.
+        String sort348 = MessagesViews348.sortMode(getContext());
+        arrayList.sort((a, b) -> {
+            Folder fa = (Folder) a;
+            Folder fb = (Folder) b;
+            boolean ua = isUtility(fa);
+            boolean ub = isUtility(fb);
+            if (ua != ub) return ua ? 1 : -1;
+            if ("oldest".equals(sort348)) {
+                return Long.compare(fa.sortTime, fb.sortTime);
+            }
+            if ("name".equals(sort348)) {
+                int c = MessagesViews348.cmpStr(fa.contact, fb.contact);
+                return c != 0 ? c
+                        : Long.compare(fb.sortTime, fa.sortTime);
+            }
+            if ("source".equals(sort348)) {
+                String sa = fa.apps.isEmpty() ? ""
+                        : fa.apps.get(0).name;
+                String sb2 = fb.apps.isEmpty() ? ""
+                        : fb.apps.get(0).name;
+                int c = MessagesViews348.cmpStr(sa, sb2);
+                return c != 0 ? c
+                        : Long.compare(fb.sortTime, fa.sortTime);
+            }
+            return Long.compare(fb.sortTime, fa.sortTime);
+        });
         this.currentFolders = arrayList;
     }
 
@@ -2239,6 +2392,30 @@ public class MessagesPage extends LinearLayout implements PagerLayout.PagerPage 
     }
 
     private void showNewMessagePicker() {
+        // 3.392: stack compose road -- failure
+        // must toast + breadcrumb, never silent
+        // nothing in the embedded ring host.
+        try {
+        showNewMessagePicker392();
+        } catch (Throwable t) {
+            try {
+                StartupGuard.breadcrumb(getContext(),
+                        MessagesViews348.MARKER392
+                        + " stack picker FAILED " + t);
+            } catch (Throwable ignored) {
+            }
+            try {
+                android.widget.Toast.makeText(
+                        getContext(),
+                        "Compose could not open: " + t,
+                        android.widget.Toast.LENGTH_LONG)
+                        .show();
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private void showNewMessagePicker392() {
         final Context context = getContext();
         LinearLayout linearLayoutColumn = Ui.column(context);
         int iDp = Ui.dp(context, 16.0f);
@@ -2324,6 +2501,16 @@ public class MessagesPage extends LinearLayout implements PagerLayout.PagerPage 
             }
         });
         alertDialogCreate.show();
+        if (!alertDialogCreate.isShowing()) {
+            throw new IllegalStateException(
+                    "stack compose picker not showing");
+        }
+        try {
+            StartupGuard.breadcrumb(context,
+                    MessagesViews348.MARKER392
+                    + " stack picker open");
+        } catch (Throwable ignored) {
+        }
         editTextInput.requestFocus();
         editTextInput.post(new Runnable() { // from class: app.control.launcher.MessagesPage$$ExternalSyntheticLambda14
             @Override // java.lang.Runnable
@@ -3085,6 +3272,26 @@ public class MessagesPage extends LinearLayout implements PagerLayout.PagerPage 
             sendSmsReply(folder, strTrim, editText, textView);
             return;
         }
+        // 3.348 injected reply handler first for
+        // debuggable repacks (send in place).
+        String pkg348 = msg2 != null ? msg2.pkg
+                : (msg != null ? msg.pkg : null);
+        if (pkg348 != null
+                && MessagesViews348.injectedHandlerArmed(
+                        getContext(), pkg348)) {
+            showReplyStatus(textView,
+                    "Sending via injected handler…");
+            MessagesViews348.sendInjectedReply(
+                    getContext(), pkg348, folder.contact,
+                    strTrim, (ok, message) -> {
+                        showReplyStatus(textView, message);
+                        if (ok) {
+                            editText.setText("");
+                            refresh();
+                        }
+                    });
+            return;
+        }
         if (msg == null) {
             reply = null;
         } else {
@@ -3114,7 +3321,7 @@ public class MessagesPage extends LinearLayout implements PagerLayout.PagerPage 
         final Context context = getContext();
         final String strReplaceAll = str.replaceAll("[^0-9]", "");
         if (strReplaceAll.length() != 5 && strReplaceAll.length() != 7) {
-            showReplyStatus(textView, "Control numbers are 5 or 7 digits — check the To field, or switch to text message.");
+            showReplyStatus(textView, "Control numbers are 5 digits (old 7-digit aliases still work) — check the To field, or switch to text message.");
         } else {
             showReplyStatus(textView, "Sending to Control number " + strReplaceAll + "…");
             new Thread(new Runnable() { // from class: app.control.launcher.MessagesPage$$ExternalSyntheticLambda38
@@ -3288,6 +3495,24 @@ public class MessagesPage extends LinearLayout implements PagerLayout.PagerPage 
         }
         if (str2.contains(";") || str2.contains(",")) {
             showReplyStatus(textView, "This thread lists several numbers, and Control can't tell who a group reply should go to. Open your texting app for this one.");
+            return;
+        }
+        boolean gwThread386 = false;
+        if (folder != null && folder.threadDesc != null) {
+            for (Msg m386 : folder.threadDesc) {
+                if (SmsGateway386.KIND.equals(m386.appKey)) { gwThread386 = true; break; }
+            }
+        }
+        if (SmsGateway386.shouldUse(context, str2, gwThread386 || SmsGateway386.isGatewayThread(context, str2))) {
+            showReplyStatus(textView, "Sending via SMS gateway…");
+            SmsGateway386.send(context, str2, str, result -> {
+                showReplyStatus(textView, result);
+                if (result != null && result.startsWith("Sending")) {
+                    editText.setText("");
+                    this.replyDrafts.remove(draftKey(folder));
+                    reopenSameFolder(folder);
+                }
+            });
             return;
         }
         if (!sendSmsAllowed()) {
@@ -3626,6 +3851,10 @@ public class MessagesPage extends LinearLayout implements PagerLayout.PagerPage 
                 String str4 = "";
                 linearLayoutCard.addView(Ui.text(context, msg.body == null ? "" : msg.body, 15.0f, Ui.TEXT), Ui.wrap(0, 4, 0, 0, context));
                 String str5 = str3;
+                if (SmsGateway386.KIND.equals(msg.appKey) && msg.gatewayStatus387 != null && !msg.gatewayStatus387.isEmpty() && (msg.mine || msg.gatewayStatus387.contains("—") || msg.gatewayStatus387.contains("route"))) {
+                    String gw386 = msg.gatewayStatus387;
+                    linearLayoutCard.addView(Ui.text(context, gw386, 12.0f, "failed".equals(msg.sendState) ? Ui.ACCENT : Ui.DIM), Ui.wrap(0, 4, 0, 0, context));
+                }
                 if (msg.localId != 0 && msg.sendState != null) {
                     if (SentReplies.PENDING.equals(msg.sendState)) {
                         str = "Sending…";
@@ -3888,6 +4117,12 @@ public class MessagesPage extends LinearLayout implements PagerLayout.PagerPage 
             msg.appKey = stored.kind;
             if ("ims".equals(stored.kind)) {
                 str = "SIP message";
+            } else if (SmsGateway386.KIND.equals(stored.kind)) {
+                // 3.386 thread-as-SMS: normal
+                // text thread from the texter
+                // number, merged by contact with
+                // carrier SMS; status in thread.
+                str = "Text messages";
             } else {
                 str = "mmsc".equals(stored.kind) ? "Control MMS" : "Control SMS";
             }
@@ -3895,6 +4130,13 @@ public class MessagesPage extends LinearLayout implements PagerLayout.PagerPage 
             msg.contact = (stored.from == null || stored.from.isEmpty()) ? msg.appName : stored.from;
             msg.body = stored.body;
             msg.time = stored.time;
+            if (SmsGateway386.KIND.equals(stored.kind)) {
+                msg.address = stored.from;
+                msg.mine = stored.mine;
+                msg.sendState = stored.status;
+                msg.sendError = stored.error;
+                msg.gatewayStatus387 = SmsGateway386.bubbleStatus(stored);
+            }
             arrayList.add(msg);
         }
         return arrayList;

@@ -37,6 +37,10 @@ public final class RingScale {
     public static final int MAX_PERCENT = 500;
     public static final int STEP_PERCENT = 5;
     public static final int DEFAULT_PERCENT = 205;
+    /** 3.372 ring geometry fit marker. */
+    public static String marker372() {
+        return "ring-geometry-fit-3.372";
+    }
 
     /** Full ring width in dp at base wheelScale 1.5, 100%. */
     static final float BASE_FULL_WIDTH_DP = 343f;
@@ -106,7 +110,14 @@ public final class RingScale {
                 ? heightDp : 640f;
         float puck = w * (0.34f + 0.12f * t);
         float rx = Math.max(30f, w * 0.5f - puck * 0.25f);
-        float ry = h * (0.42f + 0.98f * t);
+        // 3.372 (Tim screenshot): ry was
+        // 0.62-1.40x avail height, arcs
+        // offscreen and neighbour puck
+        // over slider/search. Cap ry so
+        // ellipse + neighbours fit the
+        // wheel area above the slider.
+        float ry = Math.min(h * 0.44f,
+                h * (0.42f + 0.98f * t));
         return new float[]{puck, rx, ry};
     }
 
@@ -155,6 +166,58 @@ public final class RingScale {
             // the ring over a prefs read (3.153 hardening).
             return DEFAULT_PERCENT;
         }
+    }
+
+    // 3.392 (Tim): icon spacing slider in
+    // Ring settings. Spacing = ellipse radii
+    // multiplier (icons farther apart /
+    // closer together along the ring, puck
+    // size unchanged), applied after the
+    // fit/oversize caps in platformRx/Ry so
+    // draw, hit testing and clamping all
+    // move together, live.
+    public static final String KEY_SPACING392 =
+            "ring_icon_spacing_pct";
+    public static final int SPACING_MIN392 = 50;
+    public static final int SPACING_MAX392 = 200;
+    public static final int SPACING_DEFAULT392 = 100;
+    public static final String MARKER392 =
+            "ring-icon-spacing-3.392";
+    private static volatile int spacingCache392 =
+            SPACING_DEFAULT392;
+    private static volatile long spacingCacheMs392;
+
+    public static int clampSpacing392(int percent) {
+        return Math.max(SPACING_MIN392,
+                Math.min(SPACING_MAX392, percent));
+    }
+
+    public static int spacingPercent392(
+            Context context) {
+        long now = System.currentTimeMillis();
+        if (now - spacingCacheMs392 < 250) {
+            return spacingCache392;
+        }
+        int v = SPACING_DEFAULT392;
+        try {
+            if (context != null) {
+                v = clampSpacing392(context
+                        .getSharedPreferences(
+                                "control_prefs",
+                                Context.MODE_PRIVATE)
+                        .getInt(KEY_SPACING392,
+                                SPACING_DEFAULT392));
+            }
+        } catch (Throwable ignored) {
+        }
+        spacingCache392 = v;
+        spacingCacheMs392 = now;
+        return v;
+    }
+
+    public static float spacingFactor392(
+            Context context) {
+        return spacingPercent392(context) / 100f;
     }
 
     public static void setPercent(Context context, int percent) {

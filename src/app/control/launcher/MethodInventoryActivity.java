@@ -8,6 +8,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
@@ -68,18 +70,51 @@ public final class MethodInventoryActivity extends Activity {
     private TextView status;
     private EditText search;
     private ListView list;
-    private final List<String> methods = new ArrayList<>();
-    private final List<String> links = new ArrayList<>();
-    private final List<String> exported = new ArrayList<>();
-    private final List<String> databases = new ArrayList<>();
-    private final List<String> apiCalls = new ArrayList<>();
-    private final List<String> listeners = new ArrayList<>();
-    private final List<String> script = new ArrayList<>();
-    private final List<String> ads = new ArrayList<>();
-    private final java.util.Set<String> seenScan =
-            new java.util.HashSet<>();
-    private final List<String> shown = new ArrayList<>();
-    private String loadNote = "";
+    // 3.346 CME repair: background scan builds in a local Builder and
+    // publishes one immutable Snapshot; UI only iterates snapshots.
+    public static final String MARKER = "inventory-cme-snapshot-3.346";
+    private static final class Builder {
+        final List<String> methods = new ArrayList<>();
+        final List<String> links = new ArrayList<>();
+        final List<String> exported = new ArrayList<>();
+        final List<String> databases = new ArrayList<>();
+        final List<String> apiCalls = new ArrayList<>();
+        final List<String> listeners = new ArrayList<>();
+        final List<String> script = new ArrayList<>();
+        final List<String> ads = new ArrayList<>();
+        final java.util.Set<String> seenScan = new java.util.HashSet<>();
+        Snapshot publish() {
+            return new Snapshot(methods, links, exported, databases,
+                    apiCalls, listeners, script, ads);
+        }
+    }
+    private static final class Snapshot {
+        final List<String> methods, links, exported, databases;
+        final List<String> apiCalls, listeners, script, ads;
+        Snapshot(List<String> m, List<String> l, List<String> e,
+                 List<String> d, List<String> a, List<String> li,
+                 List<String> sc, List<String> ad) {
+            methods = immutable(m); links = immutable(l);
+            exported = immutable(e); databases = immutable(d);
+            apiCalls = immutable(a); listeners = immutable(li);
+            script = immutable(sc); ads = immutable(ad);
+        }
+        static List<String> immutable(List<String> in) {
+            return Collections.unmodifiableList(new ArrayList<>(in));
+        }
+        static final Snapshot EMPTY = new Snapshot(
+                Collections.emptyList(), Collections.emptyList(),
+                Collections.emptyList(), Collections.emptyList(),
+                Collections.emptyList(), Collections.emptyList(),
+                Collections.emptyList(), Collections.emptyList());
+    }
+    private volatile Snapshot snapshot = Snapshot.EMPTY;
+    private volatile List<String> shown = Collections.emptyList();
+    private volatile String loadNote = "Scanning dex + manifest\u2026";
+    private final Handler searchHandler =
+            new Handler(Looper.getMainLooper());
+    private final Runnable debouncedRefresh = this::refresh;
+    private boolean destroyed;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -130,15 +165,19 @@ public final class MethodInventoryActivity extends Activity {
             @Override public void beforeTextChanged(
                     CharSequence s, int a, int b, int c) {}
             @Override public void onTextChanged(
-                    CharSequence s, int a, int b, int c) { refresh(); }
+                    CharSequence s, int a, int b, int c) {
+                searchHandler.removeCallbacks(debouncedRefresh);
+                searchHandler.postDelayed(debouncedRefresh, 180);
+            }
             @Override public void afterTextChanged(Editable s) {}
         });
         root.addView(search);
 
         list = new ListView(this);
         list.setOnItemClickListener((parent, view, pos, id) -> {
-            if (pos < 0 || pos >= shown.size()) return;
-            String row = shown.get(pos);
+            List<String> rows = shown;
+            if (pos < 0 || pos >= rows.size()) return;
+            String row = rows.get(pos);
             if (tab == TAB_METHODS) openInject(row);
             else copyText(row);
         });
@@ -147,18 +186,28 @@ public final class MethodInventoryActivity extends Activity {
         setContentView(root);
 
         new Thread(() -> {
+            Builder builder = new Builder();
             String note;
             try {
-                note = load();
+                note = load(builder);
             } catch (Throwable t) {
                 note = "scan failed: " + t;
             }
+            final Snapshot published = builder.publish();
             final String done = note;
             runOnUiThread(() -> {
+                if (destroyed) return;
+                snapshot = published;
                 loadNote = done;
                 refresh();
             });
         }, "control-inventory").start();
+    }
+
+    @Override protected void onDestroy() {
+        destroyed = true;
+        searchHandler.removeCallbacks(debouncedRefresh);
+        super.onDestroy();
     }
 
     private void tabButton(LinearLayout row, String text, int which) {
@@ -166,45 +215,49 @@ public final class MethodInventoryActivity extends Activity {
         b.setText(text);
         b.setOnClickListener(v -> {
             tab = which;
+            searchHandler.removeCallbacks(debouncedRefresh);
             refresh();
         });
         row.addView(b);
     }
 
-    private List<String> current() {
-        return tab == TAB_LINKS ? links
-                : tab == TAB_EXPORTED ? exported
-                : tab == TAB_DB ? databases
-                : tab == TAB_API ? apiCalls
-                : tab == TAB_LISTENERS ? listeners
-                : tab == TAB_SCRIPT ? script
-                : tab == TAB_ADS ? ads : methods;
+    private List<String> current(Snapshot snap) {
+        return tab == TAB_LINKS ? snap.links
+                : tab == TAB_EXPORTED ? snap.exported
+                : tab == TAB_DB ? snap.databases
+                : tab == TAB_API ? snap.apiCalls
+                : tab == TAB_LISTENERS ? snap.listeners
+                : tab == TAB_SCRIPT ? snap.script
+                : tab == TAB_ADS ? snap.ads : snap.methods;
     }
 
     private void refresh() {
+        if (destroyed || list == null) return;
+        Snapshot snap = snapshot;
+        List<String> source = new ArrayList<>(current(snap));
         String q = search == null ? ""
                 : search.getText().toString().trim()
                         .toLowerCase(Locale.US);
-        shown.clear();
+        List<String> rows = new ArrayList<>();
         int total = 0;
-        for (String row : current()) {
+        for (String row : source) {
             if (q.length() == 0
                     || row.toLowerCase(Locale.US).contains(q)) {
                 total++;
-                if (shown.size() < DISPLAY_CAP) shown.add(row);
+                if (rows.size() < DISPLAY_CAP) rows.add(row);
             }
         }
+        shown = Collections.unmodifiableList(new ArrayList<>(rows));
         status.setText(loadNote + "\n" + tabName() + ": " + total
                 + " match" + (total == 1 ? "" : "es")
-                + (total > shown.size()
-                        ? " (showing first " + shown.size()
+                + (total > rows.size()
+                        ? " (showing first " + rows.size()
                                 + ", search to narrow)" : "")
                 + (tab == TAB_METHODS
-                        ? " · tap a method to call it via Inject receiver"
-                        : " · tap a row to copy"));
+                        ? " \u00b7 tap a method to call it via Inject receiver"
+                        : " \u00b7 tap a row to copy"));
         list.setAdapter(new ArrayAdapter<>(this,
-                android.R.layout.simple_list_item_1,
-                new ArrayList<>(shown)));
+                android.R.layout.simple_list_item_1, rows));
     }
 
     private String tabName() {
@@ -220,7 +273,7 @@ public final class MethodInventoryActivity extends Activity {
 
     private String joinShown() {
         StringBuilder sb = new StringBuilder();
-        for (String row : shown) sb.append(row).append('\n');
+        for (String row : new ArrayList<>(shown)) sb.append(row).append('\n');
         return sb.toString();
     }
 
@@ -260,7 +313,7 @@ public final class MethodInventoryActivity extends Activity {
 
     // ---- scanning ----
 
-    private String load() throws Exception {
+    private String load(Builder b) throws Exception {
         ApplicationInfo info = getPackageManager()
                 .getApplicationInfo(pkg, 0);
         List<String> apks = new ArrayList<>();
@@ -278,112 +331,114 @@ public final class MethodInventoryActivity extends Activity {
                     if (name.matches("classes\\d*\\.dex")) {
                         dexCount++;
                         DexFile dex = DexFile.parse(readAll(zip, entry));
-                        scanStrings(dex, name);
+                        scanStrings(b, dex, name);
                         for (int i = 0; i < dex.classCount; i++) {
                             DexFile.ClassInfo cls = dex.classInfo(i);
                             classCount++;
-                            scanClass(cls, name);
+                            scanClass(b, cls, name);
                             for (DexFile.MethodInfo m : cls.methods) {
                                 if (AppScan.isListenerMethod(m.name))
-                                    addScan(listeners, "listener "
+                                    addScan(b, b.listeners, "listener "
                                             + cls.name + "#" + m.name
                                             + m.proto + "  [" + name + "]");
                                 if (AdScan.isAdMethod(cls.name, m.name))
-                                    addScan(ads, "ad-method "
+                                    addScan(b, b.ads, "ad-method "
                                             + cls.name + "#" + m.name
                                             + m.proto + "  [" + name + "] -> "
                                             + AdScan.bypassAction(
                                                     "ad-method"));
                                 if (AppScan.isDbMethod(cls.name, m.name))
-                                    addScan(databases, "db-method "
+                                    addScan(b, b.databases, "db-method "
                                             + cls.name + "#" + m.name
                                             + m.proto + "  [" + name + "]");
                                 String access =
                                         DeepLinks.accessString(m.accessFlags);
-                                methods.add((access.length() == 0
+                                b.methods.add((access.length() == 0
                                         ? "" : access + " ")
                                         + cls.name + "#" + m.name + m.proto
                                         + "  [" + name + "]");
                             }
                         }
                     } else if (name.equals("AndroidManifest.xml")) {
-                        scanManifest(readAll(zip, entry));
+                        scanManifest(b, readAll(zip, entry));
                     }
                 }
             } finally {
                 zip.close();
             }
         }
-        Collections.sort(methods);
-        Collections.sort(links);
-        Collections.sort(exported);
-        Collections.sort(databases);
-        Collections.sort(apiCalls);
-        Collections.sort(listeners);
-        Collections.sort(ads);
-        buildScript(apks.size(), dexCount, classCount);
-        return methods.size() + " methods in " + classCount
+        Collections.sort(b.methods);
+        Collections.sort(b.links);
+        Collections.sort(b.exported);
+        Collections.sort(b.databases);
+        Collections.sort(b.apiCalls);
+        Collections.sort(b.listeners);
+        Collections.sort(b.ads);
+        buildScript(b, apks.size(), dexCount, classCount);
+        return b.methods.size() + " methods in " + classCount
                 + " classes (" + dexCount + " dex, " + apks.size()
-                + " apk) · " + links.size() + " deep-link filters · "
-                + exported.size() + " exported · "
-                + databases.size() + " database · "
-                + apiCalls.size() + " API · "
-                + listeners.size() + " listener leads · "
-                + ads.size() + " ad leads";
+                + " apk) · " + b.links.size() + " deep-link filters · "
+                + b.exported.size() + " exported · "
+                + b.databases.size() + " database · "
+                + b.apiCalls.size() + " API · "
+                + b.listeners.size() + " listener leads · "
+                + b.ads.size() + " ad leads";
     }
 
     /**
-     * 1-tap script debugger: 10 steps, all run by the scan
+     * 1-tap b.script debugger: 10 steps, all run by the scan
      * above, results in sections (Tim 3.218).
      */
-    private void buildScript(int apkCount, int dexCount,
+    private void buildScript(Builder b, int apkCount, int dexCount,
                              int classCount) {
-        script.clear();
-        step(1, "Manifest + exported components", exported);
-        step(2, "Functions / methods (" + methods.size()
+        b.script.clear();
+        step(b, 1, "Manifest + exported components", b.exported);
+        step(b, 2, "Functions / methods (" + b.methods.size()
                 + " in " + classCount + " classes, "
                 + dexCount + " dex, " + apkCount + " apk)",
-                methods);
-        step(3, "Broadcast receivers + listeners", listeners);
-        step(4, "External deep links", links);
-        step(5, "Database entries / modifications", databases);
-        step(6, "External API / service calls", apiCalls);
-        step(6, "Ad calls (Ads tab; Inject receiver -> "
-                + "Bypass ads to hide/finish/disable)", ads);
-        script.add("✓ Step 7 — Permissions + providers: see "
+                b.methods);
+        step(b, 3, "Broadcast receivers + listeners", b.listeners);
+        step(b, 4, "External deep links", b.links);
+        step(b, 5, "Database entries / modifications", b.databases);
+        step(b, 6, "External API / service calls", b.apiCalls);
+        step(b, 6, "Ad calls (Ads tab; Inject receiver -> "
+                + "Bypass b.ads to hide/finish/disable)", b.ads);
+        b.script.add("✓ Step 7 — Permissions + providers: see "
                 + "Exported tab (providers/authorities) and "
                 + "decompiler Permissions button");
-        script.add("✓ Step 8 — Files / assets / native libs: "
+        b.script.add("✓ Step 8 — Files / assets / native libs: "
                 + "decompiler Files section lists APK entries");
-        script.add("✓ Step 9 — Debuggable + receiver + "
+        b.script.add("✓ Step 9 — Debuggable + receiver + "
                 + "auto-export: Make debuggable + receiver "
                 + "(top row) stages debuggable, embeds the "
                 + "command receiver and auto-exports activities "
                 + "in the manifest on repackage");
-        script.add("✓ Step 10 — Backup / restore + run: "
+        b.script.add("✓ Step 10 — Backup / restore + run: "
                 + "sidebar Backup app data → Restore to clone; "
                 + "then Inject receiver → Ping → call functions "
                 + "as the app");
     }
 
-    private void step(int n, String title, List<String> rows) {
-        script.add("✓ Step " + n + " — " + title + ": "
+    private void step(Builder b, int n, String title,
+                      List<String> source) {
+        List<String> rows = new ArrayList<>(source);
+        b.script.add("✓ Step " + n + " — " + title + ": "
                 + rows.size() + " result(s)");
         int shownRows = Math.min(rows.size(), 25);
         for (int i = 0; i < shownRows; i++)
-            script.add("    " + rows.get(i));
+            b.script.add("    " + rows.get(i));
         if (rows.size() > shownRows)
-            script.add("    …and " + (rows.size() - shownRows)
+            b.script.add("    …and " + (rows.size() - shownRows)
                     + " more in its tab");
     }
 
-    private void addScan(List<String> list, String row) {
+    private void addScan(Builder b, List<String> list, String row) {
         if (list.size() >= 8000) return;
-        if (seenScan.add(list.hashCode() + "|" + row))
+        if (b.seenScan.add(list.hashCode() + "|" + row))
             list.add(row);
     }
 
-    private void scanStrings(DexFile dex, String dexName) {
+    private void scanStrings(Builder b, DexFile dex, String dexName) {
         for (int i = 0; i < dex.stringCount; i++) {
             String value;
             try {
@@ -394,31 +449,31 @@ public final class MethodInventoryActivity extends Activity {
             if (value == null || value.length() < 4
                     || value.length() > 500) continue;
             if (AppScan.isDbString(value))
-                addScan(databases, "db-string " + value
+                addScan(b, b.databases, "db-string " + value
                         + "  [" + dexName + "]");
             if (AdScan.isAdString(value))
-                addScan(ads, "ad-string " + value
+                addScan(b, b.ads, "ad-string " + value
                         + (AdScan.networkOf(value) == null ? ""
                                 : " [" + AdScan.networkOf(value) + "]")
                         + "  [" + dexName + "] -> "
                         + AdScan.bypassAction("ad-string"));
             if (AppScan.isApiString(value))
-                addScan(apiCalls, "api " + value
+                addScan(b, b.apiCalls, "api " + value
                         + "  [" + dexName + "]");
         }
     }
 
-    private void scanClass(DexFile.ClassInfo cls, String dexName) {
+    private void scanClass(Builder b, DexFile.ClassInfo cls, String dexName) {
         if (AppScan.isDbClass(cls.name, cls.superclass))
-            addScan(databases, "db-class " + cls.name
+            addScan(b, b.databases, "db-class " + cls.name
                     + " extends " + cls.superclass
                     + "  [" + dexName + "]");
         if (AppScan.isApiClass(cls.name, cls.superclass))
-            addScan(apiCalls, "api-class " + cls.name
+            addScan(b, b.apiCalls, "api-class " + cls.name
                     + " extends " + cls.superclass
                     + "  [" + dexName + "]");
         if (AdScan.isAdClass(cls.name))
-            addScan(ads, "ad-class " + cls.name
+            addScan(b, b.ads, "ad-class " + cls.name
                     + (AdScan.networkOf(cls.name) == null ? ""
                             : " [" + AdScan.networkOf(cls.name) + "]")
                     + " extends " + cls.superclass
@@ -426,7 +481,7 @@ public final class MethodInventoryActivity extends Activity {
                     + AdScan.bypassAction("ad-class"));
         if (AppScan.isListenerClass(cls.name, cls.superclass,
                 cls.interfaces))
-            addScan(listeners, "listener-class " + cls.name
+            addScan(b, b.listeners, "listener-class " + cls.name
                     + " extends " + cls.superclass
                     + " implements " + cls.interfaces
                     + "  [" + dexName + "]");
@@ -446,7 +501,7 @@ public final class MethodInventoryActivity extends Activity {
         }
     }
 
-    private void scanManifest(byte[] bytes) {
+    private void scanManifest(Builder b, byte[] bytes) {
         BinXml manifest = BinXml.parse(bytes);
         if (manifest == null || manifest.root() == null) return;
         String manifestPkg = manifest.root().attr(null, "package") == null
@@ -459,7 +514,7 @@ public final class MethodInventoryActivity extends Activity {
                     appEl.childElements("meta-data")) {
                 String metaName = meta.androidAttrString("name");
                 if (AdScan.isAdMetaData(metaName))
-                    addScan(ads, "ad-meta application meta-data "
+                    addScan(b, b.ads, "ad-meta application meta-data "
                             + metaName + " -> "
                             + AdScan.bypassAction("ad-meta"));
             }
@@ -467,17 +522,17 @@ public final class MethodInventoryActivity extends Activity {
         for (String kind : new String[]{"activity", "activity-alias",
                 "receiver", "service", "provider"}) {
             for (BinXml.Element el : manifest.findAll(kind)) {
-                scanComponent(kind, el, manifestPkg);
+                scanComponent(b, kind, el, manifestPkg);
             }
         }
     }
 
-    private void scanComponent(String kind, BinXml.Element el,
+    private void scanComponent(Builder b, String kind, BinXml.Element el,
                                String manifestPkg) {
         String name = DeepLinks.resolveClass(manifestPkg,
                 el.androidAttrString("name"));
         if (name == null) name = "(unnamed " + kind + ")";
-        Boolean explicit = boolAttr(el, "exported");
+        Boolean explicit = boolAttr(el, "b.exported");
         List<BinXml.Element> filters =
                 el.childElements("intent-filter");
         boolean isProvider = "provider".equals(kind);
@@ -494,14 +549,14 @@ public final class MethodInventoryActivity extends Activity {
             if (auth != null) head.append(" authorities=").append(auth);
         }
         if (perm != null) head.append(" permission=").append(perm);
-        if (eff) exported.add(head.toString());
+        if (eff) b.exported.add(head.toString());
         if (AdScan.isAdComponent(name))
-            addScan(ads, "ad-component " + head + " -> "
+            addScan(b, b.ads, "ad-component " + head + " -> "
                     + AdScan.bypassAction("ad-component"));
         for (BinXml.Element meta : el.childElements("meta-data")) {
             String metaName = meta.androidAttrString("name");
             if (AdScan.isAdMetaData(metaName))
-                addScan(ads, "ad-meta " + kind + " " + name
+                addScan(b, b.ads, "ad-meta " + kind + " " + name
                         + " meta-data " + metaName + " -> "
                         + AdScan.bypassAction("ad-meta"));
         }
@@ -511,7 +566,7 @@ public final class MethodInventoryActivity extends Activity {
                 lr.append("\n  listens: ")
                         .append(join(attrNames(filter, "action")));
             }
-            addScan(listeners, lr.toString());
+            addScan(b, b.listeners, lr.toString());
         }
 
         for (BinXml.Element filter : filters) {
@@ -547,8 +602,8 @@ public final class MethodInventoryActivity extends Activity {
             if (autoVerify != null)
                 row.append("\n  autoVerify=").append(autoVerify);
             if (DeepLinks.isDeepLink(actions, categories, hasScheme))
-                links.add(row.toString());
-            if (eff) exported.add(row.toString());
+                b.links.add(row.toString());
+            if (eff) b.exported.add(row.toString());
         }
     }
 
