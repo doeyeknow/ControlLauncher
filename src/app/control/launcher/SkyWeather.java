@@ -21,7 +21,23 @@ public final class SkyWeather {
     public static final int CLEAR = 1;
     public static final int CLOUDY = 3;
     public static final int FOG = 4;
-    private static final long MAX_AGE_MS = 10800000;
+    // 3.366 (Tim): weather only displayed
+    // when the service can be reached,
+    // updated on unlock, stale hidden.
+    // 3.377: 20 min max (service current
+    // interval is ~15 min); reachable starts
+    // false so a cached snapshot is never
+    // shown before the service answers in
+    // this process -- no stale rain.
+    private static final long MAX_AGE_MS = 1200000;
+    private static volatile boolean
+            serviceReachable366 = false;
+    public static String weatherMarker366() {
+        return "weather-fresh-only-3.366"
+                + " weather-no-default-rain-3.377"
+                + " reachable="
+                + serviceReachable366;
+    }
     public static final int NONE = 0;
     public static final int PARTLY = 2;
     private static final String PREFS = "sky_weather";
@@ -34,6 +50,11 @@ public final class SkyWeather {
     private static final AtomicBoolean fetching = new AtomicBoolean(false);
     private static volatile long lastAttemptMs;
     private static volatile boolean locationUnavailable;
+    // 3.377: an unlock/force during an
+    // in-flight fetch queues one retry
+    // instead of being dropped.
+    private static volatile boolean pendingForce377;
+    private static volatile Runnable pendingRunnable377;
 
     private SkyWeather() {
     }
@@ -85,14 +106,30 @@ public final class SkyWeather {
             snapshotLoadCache = loadCache(context);
             current = snapshotLoadCache;
         }
-        if (snapshotLoadCache == null || System.currentTimeMillis() - snapshotLoadCache.fetchedAtMs > MAX_AGE_MS) {
+        if (snapshotLoadCache == null
+                || !serviceReachable366
+                || System.currentTimeMillis()
+                        - snapshotLoadCache
+                                .fetchedAtMs
+                        > MAX_AGE_MS) {
             return null;
         }
         return snapshotLoadCache;
     }
 
     public static void pollOnUnlock(Context context, Runnable runnable) {
-        ensureFresh(context, runnable);
+        // Update on every unlock (throttled
+        // only against a just-run attempt).
+        Snapshot cur377 = current(context);
+        if (System.currentTimeMillis()
+                - lastAttemptMs < 15000L
+                && cur377 != null
+                && System.currentTimeMillis()
+                        - cur377.fetchedAtMs
+                        < 300000L) {
+            return;
+        }
+        fetchNow(context, runnable, true);
     }
 
     public static void forceRefresh(Context context, Runnable runnable) {
@@ -109,6 +146,11 @@ public final class SkyWeather {
             return;
         }
         long jCurrentTimeMillis = System.currentTimeMillis();
+        if (z && fetching.get()) {
+            pendingForce377 = true;
+            pendingRunnable377 = runnable;
+            return;
+        }
         if ((z || (((snapshotCurrent = current(context)) == null || jCurrentTimeMillis - snapshotCurrent.fetchedAtMs >= 900000) && jCurrentTimeMillis - lastAttemptMs >= 300000)) && fetching.compareAndSet(false, true)) {
             lastAttemptMs = jCurrentTimeMillis;
             final Context applicationContext = context.getApplicationContext();
@@ -127,15 +169,31 @@ public final class SkyWeather {
         try {
             Snapshot snapshotFetch = fetch(context);
             if (snapshotFetch != null) {
+                serviceReachable366 = true;
                 current = snapshotFetch;
                 saveCache(context, snapshotFetch);
-                if (runnable != null) {
-                    runnable.run();
-                }
+            } else {
+                // Service unreachable / no fix:
+                // hide weather until it answers.
+                serviceReachable366 = false;
+            }
+            if (runnable != null) {
+                runnable.run();
             }
         } catch (Throwable th) {
+            serviceReachable366 = false;
+            if (runnable != null) {
+                try { runnable.run(); }
+                catch (Throwable ignored) { }
+            }
         }
         fetching.set(false);
+        if (pendingForce377) {
+            pendingForce377 = false;
+            Runnable retry377 = pendingRunnable377;
+            pendingRunnable377 = null;
+            fetchNow(context, retry377, true);
+        }
     }
 
     public static String describe(Context context) {
@@ -159,7 +217,7 @@ public final class SkyWeather {
             } else {
                 str2 = jMax + (jMax == 1 ? " minute" : " minutes") + " ago";
             }
-            return "Weather right now: " + lowerCase + str + str3 + " (checked " + str2 + "; scene data polls once per unlock, so this can be stale between unlocks).";
+            return "Weather right now: " + lowerCase + str + str3 + " (checked " + str2 + "; updates on unlock, hidden when stale or the service cannot be reached).";
         }
         if (!locationGranted(context)) {
             return "Weather is not showing right now: Control does not have location permission, and the sky never asks for it. If you grant location to Control for another feature, the weather will start appearing here on its own.";
@@ -194,6 +252,14 @@ public final class SkyWeather {
                 if (lastKnownLocation != null && (location == null || lastKnownLocation.getTime() > location.getTime())) {
                     location = lastKnownLocation;
                 }
+            }
+            // 3.377: a stale last-known fix
+            // asks about the wrong place.
+            if (location != null
+                    && System.currentTimeMillis()
+                            - location.getTime()
+                            > 7200000L) {
+                return null;
             }
             return location;
         } catch (Throwable th) {
@@ -234,11 +300,24 @@ public final class SkyWeather {
                     if (inputStream != null) {
                         inputStream.close();
                     }
-                    JSONObject jSONObjectOptJSONObject = new JSONObject(sb.toString()).optJSONObject("current");
+                    JSONObject root377 = new JSONObject(sb.toString());
+                    JSONObject jSONObjectOptJSONObject = root377.optJSONObject("current");
                     if (jSONObjectOptJSONObject != null && jSONObjectOptJSONObject.has("weather_code")) {
+                        // 3.377: reject a service
+                        // reading whose own timestamp
+                        // is stale (>25 min old).
+                        long readingMs377 = parseCurrentTime377(root377, jSONObjectOptJSONObject);
+                        if (readingMs377 > 0
+                                && System.currentTimeMillis()
+                                        - readingMs377
+                                        > 1500000L) {
+                            httpsURLConnection.disconnect();
+                            return null;
+                        }
                         int iOptInt = jSONObjectOptJSONObject.optInt("weather_code", -1);
                         int iOptInt2 = jSONObjectOptJSONObject.has(SceneStats.CLOUD_COVER) ? jSONObjectOptJSONObject.optInt(SceneStats.CLOUD_COVER, -1) : -1;
-                        Snapshot snapshot = new Snapshot(conditionForCode(iOptInt, iOptInt2), iOptInt, iOptInt2, (float) jSONObjectOptJSONObject.optDouble("precipitation", 0.0d), (float) jSONObjectOptJSONObject.optDouble("wind_speed_10m", 0.0d), jSONObjectOptJSONObject.has("temperature_2m") ? (float) jSONObjectOptJSONObject.optDouble("temperature_2m", Double.NaN) : Float.NaN, System.currentTimeMillis());
+                        float precip377 = (float) jSONObjectOptJSONObject.optDouble("precipitation", 0.0d);
+                        Snapshot snapshot = new Snapshot(conditionForCode377(iOptInt, iOptInt2, precip377), iOptInt, iOptInt2, precip377, (float) jSONObjectOptJSONObject.optDouble("wind_speed_10m", 0.0d), jSONObjectOptJSONObject.has("temperature_2m") ? (float) jSONObjectOptJSONObject.optDouble("temperature_2m", Double.NaN) : Float.NaN, readingMs377 > 0 ? readingMs377 : System.currentTimeMillis());
                         httpsURLConnection.disconnect();
                         return snapshot;
                     }
@@ -265,6 +344,48 @@ public final class SkyWeather {
         } catch (Throwable th5) {
             httpsURLConnection.disconnect();
             throw th5;
+        }
+    }
+
+    // 3.377: drizzle codes with zero
+    // precipitation are not rain now.
+    static int conditionForCode377(int code,
+            int cloud, float precipMm) {
+        if ((code == 51 || code == 53
+                || code == 55 || code == 56
+                || code == 57)
+                && precipMm <= 0f) {
+            return cloud >= 85 ? 3
+                    : cloud >= 35 ? 2 : 1;
+        }
+        return conditionForCode(code, cloud);
+    }
+
+    private static long parseCurrentTime377(
+            JSONObject root, JSONObject current) {
+        try {
+            String time = current.optString(
+                    "time", "");
+            if (time.isEmpty()) {
+                return 0L;
+            }
+            long offsetSec = root.optLong(
+                    "utc_offset_seconds", 0L);
+            java.text.SimpleDateFormat fmt =
+                    new java.text.SimpleDateFormat(
+                            "yyyy-MM-dd'T'HH:mm",
+                            Locale.US);
+            fmt.setTimeZone(java.util.TimeZone
+                    .getTimeZone("UTC"));
+            java.util.Date parsed =
+                    fmt.parse(time);
+            if (parsed == null) {
+                return 0L;
+            }
+            return parsed.getTime()
+                    - offsetSec * 1000L;
+        } catch (Throwable th) {
+            return 0L;
         }
     }
 
@@ -323,7 +444,7 @@ public final class SkyWeather {
             }
             int i = sharedPreferences.getInt("code", -1);
             int i2 = sharedPreferences.getInt("cloud", -1);
-            return new Snapshot(conditionForCode(i, i2), i, i2, sharedPreferences.getFloat("precip", SkyCycle.ICE_SOLID_C), sharedPreferences.getFloat("wind", SkyCycle.ICE_SOLID_C), sharedPreferences.getFloat("tempC", Float.NaN), j);
+            return new Snapshot(conditionForCode377(i, i2, sharedPreferences.getFloat("precip", SkyCycle.ICE_SOLID_C)), i, i2, sharedPreferences.getFloat("precip", SkyCycle.ICE_SOLID_C), sharedPreferences.getFloat("wind", SkyCycle.ICE_SOLID_C), sharedPreferences.getFloat("tempC", Float.NaN), j);
         } catch (Throwable th) {
             return null;
         }

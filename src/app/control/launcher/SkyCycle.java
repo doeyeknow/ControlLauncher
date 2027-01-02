@@ -439,7 +439,18 @@ public final class SkyCycle {
         // 3.323 parity: single drawScene flow as shipped 3.321;
         // jadx duplicated the scene and inverted cache roads.
         i3 = iMix2;
-        z4 = intro == null && ((long) i) * ((long) i2) >= 500000;
+        // 3.375: a Homescreen Theme replaces the
+        // whole scene and animates, so it must not
+        // go through the static layer cache.
+        // 3.376: Taos reverts to its exact
+        // pre-3.375 scene (mountains, Taos
+        // Pueblo landmark, lake, shore) --
+        // only taos_pueblo bypasses the
+        // whole-scene animated theme.
+        boolean themed375 = str != null
+                && !"taos_pueblo".equals(str)
+                && SkyLandmark.kindFor375(str) != 0;
+        z4 = !themed375 && intro == null && ((long) i) * ((long) i2) >= 500000;
         if (z4) {
             i4 = quantize(iMix);
             iQuantize = quantize(i3);
@@ -488,6 +499,14 @@ public final class SkyCycle {
             canvas2.drawBitmap(midCache, f3, f3, paint);
             levels4 = levels4;
             f4 = f4;
+        } else if (themed375) {
+            // Whole-scene animated theme; j2 is the
+            // unlock/preview budget clock, so it
+            // plays and freezes with that budget.
+            ThemeScene375.draw(canvas, i, i2, f15,
+                    fSkyDarkness, i9, f12, str, j2,
+                    fWindFactor, levels4.battery,
+                    levels4.charging, fClamp01);
         } else {
             if (intro == null) {
                 fClamp04 = 1.0f;
@@ -522,15 +541,17 @@ public final class SkyCycle {
         if (z) {
             drawHourArc(canvas, i, i2, f16, f4, z5, calendar.get(11), fSkyDarkness);
         }
-        drawLakeDynamic(canvas, i, i2, f15, iQuantize, fSkyDarkness, fArrArcPos[0], fClamp03, z5, fMoonIllumination * (1.0f - f12), i5, j2, fWindFactor, f12, levels2.ripples);
-        if (intro == null) {
-            fClamp05 = 1.0f;
-        } else {
-            fClamp05 = clamp01(intro.grassT);
-        }
-        drawShoreDressing(canvas, i, i2, f15, fSkyDarkness, j2, fWindFactor, z2, fClamp01, fClamp05, f12, i9, levels2.trees, levels2.flowers, levels2.battery, levels2.charging);
-        if (z2) {
-            drawWildlife(canvas, i, i2, f15, fSkyDarkness, z5, j2, f12, levels2.wildlife);
+        if (!themed375) {
+            drawLakeDynamic(canvas, i, i2, f15, iQuantize, fSkyDarkness, fArrArcPos[0], fClamp03, z5, fMoonIllumination * (1.0f - f12), i5, j2, fWindFactor, f12, levels2.ripples);
+            if (intro == null) {
+                fClamp05 = 1.0f;
+            } else {
+                fClamp05 = clamp01(intro.grassT);
+            }
+            drawShoreDressing(canvas, i, i2, f15, fSkyDarkness, j2, fWindFactor, z2, fClamp01, fClamp05, f12, i9, levels2.trees, levels2.flowers, levels2.battery, levels2.charging);
+            if (z2) {
+                drawWildlife(canvas, i, i2, f15, fSkyDarkness, z5, j2, f12, levels2.wildlife);
+            }
         }
         i6 = i5;
         if (i6 == 5 || i6 == 7) {
@@ -1513,10 +1534,36 @@ public final class SkyCycle {
         canvas.restore();
     }
 
+    // 3.366 (Tim): mountains redrawn every
+    // reboot -- procedural seed from boot
+    // epoch (wall clock minus uptime), so
+    // the ridge/pines are consistent all
+    // boot (even across process restarts)
+    // and different after each reboot.
+    private static volatile long bootSeed366;
+    public static long bootSeed366() {
+        long seed = bootSeed366;
+        if (seed == 0L) {
+            long bootMs = System.currentTimeMillis()
+                    - android.os.SystemClock
+                            .elapsedRealtime();
+            seed = bootMs / 1000L;
+            if (seed == 0L) seed = 366L;
+            bootSeed366 = seed;
+        }
+        return seed;
+    }
+    public static String mountainMarker366() {
+        return "mountains-boot-seed-3.366 seed="
+                + bootSeed366();
+    }
+
     private static float ridge(float f, int i) {
         double d = f;
         double d2 = i;
-        return (float) Math.max(0.05d, Math.min(1.0d, (Math.sin((9.1d * d) + (1.7d * d2)) * 0.26d) + 0.52d + (Math.sin((21.7d * d) + (4.3d * d2)) * 0.15d) + (Math.sin((d * 43.9d) + (d2 * 8.1d)) * 0.07d)));
+        double ph = (bootSeed366() % 6283L)
+                / 1000.0d;
+        return (float) Math.max(0.05d, Math.min(1.0d, (Math.sin((9.1d * d) + (1.7d * d2) + ph) * 0.26d) + 0.52d + (Math.sin((21.7d * d) + (4.3d * d2) + ph * 1.7d) * 0.15d) + (Math.sin((d * 43.9d) + (d2 * 8.1d) + ph * 2.9d) * 0.07d)));
     }
 
     private static float windFactor(SkyWeather.Snapshot snapshot) {
@@ -1622,7 +1669,7 @@ public final class SkyCycle {
             int i9 = z3 ? 30 : 22;
             int i10 = 0;
             while (i10 < i9) {
-                int i11 = (i10 * 3) + (z3 ? 0 : 500);
+                int i11 = (i10 * 3) + (z3 ? 0 : 500) + (int) (bootSeed366() % 997L);
                 float fHash01 = hash01(i11, 201);
                 float fHash02 = (hash01(i11, 202) * 0.75f) + 0.25f;
                 float fRidge2 = f - (ridge(fHash01, z3 ? 3 : 7) * f6);
@@ -1634,7 +1681,7 @@ public final class SkyCycle {
             if (!z3) {
                 int i12 = 0;
                 while (i12 < 9) {
-                    int i13 = (i12 * 7) + 900;
+                    int i13 = (i12 * 7) + 900 + (int) (bootSeed366() % 991L);
                     int i14 = iMix2;
                     drawPine(canvas, ((hash01(i13, 205) * 0.94f) + 0.03f) * f8, f + (f18 * 0.004f), f18 * 0.055f * ((hash01(i13, 206) * 0.6f) + 0.75f), z ? ((float) Math.sin((((((double) f3) * 1.1d) + 0.7d) * d) + (((double) hash01(i13, 207)) * 6.28d))) * 0.034f * f3 * gust(d) : ICE_SOLID_C, withAlpha(i14, 0.97f), paint);
                     i12++;
@@ -2092,7 +2139,7 @@ public final class SkyCycle {
         while (i25 < 48) {
             float f43 = i15;
             float fHash07 = hash01(i25, 331) * f43;
-            float fHash08 = ((hash01(i25, 332) * 0.065f) + f13) * f18 * ((1.25f * f4) + 0.38f) * f5 * ((f10 * f13) + 1.0f);
+            float fHash08 = ((hash01(i25, 332) * 0.065f) + f13) * f18 * ((1.12f * f4) + 0.18f) /* 3.348 battery-grass scale: low battery clearly short, full tall */ * f5 * ((f10 * f13) + 1.0f);
             int i26 = i24;
             while (i26 < 6) {
                 float f44 = (i26 - (5 / 2.0f)) * f43 * 0.006f;

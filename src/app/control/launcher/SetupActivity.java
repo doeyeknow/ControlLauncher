@@ -246,6 +246,9 @@ public class SetupActivity extends ThemedActivity {
 
     private void finishSetup() {
         Prefs.get(this).edit().putBoolean(Prefs.KEY_FIRSTRUN_DONE, true).remove("setup_step").apply();
+        // 3.389: account creation claims its 5-digit
+        // Control number by default, no extra tap.
+        NumberMigration389.ensureFiveDigit(this);
         finish();
     }
 

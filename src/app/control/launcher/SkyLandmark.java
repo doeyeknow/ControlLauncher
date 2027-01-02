@@ -24,6 +24,9 @@ public final class SkyLandmark {
     private static final int K_ADOBE = 1;
     private static final int K_ARCH = 7;
     private static final int K_BAYOU = 20;
+    private static final int K_ARCHES = 21;
+    public static final String MARKER_371 =
+            "themes-detailed-distinct-3.371";
     private static final int K_CANYON = 18;
     private static final int K_FOREST = 16;
     private static final int K_GEYSER = 13;
@@ -70,18 +73,18 @@ public final class SkyLandmark {
         Double dValueOf13 = Double.valueOf(33.45d);
         Double dValueOf14 = Double.valueOf(-112.07d);
         Double dValueOf15 = Double.valueOf(70.0d);
-        Object[] objArr7 = {"phoenix", "Sonoran saguaros", 4, dValueOf13, dValueOf14, dValueOf15};
+        Object[] objArr7 = {"phoenix", "Phoenix Sonoran saguaros", 4, dValueOf13, dValueOf14, dValueOf15};
         Double dValueOf16 = Double.valueOf(32.22d);
         Double dValueOf17 = Double.valueOf(-110.97d);
         Double dValueOf18 = Double.valueOf(60.0d);
-        Object[] objArr8 = {"tucson", "Sonoran saguaros", 4, dValueOf16, dValueOf17, dValueOf18};
+        Object[] objArr8 = {"tucson", "Tucson Sonoran saguaros", 4, dValueOf16, dValueOf17, dValueOf18};
         Object[] objArr9 = {"las_vegas", "Las Vegas skyline", 6, Double.valueOf(36.17d), Double.valueOf(-115.14d), dValueOf6};
         Object[] objArr10 = {"denver", "Denver & the Front Range", 15, Double.valueOf(39.74d), Double.valueOf(-104.99d), dValueOf18};
         Object[] objArr11 = {"salt_lake", "Wasatch peaks", 15, Double.valueOf(40.76d), Double.valueOf(-111.89d), dValueOf18};
         Object[] objArr12 = {"yellowstone", "Yellowstone geyser", 13, Double.valueOf(44.46d), Double.valueOf(-110.83d), Double.valueOf(120.0d)};
         Object[] objArr13 = {"yosemite", "Yosemite Half Dome", 14, Double.valueOf(37.75d), Double.valueOf(-119.59d), dValueOf9};
         Object[] objArr14 = {"zion", "Zion cliffs", 18, Double.valueOf(37.3d), Double.valueOf(-113.03d), dValueOf15};
-        Object[] objArr15 = {"arches", "Arches red rock", 3, Double.valueOf(38.72d), Double.valueOf(-109.59d), Double.valueOf(80.0d)};
+        Object[] objArr15 = {"arches", "Delicate Arch — Arches desert", 21, Double.valueOf(38.72d), Double.valueOf(-109.59d), Double.valueOf(80.0d)};
         Object[] objArr16 = {"san_francisco", "Golden Gate Bridge", 10, Double.valueOf(37.82d), Double.valueOf(-122.48d), dValueOf6};
         Object[] objArr17 = {"seattle", "Seattle Space Needle", 9, Double.valueOf(47.62d), Double.valueOf(-122.35d), dValueOf6};
         Object[] objArr18 = {"portland", "Cascade peaks & pines", 15, Double.valueOf(45.52d), Double.valueOf(-122.68d), dValueOf18};
@@ -90,12 +93,31 @@ public final class SkyLandmark {
         Double dValueOf20 = Double.valueOf(-117.16d);
         Double dValueOf21 = Double.valueOf(50.0d);
         CATALOG = new Object[][]{objArr, objArr2, objArr3, new Object[]{"albuquerque", "Sandia Mountains", 15, dValueOf4, dValueOf5, dValueOf6}, objArr4, objArr5, objArr6, objArr7, objArr8, objArr9, objArr10, objArr11, objArr12, objArr13, objArr14, objArr15, objArr16, objArr17, objArr18, objArr19, new Object[]{"san_diego", "San Diego coast palms", 11, dValueOf19, dValueOf20, dValueOf21}, new Object[]{"honolulu", "Hawai'i palms & volcano", 12, Double.valueOf(21.31d), Double.valueOf(-157.86d), dValueOf9}, new Object[]{"anchorage", "Denali & Alaska peaks", 15, Double.valueOf(61.22d), Double.valueOf(-149.9d), Double.valueOf(160.0d)}, new Object[]{"new_york", "Statue of Liberty", 19, Double.valueOf(40.69d), Double.valueOf(-74.04d), dValueOf6}, new Object[]{"washington_dc", "Washington Monument", 8, Double.valueOf(38.89d), Double.valueOf(-77.04d), dValueOf21}, new Object[]{"chicago", "Chicago skyline", 6, Double.valueOf(41.88d), Double.valueOf(-87.63d), dValueOf6}, new Object[]{"st_louis", "Gateway Arch", 7, Double.valueOf(38.62d), Double.valueOf(-90.18d), dValueOf6}, new Object[]{"nashville", "Nashville skyline", 6, Double.valueOf(36.16d), Double.valueOf(-86.78d), dValueOf21}, new Object[]{"new_orleans", "Bayou oaks", 20, Double.valueOf(29.95d), Double.valueOf(-90.07d), dValueOf18}, new Object[]{"miami", "Miami palms & skyline", 11, Double.valueOf(25.76d), Double.valueOf(-80.19d), dValueOf6}, new Object[]{"austin", "Austin skyline", 6, Double.valueOf(30.27d), Double.valueOf(-97.74d), dValueOf21}, new Object[]{"dallas", "Dallas skyline", 6, Double.valueOf(32.78d), Double.valueOf(-96.8d), dValueOf6}, new Object[]{"houston", "Houston skyline", 6, Double.valueOf(29.76d), Double.valueOf(-95.37d), dValueOf6}, new Object[]{"atlanta", "Atlanta skyline & pines", 6, Double.valueOf(33.75d), Double.valueOf(-84.39d), dValueOf6}, new Object[]{"boston", "Boston harbor skyline", 6, Double.valueOf(42.36d), Double.valueOf(-71.06d), dValueOf21}, new Object[]{"maine_coast", "Maine lighthouse", 5, Double.valueOf(43.66d), Double.valueOf(-70.2d), dValueOf9}, new Object[]{"outer_banks", "Outer Banks lighthouse", 5, Double.valueOf(35.25d), Double.valueOf(-75.53d), Double.valueOf(80.0d)}, new Object[]{"great_lakes", "Great Lakes lighthouse", 5, Double.valueOf(44.76d), Double.valueOf(-85.62d), dValueOf12}, new Object[]{"key_west", "Keys palms", 11, Double.valueOf(24.56d), Double.valueOf(-81.78d), dValueOf15}};
-        BIOMES = new Object[][]{new Object[]{"biome_desert", "Desert mesa & saguaro", 4}, new Object[]{"biome_coast", "Coastal lighthouse", 5}, new Object[]{"biome_city", "City skyline", 6}, new Object[]{"biome_forest", "Forest", 16}, new Object[]{"biome_plains", "Plains barn & windmill", 17}, new Object[]{"biome_mountains", "Mountain peaks", 15}, new Object[]{"biome_palms", "Palm coast", 11}, new Object[]{"biome_adobe", "Adobe village", 1}};
+        BIOMES = new Object[][]{new Object[]{"biome_desert", "Desert mesa & saguaro", 4}, new Object[]{"biome_coast", "Coastal lighthouse", 5}, new Object[]{"biome_city", "City skyline", 6}, new Object[]{"biome_forest", "Forest", 16}, new Object[]{"biome_plains", "Plains barn & windmill", 17}, new Object[]{"biome_mountains", "Mountain peaks", 15}, new Object[]{"biome_palms", "Palm coast", 11}, new Object[]{"biome_adobe", "Adobe village", 1}, new Object[]{"biome_arches", "Arches desert", 21}, new Object[]{"biome_gorge", "Gorge bridge & river", 2}};
         resolving = new AtomicBoolean(false);
     }
 
     public static String[][] options() {
-        String[][] strArr = (String[][]) Array.newInstance((Class<?>) String.class, BIOMES.length + 1 + CATALOG.length, 2);
+        return options(null);
+    }
+
+    public static String[][] options(
+            Context context) {
+        java.util.Set<String> known371 =
+                new java.util.HashSet<>();
+        known371.add("auto");
+        for (Object[] o : BIOMES) {
+            known371.add((String) o[0]);
+        }
+        for (Object[] o : CATALOG) {
+            known371.add((String) o[0]);
+        }
+        java.util.List<ThemePack371.Entry>
+                extra371 = context == null
+                ? java.util.Collections.emptyList()
+                : ThemePack371.extraEntries(
+                        context, known371);
+        String[][] strArr = (String[][]) Array.newInstance((Class<?>) String.class, BIOMES.length + 1 + CATALOG.length + extra371.size(), 2);
         strArr[0] = new String[]{"auto", "Auto — wherever I am"};
         Object[][] objArr = BIOMES;
         int length = objArr.length;
@@ -116,6 +138,11 @@ public final class SkyLandmark {
             i3++;
             i++;
         }
+        for (ThemePack371.Entry e371 : extra371) {
+            strArr[i] = new String[]{e371.id,
+                    e371.label};
+            i++;
+        }
         return strArr;
     }
 
@@ -133,7 +160,23 @@ public final class SkyLandmark {
                 return (String) objArr2[1];
             }
         }
-        return "";
+        ThemePack371.Entry e371 =
+                ThemePack371.entry(
+                        lastContext371, str);
+        return e371 == null ? "" : e371.label;
+    }
+
+    private static volatile Context
+            lastContext371;
+
+    public static final String MARKER_375 =
+            "themes-animated-whole-scene-3.375";
+
+    public static final String MARKER_376 =
+            "taos-scene-revert-pre375-3.376";
+
+    public static int kindFor375(String str) {
+        return kindFor(str);
     }
 
     private static int kindFor(String str) {
@@ -150,10 +193,17 @@ public final class SkyLandmark {
                 return ((Integer) objArr2[2]).intValue();
             }
         }
-        return 0;
+        ThemePack371.Entry e371 =
+                ThemePack371.entry(
+                        lastContext371, str);
+        return e371 == null ? 0 : e371.kind;
     }
 
     public static String currentId(Context context) {
+        if (context != null) {
+            lastContext371 =
+                    context.getApplicationContext();
+        }
         if (context == null || !Backgrounds.landmarkEnabled(context)) {
             return null;
         }
@@ -196,6 +246,11 @@ public final class SkyLandmark {
 
     public static void pollOnUnlock(Context context, final Runnable runnable) {
         Location locationLastKnown;
+        if (context != null) {
+            lastContext371 =
+                    context.getApplicationContext();
+            ThemePack371.maybeFetch(context);
+        }
         if (context == null || !Backgrounds.landmarkEnabled(context) || !"auto".equals(Backgrounds.landmarkOverride(context)) || (locationLastKnown = lastKnown(context)) == null) {
             return;
         }
@@ -428,6 +483,473 @@ public final class SkyLandmark {
                 break;
             case 20:
                 drawBayou(canvas, paint, f5, f7, f8, iShade5, iShade4, f2);
+                break;
+            case 21:
+                drawArches371(canvas, paint, f5, f7, f8, iShade3, iShade, f2);
+                break;
+        }
+        drawDetail371(canvas, paint, f5, f7, f8,
+                iKindFor, str, f2);
+    }
+
+
+    // ---- 3.371 detailed distinct themes ----
+    // Every Themes entry gets its own detail
+    // layer over its kind drawing: seeded
+    // foreground (birds/rocks/tufts), plus
+    // id-specific landmarks, Palm beach +
+    // ocean waves, Gorge flowing river (not
+    // lake), Arches desert, city road with
+    // traffic + lights in the foreground.
+    private static int seed371(String str) {
+        int h = str == null ? 7 : str.hashCode();
+        return (h ^ (h >>> 16)) & 0x7fffffff;
+    }
+
+    private static float rnd371(int seed, int i) {
+        long j = (seed * 2654435761L)
+                + (i * 40503L);
+        return ((j >>> 20) % 1000) / 1000f;
+    }
+
+    private static void drawArches371(Canvas c,
+            Paint p, float cx, float base,
+            float u, int rock, int dark,
+            float night) {
+        // distant mesas + desert floor
+        drawMesa(c, p, cx - 9f * u, base,
+                u * 0.55f, tone(rock, 0.8f),
+                dark, night);
+        // Delicate Arch: thick curved span
+        p.setColor(rock);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeWidth(2.6f * u);
+        Path arch = new Path();
+        arch.moveTo(cx - 6.5f * u, base);
+        arch.quadTo(cx - 6.8f * u,
+                base - 10.5f * u, cx - 1f * u,
+                base - 11.5f * u);
+        arch.quadTo(cx + 5.5f * u,
+                base - 12f * u, cx + 6.2f * u,
+                base - 6f * u);
+        arch.lineTo(cx + 6.8f * u, base);
+        c.drawPath(arch, p);
+        p.setStrokeWidth(0.5f * u);
+        p.setColor(tone(rock, 1.25f));
+        Path rim = new Path();
+        rim.moveTo(cx - 6.5f * u, base - 1f * u);
+        rim.quadTo(cx - 6.6f * u,
+                base - 11f * u, cx - 1f * u,
+                base - 12.6f * u);
+        rim.quadTo(cx + 5.5f * u,
+                base - 13f * u, cx + 6.4f * u,
+                base - 6.5f * u);
+        c.drawPath(rim, p);
+        p.setStyle(Paint.Style.FILL);
+        // strata bands on the legs
+        for (int i = 1; i <= 4; i++) {
+            rect(c, p, tone(rock, 0.75f),
+                    cx - 7.6f * u,
+                    base - i * 2.2f * u,
+                    2.2f * u, 0.35f * u);
+            rect(c, p, tone(rock, 0.75f),
+                    cx + 5.6f * u,
+                    base - i * 1.5f * u,
+                    2.2f * u, 0.35f * u);
+        }
+        // balanced rock + shrubs + stones
+        c.drawOval(cx + 9f * u, base - 5.2f * u,
+                cx + 12.4f * u, base - 3.4f * u, p);
+        tri(c, p, tone(rock, 0.85f),
+                cx + 9.8f * u, base,
+                cx + 11.6f * u, base,
+                cx + 10.7f * u, base - 3.6f * u);
+        texture(c, p, tone(rock, 0.7f),
+                cx - 14f * u, base - 1.2f * u,
+                28f * u, 1.2f * u, 16, u);
+    }
+
+    private static void drawDetail371(Canvas c,
+            Paint p, float cx, float base,
+            float u, int kind, String id,
+            float night) {
+        int seed = seed371(id);
+        ThemePack371.Entry pack371 =
+                ThemePack371.entry(
+                        lastContext371, id);
+        if (pack371 != null
+                && pack371.seed != 0) {
+            seed = pack371.seed;
+            if (pack371.accent != 0) {
+                rect(c, p, shade(
+                        pack371.accent, night),
+                        cx - 15f * u,
+                        base + 2.9f * u, 30f * u,
+                        0.35f * u);
+            }
+        }
+        long now = System.currentTimeMillis();
+        float phase = (now % 4000L) / 4000f;
+        int sand = shade(-3384556, night);
+        int ocean = shade(-14145592, night);
+        int foam = shade(-986896, night);
+        int green = shade(-14793168, night);
+        // seeded birds
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        for (int i = 0; i < 3; i++) {
+            float bx = cx + (rnd371(seed, i)
+                    * 24f - 12f) * u;
+            float by = base - (11f
+                    + rnd371(seed, i + 9) * 4f) * u;
+            float w = (0.7f
+                    + rnd371(seed, i + 20) * 0.5f) * u;
+            line(c, p, shade(-11184811, night),
+                    bx - w, by, bx, by - 0.35f * u,
+                    0.16f * u);
+            line(c, p, shade(-11184811, night),
+                    bx, by - 0.35f * u, bx + w, by,
+                    0.16f * u);
+        }
+        // seeded foreground rocks/tufts
+        for (int i = 0; i < 7; i++) {
+            float gx = cx + (rnd371(seed, i + 40)
+                    * 30f - 15f) * u;
+            if (i % 2 == 0) {
+                p.setColor(shade(-10197916, night));
+                p.setStyle(Paint.Style.FILL);
+                c.drawOval(gx, base - 0.45f * u,
+                        gx + 1.1f * u, base, p);
+            } else {
+                line(c, p, green, gx, base,
+                        gx - 0.3f * u,
+                        base - 0.9f * u, 0.14f * u);
+                line(c, p, green, gx, base,
+                        gx + 0.3f * u,
+                        base - 1f * u, 0.14f * u);
+            }
+        }
+        if (kind == 11) {
+            // Palm coast: sand beach in front,
+            // ocean with moving wave foam.
+            p.setColor(sand);
+            p.setStyle(Paint.Style.FILL);
+            c.drawOval(cx - 16f * u, base - 0.7f * u,
+                    cx + 16f * u, base + 1.1f * u, p);
+            rect(c, p, ocean, cx - 17f * u,
+                    base + 0.55f * u, 34f * u,
+                    2.3f * u);
+            for (int r = 0; r < 3; r++) {
+                float wy = base + (0.85f + r * 0.75f
+                        + phase * 0.5f) * u;
+                p.setColor(foam);
+                p.setAlpha(200 - r * 45);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(0.28f * u);
+                Path wave = new Path();
+                for (int x = 0; x <= 16; x++) {
+                    float wx = cx + (x * 2f - 16f) * u;
+                    float yy = wy + (float) Math.sin(
+                            x * 1.4 + phase * 6.28
+                                    + r) * 0.22f * u;
+                    if (x == 0) wave.moveTo(wx, yy);
+                    else wave.lineTo(wx, yy);
+                }
+                c.drawPath(wave, p);
+            }
+            p.setAlpha(255);
+            // shells + starfish dots on sand
+            for (int i = 0; i < 6; i++) {
+                p.setColor(i % 2 == 0 ? foam
+                        : shade(-33825, night));
+                p.setStyle(Paint.Style.FILL);
+                c.drawCircle(cx + (rnd371(seed, i + 60)
+                        * 26f - 13f) * u,
+                        base + 0.25f * u, 0.22f * u, p);
+            }
+        }
+        if (kind == 2) {
+            // Gorge: flowing river at the
+            // bottom (not the lake), rapids
+            // dashes moving downstream.
+            p.setColor(ocean);
+            p.setStyle(Paint.Style.FILL);
+            Path river = new Path();
+            river.moveTo(cx - 3.6f * u, base);
+            river.quadTo(cx - 1f * u,
+                    base - 1.6f * u, cx + 1.5f * u,
+                    base - 1.2f * u);
+            river.quadTo(cx + 3.4f * u,
+                    base - 0.9f * u, cx + 3.8f * u,
+                    base);
+            river.close();
+            c.drawPath(river, p);
+            for (int i = 0; i < 5; i++) {
+                float t = (phase + i / 5f) % 1f;
+                float rx = cx + (t * 6.4f - 3.2f) * u;
+                float ry = base - (0.35f
+                        + (float) Math.sin(t * 3.14)
+                                * 0.8f) * u;
+                line(c, p, foam, rx, ry,
+                        rx + 0.9f * u, ry + 0.12f * u,
+                        0.22f * u);
+            }
+            // cottonwoods on the banks
+            for (int i = 0; i < 4; i++) {
+                float tx = cx + (i * 2.6f - 4f) * u;
+                p.setColor(green);
+                p.setStyle(Paint.Style.FILL);
+                c.drawCircle(tx, base - 1.7f * u,
+                        0.85f * u, p);
+            }
+        }
+        if (kind == 6 || kind == 9
+                || "las_vegas".equals(id)
+                || "denver".equals(id)) {
+            // City foreground: road, moving
+            // traffic with headlights, street
+            // lights.
+            rect(c, p, shade(-14540254, night),
+                    cx - 17f * u, base + 0.3f * u,
+                    34f * u, 2.1f * u);
+            for (int i = 0; i < 8; i++) {
+                float dx = cx + (i * 4.4f - 15.5f
+                        + phase * 4.4f) * u;
+                if (dx > cx + 16f * u) dx -= 35f * u;
+                rect(c, p, foam, dx,
+                        base + 1.25f * u, 1.7f * u,
+                        0.22f * u);
+            }
+            int[] carColors = {-65536, -16776961,
+                    -256, -16711936, -65281};
+            for (int i = 0; i < 3; i++) {
+                float dir = i % 2 == 0 ? 1f : -1f;
+                float t = (phase * (0.7f + i * 0.23f)
+                        + i / 3f) % 1f;
+                float carX = cx + dir
+                        * (t * 34f - 17f) * u;
+                float carY = base + (i % 2 == 0
+                        ? 0.55f : 1.65f) * u;
+                rect(c, p, shade(carColors[
+                        (seed + i) % carColors.length],
+                        night), carX, carY,
+                        2.4f * u, 0.62f * u);
+                rect(c, p, shade(-11184811, night),
+                        carX + 0.5f * u,
+                        carY - 0.42f * u, 1.3f * u,
+                        0.45f * u);
+                p.setColor(-5720);
+                p.setStyle(Paint.Style.FILL);
+                c.drawCircle(carX + (dir > 0
+                        ? 2.5f : -0.1f) * u,
+                        carY + 0.35f * u, 0.2f * u, p);
+                if (night > 0.25f) {
+                    p.setAlpha(70);
+                    c.drawCircle(carX + (dir > 0
+                            ? 2.9f : -0.5f) * u,
+                            carY + 0.35f * u,
+                            0.65f * u, p);
+                    p.setAlpha(255);
+                }
+            }
+            for (int i = 0; i < 4; i++) {
+                float lx = cx + (i * 9f - 13.5f) * u;
+                line(c, p, shade(-11184811, night),
+                        lx, base + 0.3f * u, lx,
+                        base - 2.6f * u, 0.18f * u);
+                p.setColor(-5720);
+                p.setStyle(Paint.Style.FILL);
+                c.drawCircle(lx, base - 2.75f * u,
+                        0.3f * u, p);
+                if (night > 0.25f) {
+                    p.setAlpha(55);
+                    c.drawCircle(lx, base - 2.75f * u,
+                            1.1f * u, p);
+                    p.setAlpha(255);
+                }
+            }
+        }
+        // id-specific landmark detail
+        if (id == null) return;
+        int ink = shade(-11184811, night);
+        switch (id) {
+            case "las_vegas": // Stratosphere + neon
+                line(c, p, ink, cx + 11f * u, base,
+                        cx + 11f * u, base - 11f * u,
+                        0.5f * u);
+                p.setColor(shade(-65281, night));
+                p.setStyle(Paint.Style.FILL);
+                c.drawOval(cx + 9.8f * u,
+                        base - 12.2f * u, cx + 12.2f * u,
+                        base - 10.8f * u, p);
+                rect(c, p, shade(-16776961, night),
+                        cx - 13f * u, base - 4.5f * u,
+                        3.4f * u, 1.6f * u);
+                break;
+            case "denver": // skyline before peaks
+                drawSkyline(c, p, cx, base, u * 0.7f,
+                        shade(-14011320, night), night);
+                break;
+            case "salt_lake": // temple spires
+                for (int i = 0; i < 3; i++) {
+                    float tx = cx + (i * 2.6f - 2.6f) * u;
+                    tri(c, p, shade(-986896, night),
+                            tx - 0.8f * u, base - 3f * u,
+                            tx + 0.8f * u, base - 3f * u,
+                            tx, base - 7.5f * u);
+                }
+                break;
+            case "sedona": // cathedral spires
+                for (int i = 0; i < 4; i++) {
+                    float tx = cx + (i * 3.4f - 5f) * u;
+                    tri(c, p, shade(-4958931, night),
+                            tx - 1.1f * u, base,
+                            tx + 1.1f * u, base, tx,
+                            base - (6f + (i % 2) * 2.5f) * u);
+                }
+                break;
+            case "santa_fe": // church twin towers
+                rect(c, p, shade(-7704747, night),
+                        cx - 4.6f * u, base - 6f * u,
+                        1.8f * u, 6f * u);
+                rect(c, p, shade(-7704747, night),
+                        cx + 2.8f * u, base - 6f * u,
+                        1.8f * u, 6f * u);
+                break;
+            case "taos_pueblo": // ladders
+                for (int i = 0; i < 3; i++) {
+                    float lx = cx + (i * 5f - 5f) * u;
+                    line(c, p, ink, lx, base, lx,
+                            base - 5f * u, 0.2f * u);
+                    line(c, p, ink, lx + 0.8f * u,
+                            base, lx + 0.8f * u,
+                            base - 5f * u, 0.2f * u);
+                    for (int r = 1; r < 5; r++) {
+                        line(c, p, ink, lx,
+                                base - r * u,
+                                lx + 0.8f * u,
+                                base - r * u, 0.14f * u);
+                    }
+                }
+                break;
+            case "albuquerque": // tram line
+                line(c, p, ink, cx - 14f * u,
+                        base - 2f * u, cx + 12f * u,
+                        base - 10f * u, 0.16f * u);
+                rect(c, p, shade(-65536, night),
+                        cx + (phase * 20f - 10f) * u,
+                        base - (5.5f + phase * 3f) * u,
+                        1.6f * u, 1.1f * u);
+                break;
+            case "grand_canyon":
+            case "zion": // strata bands
+                for (int i = 1; i <= 4; i++) {
+                    rect(c, p, shade(i % 2 == 0
+                            ? -3384556 : -4958931,
+                            night), cx - 15f * u,
+                            base - i * 1.7f * u,
+                            30f * u, 0.4f * u);
+                }
+                break;
+            case "monument_valley": // lone butte
+                tri(c, p, shade(-4958931, night),
+                        cx + 8f * u, base, cx + 14f * u,
+                        base, cx + 11f * u,
+                        base - 8f * u);
+                break;
+            case "chicago": // bean
+                p.setColor(shade(-986896, night));
+                p.setStyle(Paint.Style.FILL);
+                c.drawOval(cx + 8f * u, base - 3f * u,
+                        cx + 12.5f * u, base - 0.6f * u, p);
+                break;
+            case "nashville": // batman towers
+                tri(c, p, ink, cx - 2f * u,
+                        base - 8f * u, cx - 0.8f * u,
+                        base - 8f * u, cx - 1.4f * u,
+                        base - 11f * u);
+                tri(c, p, ink, cx + 0.8f * u,
+                        base - 8f * u, cx + 2f * u,
+                        base - 8f * u, cx + 1.4f * u,
+                        base - 11f * u);
+                break;
+            case "austin": // capitol dome
+                p.setColor(shade(-3384556, night));
+                p.setStyle(Paint.Style.FILL);
+                c.drawArc(cx - 2.4f * u, base - 8f * u,
+                        cx + 2.4f * u, base - 3.5f * u,
+                        180, 180, true, p);
+                break;
+            case "dallas": // reunion ball
+                p.setColor(shade(-16776961, night));
+                p.setStyle(Paint.Style.FILL);
+                c.drawCircle(cx + 9f * u,
+                        base - 8.5f * u, 1.5f * u, p);
+                line(c, p, ink, cx + 9f * u, base,
+                        cx + 9f * u, base - 7f * u,
+                        0.4f * u);
+                break;
+            case "boston":
+            case "san_diego": // sailboat
+                tri(c, p, foam, cx + 9f * u,
+                        base + 0.4f * u, cx + 9f * u,
+                        base - 3.4f * u, cx + 11.6f * u,
+                        base + 0.4f * u);
+                rect(c, p, shade(-65536, night),
+                        cx + 8.2f * u, base + 0.4f * u,
+                        4f * u, 0.6f * u);
+                break;
+            case "miami": // art-deco stripes
+                for (int i = 0; i < 3; i++) {
+                    rect(c, p, shade(i % 2 == 0
+                            ? -65281 : -16776961, night),
+                            cx + (i * 3f - 12f) * u,
+                            base - 4.5f * u, 2f * u,
+                            4.5f * u);
+                }
+                break;
+            case "key_west": // buoy
+                tri(c, p, shade(-65536, night),
+                        cx + 10f * u, base,
+                        cx + 12.6f * u, base,
+                        cx + 11.3f * u, base - 3.6f * u);
+                break;
+            case "honolulu": // rainbow
+                int[] rb = {-65536, -26368, -256,
+                        -16711936, -16776961};
+                p.setStyle(Paint.Style.STROKE);
+                for (int i = 0; i < rb.length; i++) {
+                    p.setColor(shade(rb[i], night));
+                    p.setAlpha(150);
+                    p.setStrokeWidth(0.45f * u);
+                    c.drawArc(cx - (10f - i * 0.6f) * u,
+                            base - (10f - i * 0.6f) * u,
+                            cx + (10f - i * 0.6f) * u,
+                            base + (2f - i * 0.6f) * u,
+                            180, 180, false, p);
+                }
+                p.setAlpha(255);
+                p.setStyle(Paint.Style.FILL);
+                break;
+            case "new_orleans": // streetcar
+                rect(c, p, shade(-16711936, night),
+                        cx + (phase * 24f - 12f) * u,
+                        base - 1.8f * u, 4.4f * u,
+                        1.7f * u);
+                break;
+            case "portland": // bridge
+                line(c, p, ink, cx - 15f * u,
+                        base - 3f * u, cx + 15f * u,
+                        base - 3f * u, 0.4f * u);
+                line(c, p, ink, cx - 8f * u, base,
+                        cx - 8f * u, base - 6f * u,
+                        0.4f * u);
+                line(c, p, ink, cx + 8f * u, base,
+                        cx + 8f * u, base - 6f * u,
+                        0.4f * u);
+                break;
+            default:
                 break;
         }
     }

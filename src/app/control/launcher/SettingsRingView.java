@@ -357,6 +357,13 @@ public class SettingsRingView extends View implements RingVolumeKeys.Handler {
 
     @Override // android.view.View
     public boolean onTouchEvent(MotionEvent motionEvent) {
+        if (motionEvent.getActionMasked()
+                        == MotionEvent.ACTION_DOWN
+                || motionEvent.getActionMasked()
+                        == MotionEvent.ACTION_UP) {
+            RingZoom.resetPressureTouch373(
+                    this, "settings-ring");
+        }
         if (this.items.isEmpty()) {
             return super.onTouchEvent(motionEvent);
         }

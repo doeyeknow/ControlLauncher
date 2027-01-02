@@ -24,6 +24,9 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.Switch;
+import android.widget.Spinner;
+import android.widget.ArrayAdapter;
+import android.widget.AdapterView;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.lang.reflect.Constructor;
@@ -446,12 +449,7 @@ public final class SettingsRing {
             case "Radio":
                 return new String[][]{
                     nav("Radio survey", 7,
-                        "RadioSurveyActivity"),
-                    bool("FM radio tuner", 7,
-                        "module_fm_radio", true),
-                    nav("FM tuner & frequency "
-                        + "table", 7,
-                        "FmRadio340$Activity340")};
+                        "RadioSurveyActivity")};
             case "Default home app":
                 return new String[][]{
                     call("Make Control your home "
@@ -532,8 +530,6 @@ public final class SettingsRing {
                 return new String[][]{
                     bool("Developer mode", 28,
                         "developer_mode", false),
-                    bool("Beta decompiler", 28,
-                        "module_beta_decompiler", true),
                     call("Check for updates", 13,
                         "checkUpdates"),
                     o("Auto-update", 29,
@@ -623,6 +619,17 @@ public final class SettingsRing {
     static String[][] optionsFor(Context activity,
             String cat) {
         String[][] base = optionsFor(cat);
+        if (activity != null) {
+            java.util.List<String[]> kept =
+                    new ArrayList<>();
+            for (String[] row : base) {
+                if (!DefaultRoles395.hideOption(
+                        activity, row[0])) {
+                    kept.add(row);
+                }
+            }
+            base = kept.toArray(new String[0][]);
+        }
         if (!"Modules".equals(cat)
                 || activity == null) {
             return base;
@@ -700,7 +707,7 @@ public final class SettingsRing {
                         title.setText(cat + " · "
                                 + opt[0]);
                         showControl(activity, cat,
-                                opt, controlBox);
+                                opt, controlBox, false);
                     }
                 });
         float density = activity.getResources()
@@ -782,6 +789,9 @@ public final class SettingsRing {
         root.addView(title);
         int rows = 0;
         for (final String cat : categories()) {
+            if (optionsFor(activity, cat).length == 0) {
+                continue;
+            }
             TextView header = new TextView(
                     activity);
             header.setText(cat);
@@ -807,7 +817,7 @@ public final class SettingsRing {
                         if (box.getChildCount()
                                 == 0) {
                             showControl(activity,
-                                    cat, opt, box);
+                                    cat, opt, box, true);
                         } else {
                             box.removeAllViews();
                         }
@@ -823,7 +833,7 @@ public final class SettingsRing {
                     box.setPadding(8, 4, 8, 4);
                     try {
                         showControl(activity, cat,
-                                opt, box);
+                                opt, box, true);
                     } catch (Throwable t) {
                         box.addView(info(activity,
                                 opt[0]));
@@ -1155,6 +1165,19 @@ public final class SettingsRing {
                     o("Label size", 13, "int",
                             "label_size_pct",
                             "70", "150"),
+                    // 3.392 (Tim): icon spacing
+                    // slider, persisted, live
+                    // ring geometry (ellipse
+                    // radii; 100 = as before).
+                    o("Icon spacing", 5, "int",
+                            RingScale.KEY_SPACING392,
+                            "50", "200"),
+                    o("Keyboard height", 5, "int",
+                            "keyboard_height_pct",
+                            "60", "140"),
+                    o("Keyboard frost", 5, "int",
+                            "keyboard_frost_pct",
+                            "0", "100"),
                     // Pressure bands (3.305, Tim):
                     // ground->head range split by
                     // 5; sensitivity scales the
@@ -1188,8 +1211,47 @@ public final class SettingsRing {
                             "appPicker:favorites")};
             case "Messages & Walkie":
                 return new String[][]{
+                    o("Walkie voice bitrate", 26,
+                        "choice",
+                        WalkieAdaptive383.PREF_MODE,
+                        "auto|Auto 6kbps (longer chunks on slow "
+                        + "connection),"
+                        + "fixed12|Fixed 12kbps,"
+                        + "low6|Low 6kbps",
+                        ""),
                     nav("Message cleanup", 18,
-                            "CleanupActivity")};
+                            "CleanupActivity"),
+                    panel("SMS gateway", 18,
+                            "SmsGatewayPanel386"),
+                    o("SMS gateway mode", 18,
+                        "choice",
+                        SmsGateway386.PREF_MODE,
+                        "auto|Auto when no service,"
+                        + "always|Always via gateway,"
+                        + "off|Off (never via gateway)",
+                        ""),
+                    // 3.387 canonical forward row
+                    // (panel shows copy/status, no
+                    // duplicate control; module
+                    // toggle only in Modules).
+                    o("Gateway forward", 18,
+                        "choice",
+                        SmsGateway386.PREF_FORWARD,
+                        "replies|Replies only,"
+                        + "unmatched|Unmatched too,"
+                        + "all|All incoming",
+                        "")};
+            case "Security & Privacy":
+                // 3.392 (Tim: honeypot should
+                // have menu): real panel --
+                // Monitor / Decoys /
+                // Detections / Settings --
+                // replacing the toast-only
+                // status row. Module toggle
+                // stays only in Modules.
+                return new String[][]{
+                    panel("Honeypot", 24,
+                            "HoneypotPanel392")};
             case "Network & VPN":
                 return new String[][]{
                     nav("Traffic monitor / "
@@ -1319,6 +1381,13 @@ public final class SettingsRing {
     // Set by buildListWindow: opens the
     // Modules group (navigation rows).
     private static Runnable gotoModules307;
+    // 3.395 sticky-category-3.395
+    private static Runnable closeCategory395;
+    public static boolean closeOpenCategory395() {
+        if (closeCategory395 == null) return false;
+        closeCategory395.run();
+        return true;
+    }
     private static View modulesGroupRow307;
 
     /** Pure: canonical identity of a row:
@@ -1555,12 +1624,6 @@ public final class SettingsRing {
                         + " kiosk escape turn off"
                         + " diagnostics");
                 break;
-            case "nav:FmRadio340$Activity340":
-                sb.append(" fm radio tuner "
-                        + "frequency table band "
-                        + "155 mhz seek scan rds "
-                        + "mediatek dev fm antenna");
-                break;
             case "call:cameraDiagnostics308":
                 sb.append(" camera"
                         + " diagnostics copy"
@@ -1644,8 +1707,7 @@ public final class SettingsRing {
                         + " holographic 3d spectrum"
                         + " rainbow personal menu icons"
                         + " finder credits"
-                        + " wireframe globe icons"
-                        + " wiggle stereoscopy stereowiggle depth icon mode 3d");
+                        + " wireframe globe icons");
                 break;
             case "call:credits325":
             case "call:mapCredits317":
@@ -1801,6 +1863,9 @@ public final class SettingsRing {
         if ("label_size_pct".equals(pref)) {
             return 100;
         }
+        if (RingScale.KEY_SPACING392.equals(pref)) {
+            return RingScale.SPACING_DEFAULT392;
+        }
         if (RingZoom.KEY_PRESSURE_SENSITIVITY_305
                 .equals(pref)) {
             return RingZoom
@@ -1953,11 +2018,27 @@ public final class SettingsRing {
         slp.setMargins(0, uiDp(activity, 12f),
                 0, uiDp(activity, 4f));
         root.addView(search, slp);
+        final TextView stickyHeader395 =
+                listText(activity, "", 16f,
+                        uiColor("TEXT", Color.WHITE));
+        stickyHeader395.setPadding(uiDp(activity, 12f),
+                uiDp(activity, 10f), uiDp(activity, 12f),
+                uiDp(activity, 10f));
+        stickyHeader395.setBackground(cardBg(activity, 14f));
+        stickyHeader395.setVisibility(View.GONE);
+        root.addView(stickyHeader395,
+                new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT));
         final LinearLayout list =
                 new LinearLayout(activity);
         list.setOrientation(
                 LinearLayout.VERTICAL);
-        root.addView(list);
+        ScrollView listScroll395 = new ScrollView(activity);
+        listScroll395.addView(list);
+        root.addView(listScroll395,
+                new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         // 3.289: tilt/volume migration runs
         // here too, so the toggles below show
         // their true (reset ON) state.
@@ -1969,6 +2050,22 @@ public final class SettingsRing {
         final int[] groupGlyphs =
                 CustomIcons291.GROUP_GLYPHS;
         rebuild[0] = () -> {
+            if (openGroup[0] != null) {
+                stickyHeader395.setText("\u2039 " + openGroup[0]);
+                stickyHeader395.setVisibility(View.VISIBLE);
+                stickyHeader395.setOnClickListener(v -> {
+                    openGroup[0] = null;
+                    rebuild[0].run();
+                });
+                closeCategory395 = () -> {
+                    openGroup[0] = null;
+                    closeCategory395 = null;
+                    rebuild[0].run();
+                };
+            } else {
+                stickyHeader395.setVisibility(View.GONE);
+                closeCategory395 = null;
+            }
             list.removeAllViews();
             String q = search.getText() == null
                     ? "" : search.getText()
@@ -2309,7 +2406,8 @@ public final class SettingsRing {
         });
         rebuild[0].run();
         StartupGuard.breadcrumb(activity,
-                listWindowMarker() + " "
+                "settings-inline-panel-3.391 "
+                        + listWindowMarker() + " "
                         + MARKER_307
                         + " categories="
                         + categories().length
@@ -2486,7 +2584,7 @@ public final class SettingsRing {
             row.setOnClickListener(v -> {
                 if (box.getChildCount() == 0) {
                     showControl(activity, cat,
-                            opt, box);
+                            opt, box, true);
                 } else {
                     box.removeAllViews();
                 }
@@ -2504,7 +2602,7 @@ public final class SettingsRing {
                     uiDp(activity, 8f));
             // Reuse the real control; its label
             // duplicates the row, so drop it.
-            showControl(activity, cat, opt, box);
+            showControl(activity, cat, opt, box, true);
             if (box.getChildCount() > 0
                     && !"info".equals(kind)) {
                 box.removeViewAt(0);
@@ -2535,23 +2633,36 @@ public final class SettingsRing {
                 Context.MODE_PRIVATE);
     }
 
+    // 3.391 (Tim: Settings cutoff): inlinePanel
+    // = Finder list/full roads, whose outer
+    // ScrollView owns scrolling, so panels
+    // render full wrap height with NO nested
+    // ScrollView. Ring/overlay roads keep the
+    // bounded 420dp scroll (no outer scroller).
     private static void showControl(
             final Context activity,
             final String cat, final String[] opt,
-            LinearLayout box) {
+            LinearLayout box,
+            final boolean inlinePanel391) {
         box.removeAllViews();
         // Reused overlay box: no stale toggle
         // listener from a previous bool option.
         box.setOnClickListener(null);
         final SharedPreferences prefs =
                 prefs(activity);
+        String kind = opt[2];
         TextView label = new TextView(activity);
         label.setText(opt[0]);
         label.setTextColor(Color.WHITE);
         label.setTextSize(16f);
         label.setGravity(Gravity.CENTER);
-        box.addView(label);
-        String kind = opt[2];
+        // 3.391: inline panel row already
+        // carries the label; duplicate pill
+        // above the panel read as stray chrome.
+        if (!(inlinePanel391
+                && "panel".equals(kind))) {
+            box.addView(label);
+        }
         if ("bool".equals(kind)
                 || "boolcall".equals(kind)
                 || "filter".equals(kind)
@@ -2653,7 +2764,8 @@ public final class SettingsRing {
             val.setText(pressureSens305
                     ? pressureSensText305(
                             activity, cur)
-                    : String.valueOf(cur));
+                    : cur + (opt[3].endsWith("_pct")
+                            ? "%" : ""));
             SeekBar bar = new SeekBar(activity);
             bar.setMax(max - min);
             bar.setProgress(cur - min);
@@ -2670,9 +2782,11 @@ public final class SettingsRing {
                                             ? pressureSensText305(
                                                     activity,
                                                     v)
-                                            : String
-                                                    .valueOf(
-                                                            v));
+                                            : v + (opt[3]
+                                                    .endsWith(
+                                                            "_pct")
+                                                    ? "%"
+                                                    : ""));
                             if (fromUser) {
                                 if (pressureSens305) {
                                     RingZoom
@@ -2710,21 +2824,39 @@ public final class SettingsRing {
             View panel = buildPanel(activity,
                     opt[3]);
             if (panel != null) {
-                ScrollView scroll =
-                        new ScrollView(activity);
-                scroll.addView(panel);
-                float density = activity
-                        .getResources()
-                        .getDisplayMetrics()
-                        .density;
-                box.addView(scroll,
-                        new LinearLayout
-                                .LayoutParams(
-                                LinearLayout
+                if (inlinePanel391) {
+                    // 3.391: full height inline;
+                    // Finder outer scroll reaches
+                    // every row (Claim 5-digit
+                    // button was clipped below
+                    // the old nested 420dp box).
+                    box.addView(panel,
+                            new LinearLayout
+                                    .LayoutParams(
+                                    LinearLayout
                                         .LayoutParams
                                         .MATCH_PARENT,
-                                Math.round(420f
-                                        * density)));
+                                    LinearLayout
+                                        .LayoutParams
+                                        .WRAP_CONTENT));
+                } else {
+                    ScrollView scroll =
+                            new ScrollView(
+                                    activity);
+                    scroll.addView(panel);
+                    float density = activity
+                            .getResources()
+                            .getDisplayMetrics()
+                            .density;
+                    box.addView(scroll,
+                            new LinearLayout
+                                    .LayoutParams(
+                                    LinearLayout
+                                            .LayoutParams
+                                            .MATCH_PARENT,
+                                    Math.round(420f
+                                            * density)));
+                }
             } else {
                 // Panel failed: never a dead end
                 // (3.227 Themes restore).
@@ -2747,42 +2879,73 @@ public final class SettingsRing {
                 }
             }
         } else if ("choice".equals(kind)) {
-            String cur = prefs.getString(opt[3],
-                    "");
-            // 3.286: unset pref = first option
-            // (engine default); show its check
-            // instead of none selected.
-            if (cur.isEmpty()) {
-                String first = opt[4]
-                        .split(",")[0];
-                int bar = first.indexOf('|');
-                if (bar > 0) {
-                    cur = first.substring(0, bar);
-                }
-            }
-            for (String pair
-                    : opt[4].split(",")) {
-                String[] kv = pair.split("\\|",
-                        2);
+            // 3.395 settings-dropdown-3.395:
+            // multi-option items are one
+            // dropdown selection box, not a
+            // stack of buttons.
+            String cur = prefs.getString(opt[3], "");
+            java.util.List<String> values = new ArrayList<>();
+            java.util.List<String> labels = new ArrayList<>();
+            for (String pair : opt[4].split(",")) {
+                String[] kv = pair.split("\\|", 2);
                 if (kv.length < 2) continue;
-                Button b = new Button(activity);
-                b.setText((kv[0].equals(cur)
-                        ? "✓ " : "") + kv[1]);
-                final String value = kv[0];
-                b.setOnClickListener(v -> {
-                    prefs.edit()
-                            .putString(opt[3],
-                                    value)
-                            .apply();
-                    Toast.makeText(activity,
-                            opt[0] + ": " + kv[1],
-                            Toast.LENGTH_SHORT)
-                            .show();
-                    showControl(activity, cat,
-                            opt, box);
-                });
-                box.addView(b, centered());
+                values.add(kv[0]);
+                labels.add(kv[1]);
             }
+            if (cur.isEmpty() && !values.isEmpty()) {
+                cur = values.get(0);
+            }
+            Spinner spinner = new Spinner(activity);
+            ArrayAdapter<String> adapter =
+                    new ArrayAdapter<String>(activity,
+                            android.R.layout.simple_spinner_item,
+                            labels) {
+                        @Override public View getView(int pos, View cv, ViewGroup parent) {
+                            TextView tv = (TextView) super.getView(pos, cv, parent);
+                            tv.setTextColor(Ui.TEXT);
+                            tv.setBackgroundColor(Ui.SURFACE);
+                            tv.setPadding(24, 18, 24, 18);
+                            return tv;
+                        }
+                        @Override public View getDropDownView(int pos, View cv, ViewGroup parent) {
+                            TextView tv = (TextView) super.getDropDownView(pos, cv, parent);
+                            tv.setTextColor(Ui.TEXT);
+                            tv.setBackgroundColor(Ui.SURFACE);
+                            tv.setPadding(24, 18, 24, 18);
+                            return tv;
+                        }
+                    };
+            adapter.setDropDownViewResource(
+                    android.R.layout.simple_spinner_dropdown_item);
+            spinner.setAdapter(adapter);
+            int sel = Math.max(0, values.indexOf(cur));
+            spinner.setSelection(sel, false);
+            spinner.setBackground(Ui.roundedStroke(activity,
+                    Ui.SURFACE, 8f, Ui.LINE));
+            final boolean[] first = {true};
+            spinner.setOnItemSelectedListener(
+                    new AdapterView.OnItemSelectedListener() {
+                        @Override public void onItemSelected(
+                                AdapterView<?> parent, View view,
+                                int pos, long id) {
+                            if (first[0]) { first[0] = false; return; }
+                            String value = values.get(pos);
+                            prefs.edit().putString(opt[3], value).apply();
+                            if (SmsGateway386.PREF_FORWARD.equals(opt[3])) {
+                                SmsGateway386.sendConfig(activity);
+                            }
+                            Toast.makeText(activity,
+                                    opt[0] + ": " + labels.get(pos),
+                                    Toast.LENGTH_SHORT).show();
+                        }
+                        @Override public void onNothingSelected(
+                                AdapterView<?> parent) {}
+                    });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.gravity = Gravity.CENTER;
+            box.addView(spinner, lp);
         } else if ("info".equals(kind)) {
             box.addView(info(activity, opt[3]));
         } else {
@@ -3656,6 +3819,12 @@ public final class SettingsRing {
                     || "suspensionDialog"
                             .equals(arg)) {
                 showSpecialDialog(activity, arg);
+            } else if ("honeypotStatus378"
+                    .equals(arg)) {
+                Toast.makeText(activity,
+                        HoneypotMonitor378
+                                .statusText(activity),
+                        Toast.LENGTH_LONG).show();
             } else if ("locRefresh289"
                     .equals(arg)) {
                 boolean ok = LocationPin287
@@ -4555,7 +4724,7 @@ public final class SettingsRing {
             int opt = Math.max(0, Math.min(
                     opts.length - 1, optIndex));
             showControl(hostContext(ring), cat,
-                    opts[opt], ov.box);
+                    opts[opt], ov.box, false);
             ov.cat = catIndex;
             ov.opt = opt;
             ov.box.setVisibility(View.VISIBLE);

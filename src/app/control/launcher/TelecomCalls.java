@@ -98,7 +98,7 @@ public final class TelecomCalls {
                 strMyNumber = "Control";
             }
             Uri uriFromParts = Uri.fromParts("tel", strMyNumber, null);
-            telecomManagerTm.registerPhoneAccount(PhoneAccount.builder(handle(context), "Control").setAddress(uriFromParts).setSubscriptionAddress(uriFromParts).setCapabilities(10).setSupportedUriSchemes(Collections.singletonList("tel")).setShortDescription("Control relay calls").setIcon(Icon.createWithResource(context, R.mipmap.ic_launcher)).build());
+            telecomManagerTm.registerPhoneAccount(PhoneAccount.builder(handle(context), "Control").setAddress(uriFromParts).setSubscriptionAddress(uriFromParts).setCapabilities(10).setSupportedUriSchemes(Collections.singletonList("tel")).setShortDescription("Control relay calls" + (strMyNumber.matches("[1-9][0-9]{4}") ? " \u00b7 " + strMyNumber : "")).setIcon(Icon.createWithResource(context, R.mipmap.ic_launcher)).build());
             PhoneAccount phoneAccount = telecomManagerTm.getPhoneAccount(handle(context));
             if (phoneAccount == null) {
                 return recordRegister(context, "FAILED — Android accepted the call but the account is not listed afterwards (Samsung may be hiding it)");
@@ -120,9 +120,39 @@ public final class TelecomCalls {
         }
     }
 
+    /**
+     * 3.389: after 5-digit migration the Android calling
+     * account must show the new primary number, not the
+     * old alias. Re-register only when the stored
+     * account address differs; silent no-op without the
+     * permission (the Register road names that honestly).
+     */
+    public static void refreshAddressIfNeeded(Context context) {
+        try {
+            if (!hasPhoneNumbersPermission(context)) return;
+            TelecomManager tm = tm(context);
+            if (tm == null) return;
+            PhoneAccount account = tm.getPhoneAccount(handle(context));
+            if (account == null) return;
+            String my = CallManager.myNumber(context);
+            if (my == null || my.isEmpty()) return;
+            String current = "";
+            try {
+                if (account.getAddress() != null) {
+                    current = account.getAddress()
+                            .getSchemeSpecificPart();
+                }
+            } catch (Throwable t) {}
+            if (!my.equals(current)) {
+                registerWithOutcome(context);
+            }
+        } catch (Throwable t) {}
+    }
+
     public static boolean ensureRegistered(Context context) {
         try {
             if (isRegistered(context)) {
+                refreshAddressIfNeeded(context);
                 return true;
             }
             return isRegistered(context) && !registerWithOutcome(context).startsWith("FAILED");

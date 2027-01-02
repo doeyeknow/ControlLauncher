@@ -99,6 +99,27 @@ public final class ShellBridgeClient {
         return request(context, "PROCESSES_DETAIL", null);
     }
 
+    // 3.367 JDWP attach roads via the shell bridge.
+    public static Response jdwpPid(Context context,
+                                   String pkg) {
+        JSONObject j = new JSONObject();
+        try { j.put("package", pkg); }
+        catch (Exception ignored) {}
+        return request(context, "JDWP_PID", j);
+    }
+
+    public static Response jdwpRelay(Context context,
+                                     int pid) {
+        JSONObject j = new JSONObject();
+        try { j.put("pid", pid); }
+        catch (Exception ignored) {}
+        return request(context, "JDWP_RELAY", j);
+    }
+
+    public static Response jdwpStop(Context context) {
+        return request(context, "JDWP_STOP", null);
+    }
+
     public static Response services(Context context) {
         return request(context, "SERVICES", null);
     }

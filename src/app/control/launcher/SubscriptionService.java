@@ -151,7 +151,12 @@ public class SubscriptionService extends Service {
     }
 
     public static boolean hasWork(Context context) {
-        return hasSubscriptions(context) || !buildChatTargets(context).isEmpty();
+        // 3.387: SMS gateway pool is work
+        // too (no pairing), so pool inbox/
+        // statuses poll in this loop even
+        // with no subscriptions.
+        return hasSubscriptions(context) || !buildChatTargets(context).isEmpty()
+                || SmsGateway386.active(context);
     }
 
     public static SubscriptionPolicy.ChannelState channelState(String str) {
@@ -222,6 +227,11 @@ public class SubscriptionService extends Service {
             }
         }, "channel-subscriptions");
         this.worker.setDaemon(true);
+        // 3.383: foreground-service worker above
+        // background priority; live chunks must
+        // not wait behind other apps' work.
+        this.worker.setPriority(
+                Thread.MAX_PRIORITY - 2);
         this.worker.start();
     }
 
@@ -380,7 +390,12 @@ public class SubscriptionService extends Service {
             }
             List<Target> listBuildTargets = buildTargets();
             List<ChatTarget> listBuildChatTargets = buildChatTargets(this);
-            if (listBuildTargets.isEmpty() && listBuildChatTargets.isEmpty()) {
+            // 3.387 gateway pool + legacy
+            // paired channel poll,
+            // bounded/throttled inside.
+            SmsGateway386.pollNow(this);
+            if (listBuildTargets.isEmpty() && listBuildChatTargets.isEmpty()
+                    && !SmsGateway386.active(this)) {
                 stopSelf();
                 return;
             }
@@ -431,6 +446,12 @@ public class SubscriptionService extends Service {
                 }
                 if (WakeService.isConnected()) {
                     jPollScale = screenOn() ? 90000L : 270000L;
+                }
+                // 3.379: while live walkie audio is
+                // playing, poll fast or the jitter buffer
+                // starves between wake kicks.
+                if (LiveAudio379.active()) {
+                    jPollScale = Math.min(jPollScale, 60L);
                 }
                 currentWaitMs = jPollScale;
                 EnergyManager.tick(this);
@@ -886,13 +907,14 @@ public class SubscriptionService extends Service {
                             }
                             WalkieStore.append(this, target.identity, jSONObjectEntry);
                             broadcastMessage(target);
-                            if (!zEquals) {
+                            boolean muted381 = WalkieChannel381.isMuted(this, target.number);
+                            if (!zEquals && !muted381) {
                                 MessageNotifier.notifyWalkieVariant330(this, target.number, channelLabel(target.number), strMyName, decodedDecode.isText ? previewText(decodedDecode.text) : null, msg.clientMsgId.isEmpty() ? strRelayArrivalBid : msg.clientMsgId, false, target.privateChannel ? 1 : 0);
                             }
-                            if (decodedDecode.isText && !zEquals) {
+                            if (decodedDecode.isText && !zEquals && !muted381) {
                                 speakEntry(target, jSONObjectEntry, strMyName, str, decodedDecode.text);
                             }
-                            if (!decodedDecode.isText && VoiceAutoplay.shouldAutoplay(true, zEquals, false, false, true)) {
+                            if (!decodedDecode.isText && !muted381 && VoiceAutoplay.shouldAutoplay(true, zEquals, false, false, true)) {
                                 VoicePlayer.playAdpcmMax(this, decodedDecode.plain, decodedDecode.samples, new Runnable() { // from class: app.control.launcher.SubscriptionService$$ExternalSyntheticLambda1
                                     @Override // java.lang.Runnable
                                     public final void run() {
@@ -921,16 +943,25 @@ public class SubscriptionService extends Service {
             return;
         }
         LiveRelay.Result resultAdd = LiveRelay.shared().add(target.channelId, msg.sender, decoded.live);
-        PrivateWalkie271.playBackgroundLive(this, resultAdd, decoded, msg.sender);
+        boolean muted381 = WalkieChannel381.isMuted(this, target.number);
+        if (!muted381) {
+            PrivateWalkie271.playBackgroundLive(this, resultAdd, decoded, msg.sender, target.number);
+        }
         String strSenderName = ContactCard.senderName(this, msg.sender);
-        if (resultAdd.accepted && !resultAdd.duplicate) {
+        if (resultAdd.accepted && !resultAdd.duplicate && !muted381) {
             MessageNotifier.talkingChunkVariant330(this, target.number, channelLabel(target.number), strSenderName, decoded.live.spurtId, target.privateChannel ? 1 : 0);
+            // 3.383: popup over other apps.
+            WalkiePopup383.talking(this, target.number,
+                    channelLabel(target.number),
+                    strSenderName,
+                    target.privateChannel);
             if (VoiceAutoplay.shouldRaiseVolume(false, false, false)) {
                 VoicePlayer.raiseToMax(this);
             }
         }
-        if (resultAdd.complete) {
+        if (resultAdd.complete && !muted381) {
             MessageNotifier.talkingEndVariant330(this, target.number, strSenderName, decoded.live.spurtId, target.privateChannel ? 1 : 0);
+            WalkiePopup383.ended(target.number);
         }
         if (!resultAdd.complete || resultAdd.duplicate || resultAdd.assembled == null) {
             return;
@@ -942,18 +973,36 @@ public class SubscriptionService extends Service {
         String strRelayArrivalBid = BridgeRule.relayArrivalBid(strFinalCmid, null);
         if (!BridgeRule.entryWithBid(WalkieStore.thread(this, target.identity), strRelayArrivalBid)) {
             String strSenderName2 = ContactCard.senderName(this, msg.sender);
-            final JSONObject jSONObjectEntry = WalkieStore.entry(WalkieMode.STORE_VOICE, strSenderName2, "", "", resultAdd.totalSamples, "Internet", false, SentReplies.SENT);
-            RelayIngest.stampLiveFinal(jSONObjectEntry, msg, resultAdd.assembled, decoded.live.spurtId);
+            byte[] assembled379 = resultAdd.assembled;
+            int totalSamples379 = resultAdd.totalSamples;
+            LiveRelay.Converted conv380 =
+                    LiveRelay.assembledToStored(resultAdd);
+            if (conv380 != null) {
+                assembled379 = conv380.adpcm16k;
+                totalSamples379 = conv380.samples16k;
+            } else if (decoded.live.rate == 8000) {
+                byte[] conv = LiveRelay.assembledTo16k(assembled379, totalSamples379);
+                if (conv != null) {
+                    assembled379 = conv;
+                    totalSamples379 = totalSamples379 * 2;
+                }
+            }
+            final byte[] assembledFinal379 = assembled379;
+            final int totalSamplesFinal379 = totalSamples379;
+            final JSONObject jSONObjectEntry = WalkieStore.entry(WalkieMode.STORE_VOICE, strSenderName2, "", "", totalSamples379, "Internet", false, SentReplies.SENT);
+            RelayIngest.stampLiveFinal(jSONObjectEntry, msg, assembled379, decoded.live.spurtId);
             BridgeRule.stampBid(jSONObjectEntry, strRelayArrivalBid);
             WalkieStore.append(this, target.identity, jSONObjectEntry);
             broadcastMessage(target);
-            MessageNotifier.notifyWalkieVariant330(this, target.number, channelLabel(target.number), strSenderName2, null, strFinalCmid, false, target.privateChannel ? 1 : 0);
-            boolean zShouldAutoplay = VoiceAutoplay.shouldAutoplay(true, false, resultAdd.duplicate, false, true);
+            if (!muted381) {
+                MessageNotifier.notifyWalkieVariant330(this, target.number, channelLabel(target.number), strSenderName2, null, strFinalCmid, false, target.privateChannel ? 1 : 0);
+            }
+            boolean zShouldAutoplay = !muted381 && VoiceAutoplay.shouldAutoplay(true, false, resultAdd.duplicate, false, true);
             if (PrivateWalkie271.wasLivePlayed(decoded)) {
                 zShouldAutoplay = false;
             }
             if (zShouldAutoplay) {
-                VoicePlayer.playAdpcmMax(this, resultAdd.assembled, resultAdd.totalSamples, new Runnable() { // from class: app.control.launcher.SubscriptionService$$ExternalSyntheticLambda2
+                VoicePlayer.playAdpcmMax(this, assembledFinal379, totalSamplesFinal379, new Runnable() { // from class: app.control.launcher.SubscriptionService$$ExternalSyntheticLambda2
                     @Override // java.lang.Runnable
                     public final void run() {
                         SubscriptionService.this.lambda$ingestLive$1(jSONObjectEntry, target);

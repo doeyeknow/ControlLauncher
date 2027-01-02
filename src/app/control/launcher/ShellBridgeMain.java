@@ -4,6 +4,7 @@ package app.control.launcher;
 import android.net.Credentials;
 import android.net.LocalServerSocket;
 import android.net.LocalSocket;
+import android.net.LocalSocketAddress;
 import android.os.Process;
 import android.os.SystemClock;
 import android.util.Base64;
@@ -58,6 +59,15 @@ public final class ShellBridgeMain {
     private static final Set<String> APP_OPS = new HashSet(Arrays.asList("CAMERA", "RECORD_AUDIO", "FINE_LOCATION", "COARSE_LOCATION", "POST_NOTIFICATION", "READ_SMS", "SEND_SMS", "RECEIVE_SMS", "READ_CONTACTS", "READ_CALENDAR", "BODY_SENSORS", "READ_CALL_LOG", "READ_PHONE_STATE", "CALL_PHONE", "WAKE_LOCK", "MONITOR_LOCATION", "GET_USAGE_STATS", "SCHEDULE_EXACT_ALARM"));
     private static final Set<String> APP_OP_MODES = new HashSet(Arrays.asList("allow", "ignore", "deny", "default", "foreground"));
     private static int expectedAppUid = -1;
+    // 3.367 JDWP relay: bridge runs as shell, which
+    // may connect the debuggable app's abstract
+    // @jdwp-<pid> socket that SELinux refuses to
+    // other apps; relay it to loopback TCP for the
+    // JDWP panel. One relay at a time.
+    private static ServerSocket jdwpRelayServer;
+    private static Socket jdwpRelayTcp;
+    private static LocalSocket jdwpRelayLocal;
+    private static int jdwpRelayPid = -1;
     private static String bridgeToken = "";
     private static final Object RECORD_LOCK = new Object();
     private static final Object BUGREPORT_LOCK = new Object();
@@ -197,6 +207,190 @@ public final class ShellBridgeMain {
         } catch (Exception e) {
             System.err.println("TCP bridge request failed: " + String.valueOf(e));
         }
+    }
+
+    // 3.367 JDWP attach roads (shell side).
+    private static JSONObject jdwpOp367(String op,
+            JSONObject req, JSONObject resp) {
+        try {
+            if ("JDWP_PID".equals(op)) {
+                String pkg = req.optString("package", "");
+                if (!PACKAGE_PATTERN.matcher(pkg)
+                        .matches()) {
+                    put(resp, "ok", false);
+                    put(resp, "error",
+                            "package refused: " + pkg);
+                    return resp;
+                }
+                String out = runFixed(new String[]{
+                        "/system/bin/pidof", pkg});
+                int pid = -1;
+                if (out != null) {
+                    for (String tok : out.trim()
+                            .split("\\s+")) {
+                        try {
+                            pid = Integer.parseInt(tok);
+                            break;
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
+                put(resp, "ok", pid > 0);
+                put(resp, "pid", Integer.valueOf(pid));
+                put(resp, "data", String.valueOf(pid));
+                put(resp, "text", "pidof " + pkg + " -> "
+                        + (pid > 0 ? String.valueOf(pid)
+                                : "not running"));
+                if (pid <= 0) {
+                    put(resp, "error", pkg
+                            + " is not running (pidof"
+                            + " found no process)");
+                }
+                return resp;
+            }
+            if ("JDWP_STOP".equals(op)) {
+                jdwpRelayStop367();
+                put(resp, "ok", true);
+                put(resp, "text", "jdwp relay stopped");
+                return resp;
+            }
+            if ("JDWP_RELAY".equals(op)) {
+                int pid = req.optInt("pid", -1);
+                if (pid <= 0) {
+                    put(resp, "ok", false);
+                    put(resp, "error",
+                            "JDWP_RELAY needs pid>0");
+                    return resp;
+                }
+                jdwpRelayStop367();
+                // Probe the abstract socket first so a
+                // refusal is reported exactly, before
+                // handing back a port that would hang.
+                LocalSocket probe = jdwpConnect367(pid);
+                probe.close();
+                final ServerSocket server =
+                        new ServerSocket(0, 1,
+                                InetAddress.getByName(
+                                        "127.0.0.1"));
+                jdwpRelayServer = server;
+                jdwpRelayPid = pid;
+                final int relayPid = pid;
+                Thread t = new Thread(() -> {
+                    try {
+                        Socket tcp = server.accept();
+                        jdwpRelayTcp = tcp;
+                        LocalSocket local =
+                                jdwpConnect367(relayPid);
+                        jdwpRelayLocal = local;
+                        Thread up = new Thread(() ->
+                                pump367(tcp, local),
+                                "jdwp-relay-up");
+                        up.setDaemon(true);
+                        up.start();
+                        pump367(local, tcp);
+                    } catch (Throwable ignored) {
+                    } finally {
+                        jdwpRelayStop367();
+                    }
+                }, "jdwp-relay-367");
+                t.setDaemon(true);
+                t.start();
+                put(resp, "ok", true);
+                put(resp, "port", Integer.valueOf(
+                        server.getLocalPort()));
+                put(resp, "data", String.valueOf(
+                        server.getLocalPort()));
+                put(resp, "pid", Integer.valueOf(pid));
+                put(resp, "text", "jdwp relay @jdwp-"
+                        + pid + " -> 127.0.0.1:"
+                        + server.getLocalPort()
+                        + " (shell uid "
+                        + Process.myUid() + ")");
+                return resp;
+            }
+            put(resp, "ok", false);
+            put(resp, "error", "unknown JDWP op " + op);
+            return resp;
+        } catch (Throwable t) {
+            put(resp, "ok", false);
+            put(resp, "error", op + " failed: " + t);
+            return resp;
+        }
+    }
+
+    private static LocalSocket jdwpConnect367(int pid)
+            throws Exception {
+        Throwable last = null;
+        for (String name : new String[]{
+                "jdwp-" + pid, String.valueOf(pid)}) {
+            LocalSocket local = new LocalSocket();
+            try {
+                local.connect(new LocalSocketAddress(
+                        name, LocalSocketAddress
+                                .Namespace.ABSTRACT),
+                        4000);
+                return local;
+            } catch (Throwable t) {
+                last = t;
+                try { local.close(); }
+                catch (Throwable ignored) {}
+            }
+        }
+        throw new Exception("abstract @jdwp-" + pid
+                + " refused even as shell: " + last
+                + " (target debuggable + running?)");
+    }
+
+    private static void pump367(Socket tcp,
+            LocalSocket local) {
+        try {
+            InputStream in = tcp.getInputStream();
+            OutputStream out = local.getOutputStream();
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+                out.flush();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void pump367(LocalSocket local,
+            Socket tcp) {
+        try {
+            InputStream in = local.getInputStream();
+            OutputStream out = tcp.getOutputStream();
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+                out.flush();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static synchronized void jdwpRelayStop367() {
+        try {
+            if (jdwpRelayTcp != null) {
+                jdwpRelayTcp.close();
+            }
+        } catch (Throwable ignored) {}
+        try {
+            if (jdwpRelayLocal != null) {
+                jdwpRelayLocal.close();
+            }
+        } catch (Throwable ignored) {}
+        try {
+            if (jdwpRelayServer != null) {
+                jdwpRelayServer.close();
+            }
+        } catch (Throwable ignored) {}
+        jdwpRelayTcp = null;
+        jdwpRelayLocal = null;
+        jdwpRelayServer = null;
+        jdwpRelayPid = -1;
     }
 
     private static void handleConnection(InputStream inputStream, OutputStream outputStream, boolean z, boolean z2) throws Exception {
@@ -544,6 +738,10 @@ public final class ShellBridgeMain {
                     return jSONObject;
                 }
                 String strOptString = jSONObject2.optString("op", "");
+                if (strOptString.startsWith("JDWP_")) {
+                    return jdwpOp367(strOptString,
+                            jSONObject2, jSONObject);
+                }
                 int currentUser = -1;
                 switch (strOptString.hashCode()) {
                     case -2133131170:

@@ -97,6 +97,15 @@ public final class TaskShots {
     private TaskShots() {
     }
 
+    // 3.347 OOM repair: trim eviction.
+    public static synchronized int cacheSize356() {
+        return MEMORY.size();
+    }
+    public static synchronized void clearCache347() {
+        MEMORY.clear();
+        PENDING.clear();
+    }
+
     /** Pure: safe file name for a package. */
     public static String fileNameFor(String pkg) {
         if (pkg == null || pkg.isEmpty()) {

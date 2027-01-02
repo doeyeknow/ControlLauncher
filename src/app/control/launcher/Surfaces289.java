@@ -399,7 +399,15 @@ public final class Surfaces289 {
 
     public static boolean openMessages(
             Context ctx) {
-        return openSurface(ctx, ID_MESSAGES);
+        // 3.348: ring-menu Messages icon view
+        // setting; ring keeps its own Recent
+        // surface task, Finder/stack open theirs.
+        if (MessagesViews348.VIEW_RING.equals(
+                MessagesViews348.ringView(ctx))) {
+            return openSurface(ctx, ID_MESSAGES);
+        }
+        MessagesViews348.openRingIcon(ctx, null);
+        return true;
     }
 
     public static boolean openFinder(
